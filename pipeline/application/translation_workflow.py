@@ -25,6 +25,33 @@ from pipeline.export.subtitle_export import FORMAT_WRITERS
 from pipeline.infrastructure.gemini_translator import GeminiTranslator
 from pipeline.infrastructure.nllb_translator import NLLBTranslator
 
+_LANGUAGE_ALIASES = {
+    "zh-cn": "zh",
+    "zh-tw": "zh",
+    "zh-hans": "zh",
+    "zh-hant": "zh",
+    "chinese": "zh",
+    "mandarin": "zh",
+    "yue": "zh",
+    "cmn": "zh",
+    "english": "en",
+    "vietnamese": "vi",
+    "japanese": "ja",
+    "korean": "ko",
+}
+
+
+def normalize_language_code(language: str) -> str:
+    """Chuan hoa ma ngon ngu tra ve tu Whisper/Groq (vd. 'chinese', 'zh-cn',
+    'yue' -> 'zh') de khop voi NLLB, WhisperX va Gemini.
+    """
+    cleaned = language.strip().lower().replace("_", "-")
+    if cleaned in _LANGUAGE_ALIASES:
+        return _LANGUAGE_ALIASES[cleaned]
+    if "-" in cleaned:
+        return cleaned.split("-", 1)[0]
+    return cleaned
+
 
 def _translate_segments(
     sentences: list[SubtitleSegment], source_language: str, target_language: str, device: str
@@ -32,13 +59,15 @@ def _translate_segments(
     """Dich bang Gemini neu co GEMINI_API_KEY, fallback NLLB local khi khong
     co key hoac Gemini loi (da tu retry ben trong GeminiTranslator roi).
     """
+    src = normalize_language_code(source_language)
+    tgt = normalize_language_code(target_language)
     if os.environ.get("GEMINI_API_KEY"):
         try:
-            with GeminiTranslator(source_language, target_language) as translator:
+            with GeminiTranslator(src, tgt) as translator:
                 return translator.translate(sentences)
         except Exception as exc:
             print(f"[translate] Gemini lỗi ({exc}) - chuyển sang NLLB chạy máy")
-    with NLLBTranslator(source_language, target_language, device) as translator:
+    with NLLBTranslator(src, tgt, device) as translator:
         return translator.translate(sentences)
 
 

@@ -25,6 +25,10 @@ services:
       - EXECUTION_MODE=${EXECUTION_MODE:-CLOUD_FREE_API}
       - GROQ_API_KEY=${GROQ_API_KEY}
       - GEMINI_API_KEY=${GEMINI_API_KEY}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-3-flash-preview}
+      - STORAGE_DIR=/app/storage
+    volumes:
+      - ./storage:/app/storage
     ports:
       - "8000:8000"
     depends_on:
@@ -42,13 +46,10 @@ services:
       - EXECUTION_MODE=${EXECUTION_MODE:-CLOUD_FREE_API}
       - GROQ_API_KEY=${GROQ_API_KEY}
       - GEMINI_API_KEY=${GEMINI_API_KEY}
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: all
-              capabilities: [gpu]
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-3-flash-preview}
+      - STORAGE_DIR=/app/storage
+    volumes:
+      - ./storage:/app/storage
     depends_on:
       - postgres
       - redis

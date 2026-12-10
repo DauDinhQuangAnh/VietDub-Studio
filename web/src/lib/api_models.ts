@@ -135,12 +135,12 @@ export function defaultOptions(): JobOptions {
     dubbing: {
       enabled: true,
       target_language: "vi",
-      voice: null,
+      voice: "vi-VN-NamMinhNeural",
       rate_percent: 0,
       pitch_hz: 0,
       custom_voice_id: null,
     },
-    translation: { glossary: "", pronunciation: "", pronunciation_domains: ["it"], max_chars_per_line: 42, max_lines: 2 },
+    translation: { glossary: "", pronunciation: "", pronunciation_domains: ["it", "hardware"], max_chars_per_line: 42, max_lines: 2 },
     subtitle: {
       burn_in: false,
       style: {
@@ -154,7 +154,7 @@ export function defaultOptions(): JobOptions {
         opaque_box: false,
       },
     },
-    audio: { original_volume: 0, dub_volume: 1, ducking: false },
+    audio: { original_volume: 0.12, dub_volume: 1, ducking: true },
     output: { format: "mp4", quality: "balanced" },
   };
 }

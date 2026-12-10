@@ -27,11 +27,6 @@ from pathlib import Path
 # xac nhan co mat trong danh sach cua edge-tts (endpoint mien phi). Dung lam
 # lua chon bo sung cho MOI ngon ngu ben canh giong ban dia.
 _MULTILINGUAL_VOICES = {
-    "Ava (nữ, đa ngôn ngữ)": "en-US-AvaMultilingualNeural",
-    "Emma (nữ, đa ngôn ngữ)": "en-US-EmmaMultilingualNeural",
-    "Seraphina (nữ, đa ngôn ngữ)": "de-DE-SeraphinaMultilingualNeural",
-    "Vivienne (nữ, đa ngôn ngữ)": "fr-FR-VivienneMultilingualNeural",
-    "Xiaoxiao (nữ, đa ngôn ngữ)": "zh-CN-XiaoxiaoMultilingualNeural",
     "Andrew (nam, đa ngôn ngữ)": "en-US-AndrewMultilingualNeural",
     "Brian (nam, đa ngôn ngữ)": "en-US-BrianMultilingualNeural",
     "Remy (nam, đa ngôn ngữ)": "fr-FR-RemyMultilingualNeural",
@@ -39,45 +34,35 @@ _MULTILINGUAL_VOICES = {
 }
 
 # Ma ngon ngu noi bo (khop translator_nllb.SUPPORTED_LANGUAGES) -> danh sach
-# giong cho nguoi dung chon: {nhan hien thi: ten giong Edge TTS}. Giong DAU
-# TIEN trong moi dict la mac dinh (dict Python giu thu tu chen). Moi ngon ngu
-# gom giong ban dia (nam/nu) + cac giong multilingual dung chung o tren.
-# Tieng Viet: HoaiMy/NamMinh la 2 giong thuan Viet duy nhat edge-tts co.
+# giong NAM cho nguoi dung chon: {nhan hien thi: ten giong Edge TTS}. Giong DAU
+# TIEN trong moi dict la mac dinh (dict Python giu thu tu chen).
 VOICE_OPTIONS: dict[str, dict[str, str]] = {
     "vi": {
-        "HoaiMy (nữ, mặc định)": "vi-VN-HoaiMyNeural",
-        "NamMinh (nam)": "vi-VN-NamMinhNeural",
+        "NamMinh (nam, mặc định)": "vi-VN-NamMinhNeural",
         **_MULTILINGUAL_VOICES,
     },
     "en": {
-        "Aria (nữ, mặc định)": "en-US-AriaNeural",
-        "Guy (nam)": "en-US-GuyNeural",
-        "Jenny (nữ)": "en-US-JennyNeural",
+        "Guy (nam, mặc định)": "en-US-GuyNeural",
         **_MULTILINGUAL_VOICES,
     },
     "zh": {
-        "Xiaoxiao (nữ, mặc định)": "zh-CN-XiaoxiaoNeural",
-        "Yunxi (nam)": "zh-CN-YunxiNeural",
+        "Yunxi (nam, mặc định)": "zh-CN-YunxiNeural",
         **_MULTILINGUAL_VOICES,
     },
     "ja": {
-        "Nanami (nữ, mặc định)": "ja-JP-NanamiNeural",
-        "Keita (nam)": "ja-JP-KeitaNeural",
+        "Keita (nam, mặc định)": "ja-JP-KeitaNeural",
         **_MULTILINGUAL_VOICES,
     },
     "ko": {
-        "SunHi (nữ, mặc định)": "ko-KR-SunHiNeural",
-        "InJoon (nam)": "ko-KR-InJoonNeural",
+        "InJoon (nam, mặc định)": "ko-KR-InJoonNeural",
         **_MULTILINGUAL_VOICES,
     },
     "fr": {
-        "Denise (nữ, mặc định)": "fr-FR-DeniseNeural",
-        "Henri (nam)": "fr-FR-HenriNeural",
+        "Henri (nam, mặc định)": "fr-FR-HenriNeural",
         **_MULTILINGUAL_VOICES,
     },
     "es": {
-        "Elvira (nữ, mặc định)": "es-ES-ElviraNeural",
-        "Alvaro (nam)": "es-ES-AlvaroNeural",
+        "Alvaro (nam, mặc định)": "es-ES-AlvaroNeural",
         **_MULTILINGUAL_VOICES,
     },
 }
@@ -92,13 +77,8 @@ def default_voice(language: str) -> str:
 # Tag phong cach cho tung giong (hien o UI de nguoi dung chon theo muc dich).
 # Giong khong co trong dict nay hien tag chung "Đa dụng".
 VOICE_STYLES: dict[str, str] = {
-    "vi-VN-HoaiMyNeural": "Kể chuyện, tin tức",
-    "vi-VN-NamMinhNeural": "Tin tức, trang trọng",
-    "en-US-AriaNeural": "Tin tức, tự nhiên",
+    "vi-VN-NamMinhNeural": "Tin tức, công nghệ, trang trọng",
     "en-US-GuyNeural": "Tin tức, quảng cáo",
-    "en-US-JennyNeural": "Trợ lý, thân thiện",
-    "en-US-AvaMultilingualNeural": "Trò chuyện, trẻ trung",
-    "en-US-EmmaMultilingualNeural": "Trò chuyện, nhẹ nhàng",
     "en-US-AndrewMultilingualNeural": "Kể chuyện, ấm",
     "en-US-BrianMultilingualNeural": "Trò chuyện, điềm tĩnh",
 }

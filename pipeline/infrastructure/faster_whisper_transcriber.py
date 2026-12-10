@@ -44,8 +44,16 @@ class FasterWhisperTranscriber:
         # video nguon tieng Anh nhung PIPELINE_LANGUAGE=vi de dinh huong dich
         # cuoi cung sang tieng Viet). `info.language` duoc tra ve cho cac
         # buoc sau (align/dich) dung ngon ngu THAT, xem HANDOFF.md.
-        segments, info = self._model.transcribe(
-            str(audio_path), beam_size=5, vad_filter=True, language=self._language
-        )
+        transcribe_kwargs: dict = {
+            "beam_size": 5,
+            "vad_filter": True,
+            "vad_parameters": {"min_silence_duration_ms": 500},
+            "language": self._language,
+        }
+        if self._language == "zh":
+            transcribe_kwargs["initial_prompt"] = (
+                "以下是普通话科技介绍视频，请使用简体中文和标准标点符号。"
+            )
+        segments, info = self._model.transcribe(str(audio_path), **transcribe_kwargs)
         result = [TranscriptSegment(start=s.start, end=s.end, text=s.text) for s in segments]
         return result, info.language

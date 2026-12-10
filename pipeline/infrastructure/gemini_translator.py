@@ -23,10 +23,10 @@ import urllib.request
 from pipeline.domain.subtitle_types import SubtitleSegment
 
 GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+DEFAULT_GEMINI_MODEL = "gemini-3-flash-preview"
 # So cau moi request: du lon de giu ngu canh + it request (video 10 phut
 # ~100-150 cau -> 3-4 request), du nho de khong cham gioi han output token.
-BATCH_SIZE = 40
+BATCH_SIZE = 20
 MAX_ATTEMPTS = 3
 RETRY_BACKOFF_SECONDS = 2.0
 REQUEST_TIMEOUT_SECONDS = 120
@@ -65,13 +65,20 @@ def _language_name(code: str) -> str:
 def _build_prompt(texts: list[str], source_language: str, target_language: str) -> str:
     lines_json = json.dumps(texts, ensure_ascii=False)
     return (
-        "You are a professional subtitle translator. Translate the following "
+        "You are a professional video subtitle and dubbing translator. Translate the following "
         f"subtitle lines from {_language_name(source_language)} to "
         f"{_language_name(target_language)}.\n"
-        "The lines come from ONE video in chronological order - use the "
-        "surrounding lines as context so pronouns, terminology and tone stay "
-        "consistent. Keep each translation natural and concise, like spoken "
-        "dialogue. Do not merge, split, add or drop lines.\n"
+        "The lines come from ONE video in chronological order - use the surrounding lines as "
+        "context so pronouns, technical terminology, product names, and tone stay consistent. "
+        "Keep each translation natural, accurate, and CONCISE so it fits spoken dubbing timing "
+        "without overflowing. For technology, AI, and semiconductor terms, use natural Vietnamese "
+        "tech phrasing (e.g. 'tính toán đa dụng' for general-purpose computing, 'tải xử lý thiếu "
+        "đồng đều' for irregular workload, 'kết nối nội chip' for on-chip interconnect, 'đế chip "
+        "tính toán' for compute die), fix obvious ASR brand/chip typos from context (e.g. "
+        "Microsoft 'Maya 300' -> 'Maia 300'), and NEVER include bilingual parentheticals like "
+        "'X (English Term)' because the text will be spoken aloud by TTS. Keep universally used "
+        "acronyms like AI, GPU, CPU, API, LLM, RAM, SSD, HBM4, SRAM, DMA, TSMC when natural. "
+        "Do not merge, split, add or drop lines.\n"
         "Return ONLY a JSON array of translated strings with exactly "
         f"{len(texts)} elements, in the same order as the input.\n"
         f"Input lines (JSON array):\n{lines_json}"
@@ -148,7 +155,13 @@ class GeminiTranslator:
 
 
 def _parse_batch_response(raw: str, expected_count: int) -> list[str]:
-    parsed = json.loads(raw)
+    cleaned = raw.strip()
+    if cleaned.startswith("```"):
+        cleaned = cleaned.split("\n", 1)[1] if "\n" in cleaned else cleaned
+        if cleaned.endswith("```"):
+            cleaned = cleaned.rsplit("```", 1)[0]
+        cleaned = cleaned.strip()
+    parsed = json.loads(cleaned)
     if not isinstance(parsed, list) or len(parsed) != expected_count:
         raise ValueError(
             f"Gemini trả về {len(parsed) if isinstance(parsed, list) else 'không phải mảng'} "

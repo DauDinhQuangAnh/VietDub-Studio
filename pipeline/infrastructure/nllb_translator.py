@@ -88,15 +88,21 @@ class NLLBTranslator:
         self._model = None
         release_gpu_memory()
 
+    def _resolve_target_token_id(self) -> int:
+        lang_map = getattr(self._tokenizer, "lang_code_to_id", None)
+        if isinstance(lang_map, dict) and self._target_code in lang_map:
+            return lang_map[self._target_code]
+        return self._tokenizer.convert_tokens_to_ids(self._target_code)
+
     def translate(self, segments: list[SubtitleSegment]) -> list[SubtitleSegment]:
-        target_token_id = self._tokenizer.convert_tokens_to_ids(self._target_code)
+        target_token_id = self._resolve_target_token_id()
         translated = []
         for seg in segments:
-            inputs = self._tokenizer(seg.text, return_tensors="pt")
+            inputs = self._tokenizer(seg.text, return_tensors="pt", truncation=True, max_length=512)
             if self._device == "cuda":
                 inputs = {key: value.to("cuda") for key, value in inputs.items()}
             output_tokens = self._model.generate(
-                **inputs, forced_bos_token_id=target_token_id, max_length=256
+                **inputs, forced_bos_token_id=target_token_id, max_length=512
             )
             text = self._tokenizer.batch_decode(output_tokens, skip_special_tokens=True)[0]
             translated.append(

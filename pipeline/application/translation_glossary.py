@@ -35,15 +35,24 @@ def parse_glossary(text: str) -> list[tuple[str, str]]:
     return sorted(entries, key=lambda e: len(e[0]), reverse=True)
 
 
+_ASCII_WORD_CHAR = re.compile(r"[A-Za-z0-9_]")
+
+
+def _build_term_pattern(source: str) -> str:
+    prefix = r"\b" if _ASCII_WORD_CHAR.match(source[0]) else ""
+    suffix = r"\b" if _ASCII_WORD_CHAR.match(source[-1]) else ""
+    return prefix + re.escape(source) + suffix
+
+
 def mask_terms(text: str, glossary: list[tuple[str, str]]) -> str:
-    """Thay term nguon (khong phan biet hoa thuong, chi khop nguyen tu) bang
+    """Thay term nguon (khong phan biet hoa thuong; chi dung word boundary voi
+    ky tu ASCII de khong hong khi khop tu tieng Trung/Nhat/Han lien nhau) bang
     token thu tu - index token = vi tri entry trong glossary de restore_terms
     tra nguoc dung term dich.
     """
     for index, (source, _target) in enumerate(glossary):
         token = _TOKEN_TEMPLATE.format(index=index)
-        pattern = r"\b" + re.escape(source) + r"\b"
-        text = re.sub(pattern, token, text, flags=re.IGNORECASE)
+        text = re.sub(_build_term_pattern(source), token, text, flags=re.IGNORECASE)
     return text
 
 

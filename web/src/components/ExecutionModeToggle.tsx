@@ -80,9 +80,9 @@ export default function ExecutionEngineToggle({
                 ⚡
               </span>
               <div>
-                <h4 className="font-bold text-sm text-ink">Dịch vụ đám mây</h4>
+                <h4 className="font-bold text-sm text-ink">Dịch vụ đám mây (Khuyên dùng)</h4>
                 <span className="text-[11px] font-semibold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-md">
-                  Cần Internet · có hạn mức miễn phí
+                  Gemini STT + Dịch thuật ngữ + Giọng nam đồng nhất
                 </span>
               </div>
             </div>

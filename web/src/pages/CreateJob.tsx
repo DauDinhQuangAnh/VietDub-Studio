@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import ExecutionEngineToggle, { type ExecutionMode } from "../components/ExecutionModeToggle";
 import NavBar from "../components/AppNavigation";
@@ -43,8 +43,9 @@ function formatDuration(seconds?: number | null): string {
 
 export default function NewJob() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [step, setStep] = useState(0);
-  const [maxStepReached, setMaxStepReached] = useState(0);
+  const [, setMaxStepReached] = useState(0);
   const [options, setOptions] = useState<JobOptions>(defaultOptions());
   const [file, setFile] = useState<File | null>(null);
   const [sourceMode, setSourceMode] = useState<SourceMode>("upload");
@@ -149,6 +150,44 @@ export default function NewJob() {
   const selectedVoice =
     voices.find((v) => v.id === options.dubbing.voice) ?? voices[0] ?? null;
 
+  const [presetApplied, setPresetApplied] = useState(false);
+
+  useEffect(() => {
+    const initialUrl = searchParams.get("url");
+    const initialPreset = searchParams.get("preset");
+    if (initialUrl) {
+      setSourceMode("download");
+      setVideoUrl(initialUrl);
+    }
+    if (initialPreset === "zh_tech") {
+      applyChineseTechPreset();
+    }
+  }, [searchParams]);
+
+  const applyChineseTechPreset = () => {
+    setOptions((o) => ({
+      ...o,
+      execution_mode: "CLOUD_FREE_API",
+      source: { ...o.source, source_language: "zh" },
+      dubbing: {
+        ...o.dubbing,
+        enabled: true,
+        target_language: "vi",
+        voice: "vi-VN-NamMinhNeural",
+        custom_voice_id: null,
+      },
+      translation: {
+        ...o.translation,
+        pronunciation_domains: ["it", "hardware"],
+        glossary:
+          o.translation.glossary.trim() ||
+          "英伟达 = NVIDIA\n微软 = Microsoft\n大模型 = mô hình ngôn ngữ lớn",
+      },
+      audio: { original_volume: 0.12, dub_volume: 1, ducking: true },
+    }));
+    setPresetApplied(true);
+  };
+
   const resetCurrentStep = () => {
     const defaults = defaultOptions();
     const key = STEPS[step].key;
@@ -215,7 +254,7 @@ export default function NewJob() {
           <aside className="lg:w-60">
             <ol className="flex gap-2 overflow-x-auto lg:flex-col">
               {STEPS.map((s, i) => {
-                const locked = i > maxStepReached;
+                const locked = i > 0 && !sourceValid;
                 return (
                   <li key={s.key}>
                     <button
@@ -269,6 +308,36 @@ export default function NewJob() {
 
               {step === 0 && (
                 <div className="space-y-5">
+                  <div className="flex flex-col gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <p className="text-sm font-bold text-emerald-900">
+                        ⚡ Cấu hình nhanh 1-click: Video Công nghệ Trung → Việt (Giọng Nam)
+                      </p>
+                      <p className="mt-0.5 text-xs text-emerald-800/80">
+                        Tự chọn Cloud Gemini, nguồn Tiếng Trung, giọng nam đồng nhất, từ điển IT + Phần cứng, giữ 12% âm nền + Ducking.
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={applyChineseTechPreset}
+                        className="rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-700"
+                      >
+                        {presetApplied ? "✓ Đã áp dụng Preset" : "Áp dụng Preset"}
+                      </button>
+                      {sourceValid && (
+                        <button
+                          type="button"
+                          disabled={createJob.isPending}
+                          onClick={() => createJob.mutate()}
+                          className="btn-primary px-3.5 py-2 text-xs"
+                        >
+                          {createJob.isPending ? "Đang tạo..." : "▶ Chạy ngay"}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
                   <ExecutionEngineToggle
                     mode={options.execution_mode || "CLOUD_FREE_API"}
                     onChange={(m: ExecutionMode) => {

@@ -21,15 +21,15 @@ def test_every_language_has_multiple_voices():
         assert len(voices) >= 2, f"Ngon ngu '{language}' chi co {len(voices)} giong"
 
 
-def test_vietnamese_has_both_native_voices():
+def test_vietnamese_has_male_native_voice_only():
     vi_voices = set(VOICE_OPTIONS["vi"].values())
 
-    assert "vi-VN-HoaiMyNeural" in vi_voices
     assert "vi-VN-NamMinhNeural" in vi_voices
+    assert "vi-VN-HoaiMyNeural" not in vi_voices
 
 
 def test_default_voice_is_first_option():
-    assert default_voice("vi") == "vi-VN-HoaiMyNeural"
+    assert default_voice("vi") == "vi-VN-NamMinhNeural"
 
 
 def test_default_voice_unknown_language_raises():
@@ -40,7 +40,7 @@ def test_default_voice_unknown_language_raises():
 def test_synthesizer_uses_default_when_voice_not_given():
     tts = EdgeTTSSynthesizer("vi")
 
-    assert tts._voice == "vi-VN-HoaiMyNeural"
+    assert tts._voice == "vi-VN-NamMinhNeural"
 
 
 def test_synthesizer_accepts_explicit_voice():

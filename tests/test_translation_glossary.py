@@ -52,3 +52,13 @@ def test_word_boundary_prevents_partial_match():
     masked = mask_terms("PAINT is not AI", glossary)
 
     assert masked == "PAINT is not <<T0>>"
+
+
+def test_masks_and_restores_chinese_terms_without_spaces():
+    glossary = parse_glossary("人工智能 = trí tuệ nhân tạo\n芯片 = chip bán dẫn")
+
+    masked = mask_terms("这项人工智能芯片技术很强", glossary)
+    assert masked == "这项<<T0>><<T1>>技术很强"
+
+    restored = restore_terms(masked, glossary)
+    assert restored == "这项trí tuệ nhân tạochip bán dẫn技术很强"

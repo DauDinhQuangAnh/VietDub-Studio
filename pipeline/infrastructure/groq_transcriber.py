@@ -109,10 +109,30 @@ class CloudGroqTranscriber:
             except Exception as exc:
                 print(f"[transcribe] Groq API lỗi ({exc}) - chuyển sang CPU Faster-Whisper")
 
-        # Fallback to CPU Faster-Whisper if GROQ_API_KEY is not configured or fails
-        fallback = FasterWhisperTranscriber(
-            model_size="base", compute_type="int8", device="cpu", language=self._language
-        )
+        if os.environ.get("GEMINI_API_KEY"):
+            try:
+                from pipeline.infrastructure.gemini_transcriber import GeminiTranscriber
+
+                with GeminiTranscriber(language=self._language) as gemini_tr:
+                    return gemini_tr.transcribe(audio_path)
+            except Exception as exc:
+                print(f"[transcribe] Gemini STT lỗi ({exc}) - chuyển sang Faster-Whisper local")
+
+        # Fallback to Faster-Whisper (GPU neu co CUDA, CPU neu khong) khi thieu/loi Cloud API
+        from pipeline.pipeline_settings import PipelineConfig
+
+        cfg = PipelineConfig.from_env()
+        if cfg.device == "cuda":
+            fallback = FasterWhisperTranscriber(
+                model_size=cfg.whisper_model,
+                compute_type=cfg.whisper_compute_type,
+                device="cuda",
+                language=self._language,
+            )
+        else:
+            fallback = FasterWhisperTranscriber(
+                model_size="base", compute_type="int8", device="cpu", language=self._language
+            )
         with fallback as tr:
             return tr.transcribe(audio_path)
 
@@ -126,6 +146,8 @@ class CloudGroqTranscriber:
             }
             if self._language:
                 fields["language"] = self._language
+            if self._language == "zh":
+                fields["prompt"] = "以下是普通话科技介绍视频，请使用简体中文和标准标点符号。"
 
             content_type_file = (
                 "audio/mpeg" if file_to_send.suffix.lower() == ".mp3" else "audio/wav"

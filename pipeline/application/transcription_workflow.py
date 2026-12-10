@@ -91,6 +91,9 @@ class TranscriptionPipeline:
             transcript, detected_language = self._stage(
                 "transcribe", transcriber.transcribe, denoised_audio
             )
+        from pipeline.application.translation_workflow import normalize_language_code
+
+        detected_language = normalize_language_code(detected_language)
 
         notify("align")
         try:

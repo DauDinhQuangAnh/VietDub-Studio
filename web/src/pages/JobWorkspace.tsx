@@ -3,11 +3,11 @@ import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import NavBar from "../components/AppNavigation";
-import Spinner from "../components/Spinner";
 import StageProgress from "../components/JobProgress";
+import Spinner from "../components/Spinner";
 import { api, ApiError, fileUrl } from "../lib/api_client";
-import { STATUS_LABELS } from "../lib/job_options";
 import type { JobFilesOut, JobOut } from "../lib/api_models";
+import { STATUS_LABELS } from "../lib/job_options";
 
 type SaveFileHandle = {
   createWritable: () => Promise<{
@@ -55,19 +55,18 @@ export default function JobDetail() {
 
   if (!job) {
     return (
-      <div className="min-h-screen">
+      <div className="min-h-screen bg-cream">
         <NavBar />
-        <main className="mx-auto flex max-w-4xl items-center gap-2 px-4 py-8 text-ink-soft">
-          <Spinner /> Đang tải...
+        <main className="mx-auto flex max-w-6xl items-center gap-2 px-4 py-10 text-ink-soft">
+          <Spinner /> Đang tải dữ liệu tác vụ...
         </main>
       </div>
     );
   }
 
-  const resultVideo =
-    files?.videos.length
-      ? [...files.videos].sort((a, b) => b.size_bytes - a.size_bytes)[0]
-      : null;
+  const resultVideo = files?.videos.length
+    ? [...files.videos].sort((a, b) => b.size_bytes - a.size_bytes)[0]
+    : null;
 
   async function saveVideoAs(name: string) {
     if (!window.showSaveFilePicker) {
@@ -102,16 +101,37 @@ export default function JobDetail() {
   }
 
   return (
-    <div className="min-h-screen">
+    <div className="min-h-screen bg-cream">
       <NavBar />
-      <main className="mx-auto max-w-4xl px-4 py-8">
-        <Link to="/studio" className="text-sm text-ink-soft hover:text-primary">
-          ← Quay lại bảng điều khiển
-        </Link>
-        <h1 className="mb-1 mt-2 break-all text-2xl font-bold">{job.filename}</h1>
-        <p className="mb-6 text-sm text-ink-soft">
-          {STATUS_LABELS[job.status]} · Tạo lúc {new Date(job.created_at).toLocaleString("vi-VN")}
-        </p>
+      <main className="mx-auto max-w-6xl px-4 py-7">
+        <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <Link
+              to="/studio"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-soft transition hover:text-primary"
+            >
+              ← Quay lại bảng điều khiển
+            </Link>
+            <h1 className="mt-1.5 break-all text-2xl font-extrabold tracking-tight text-ink">
+              {job.filename}
+            </h1>
+            <p className="mt-1 text-xs text-ink-soft">
+              {STATUS_LABELS[job.status]} · Tạo lúc {new Date(job.created_at).toLocaleString("vi-VN")}
+            </p>
+          </div>
+          {job.status === "done" && (
+            <div className="flex shrink-0 gap-2">
+              <Link to={`/studio/jobs/${id}/edit`} className="btn-ghost">
+                Sửa phụ đề & Lồng tiếng lại
+              </Link>
+              {resultVideo && (
+                <a href={fileUrl(id, resultVideo.name)} download className="btn-primary">
+                  Tải video ({(resultVideo.size_bytes / 1024 / 1024).toFixed(1)} MB)
+                </a>
+              )}
+            </div>
+          )}
+        </div>
 
         {(job.status === "queued" || job.status === "running") && (
           <StageProgress
@@ -124,68 +144,125 @@ export default function JobDetail() {
         )}
 
         {job.error_message && (
-          <div className="mb-6 rounded-xl bg-amber-50 px-4 py-3 text-amber-800">
+          <div className="mb-6 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
             {job.error_message}
           </div>
         )}
 
-        {job.status === "done" && resultVideo && (
-          <section className="overflow-hidden rounded-xl border border-line bg-white shadow-sm">
-            <div className="border-b border-line px-4 py-3">
-              <h2 className="text-base font-semibold text-ink">Video kết quả</h2>
-              <p className="mt-0.5 text-xs text-ink-soft">
-                Video đã xử lý xong. Bạn có thể xem trực tiếp hoặc tải về.
-              </p>
-            </div>
-            <div className="p-4">
-              <video
-                controls
-                className="aspect-video w-full rounded-lg bg-black"
-                src={fileUrl(id, resultVideo.name)}
-              />
-              <div className="mt-3 flex items-center justify-between gap-3">
-                <p className="truncate text-sm text-ink-soft" title={resultVideo.name}>
-                  {resultVideo.name}
-                </p>
-                <div className="flex shrink-0 flex-wrap justify-end gap-2">
-                  <Link to={`/studio/jobs/${id}/edit`} className="btn-ghost">
-                    Sửa phụ đề
+        {job.status === "done" && (
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            {/* Left: Video Player */}
+            <div className="lg:col-span-8">
+              {resultVideo ? (
+                <section className="overflow-hidden rounded-2xl border border-line bg-white shadow-card">
+                  <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
+                    <div>
+                      <h2 className="text-sm font-bold text-ink">Video đã lồng tiếng</h2>
+                      <p className="text-xs text-ink-soft">{resultVideo.name}</p>
+                    </div>
+                    <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200">
+                      Sẵn sàng
+                    </span>
+                  </div>
+                  <div className="bg-slate-950 p-2 sm:p-3">
+                    <video
+                      controls
+                      className="aspect-video w-full rounded-xl bg-black"
+                      src={fileUrl(id, resultVideo.name)}
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-5 py-3.5">
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        className="btn-ghost px-3 py-1.5 text-xs"
+                        disabled={isSaving}
+                        onClick={() => saveVideoAs(resultVideo.name)}
+                      >
+                        {isSaving && <Spinner className="h-3 w-3" />}
+                        {isSaving ? "Đang lưu..." : "Chọn vị trí lưu"}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-ghost px-3 py-1.5 text-xs"
+                        disabled={sendEmail.isPending}
+                        onClick={() => sendEmail.mutate()}
+                      >
+                        {sendEmail.isPending && <Spinner className="h-3 w-3" />}
+                        {sendEmail.isPending ? "Đang gửi..." : "Gửi qua email"}
+                      </button>
+                    </div>
+                    <a
+                      href={fileUrl(id, resultVideo.name)}
+                      download
+                      className="btn-primary px-4 py-1.5 text-xs"
+                    >
+                      Tải MP4 ({(resultVideo.size_bytes / 1024 / 1024).toFixed(1)} MB)
+                    </a>
+                  </div>
+                  {(saveMessage || emailMessage) && (
+                    <div className="border-t border-line bg-slate-50 px-5 py-2.5 text-xs text-ink-soft">
+                      {saveMessage && <p>{saveMessage}</p>}
+                      {emailMessage && <p>{emailMessage}</p>}
+                    </div>
+                  )}
+                </section>
+              ) : (
+                <div className="card flex items-center justify-between gap-3 text-sm text-ink-soft">
+                  Chưa tìm thấy video kết quả.
+                  <Link to={`/studio/jobs/${id}/edit`} className="btn-ghost shrink-0">
+                    Mở trình chỉnh sửa
                   </Link>
-                  <button
-                    type="button"
-                    className="btn-ghost"
-                    disabled={sendEmail.isPending}
-                    onClick={() => sendEmail.mutate()}
-                  >
-                    {sendEmail.isPending && <Spinner className="h-3 w-3" />}
-                    {sendEmail.isPending ? "Đang gửi..." : "Gửi qua thư điện tử"}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-ghost"
-                    disabled={isSaving}
-                    onClick={() => saveVideoAs(resultVideo.name)}
-                  >
-                    {isSaving && <Spinner className="h-3 w-3" />}
-                    {isSaving ? "Đang lưu..." : "Chọn vị trí lưu"}
-                  </button>
-                  <a href={fileUrl(id, resultVideo.name)} download className="btn-primary">
-                    Tải video ({(resultVideo.size_bytes / 1024 / 1024).toFixed(1)} MB)
-                  </a>
                 </div>
-              </div>
-              {saveMessage && <p className="mt-2 text-sm text-ink-soft">{saveMessage}</p>}
-              {emailMessage && <p className="mt-2 text-sm text-ink-soft">{emailMessage}</p>}
+              )}
             </div>
-          </section>
-        )}
 
-        {job.status === "done" && files && !resultVideo && (
-          <div className="card flex items-center justify-between gap-3 text-ink-soft">
-            Chưa tìm thấy video kết quả.
-            <Link to={`/studio/jobs/${id}/edit`} className="btn-ghost shrink-0">
-              Sửa phụ đề
-            </Link>
+            {/* Right: Subtitle Groups & Quick Export */}
+            <aside className="space-y-4 lg:col-span-4">
+              <div className="card">
+                <h2 className="text-sm font-bold text-ink">Phụ đề & Tệp xuất</h2>
+                <p className="mt-0.5 text-xs text-ink-soft">
+                  Tải nhanh các định dạng phụ đề đã đồng bộ thời gian.
+                </p>
+
+                {files?.subtitles?.length ? (
+                  <div className="mt-4 space-y-4">
+                    {files.subtitles.map((group) => (
+                      <div
+                        key={group.language}
+                        className="rounded-xl border border-line bg-slate-50/70 p-3.5"
+                      >
+                        <div className="mb-2 flex items-center justify-between">
+                          <span className="text-xs font-bold text-ink">{group.label}</span>
+                          <span className="rounded-md bg-white px-2 py-0.5 text-[11px] font-semibold uppercase text-ink-soft ring-1 ring-line">
+                            {group.language}
+                          </span>
+                        </div>
+                        {group.preview_text && (
+                          <p className="mb-3 line-clamp-4 whitespace-pre-line rounded-lg bg-white p-2.5 text-xs leading-relaxed text-slate-600 ring-1 ring-line/70">
+                            {group.preview_text}
+                          </p>
+                        )}
+                        <div className="flex flex-wrap gap-1.5">
+                          {group.files.map((f) => (
+                            <a
+                              key={f.name}
+                              href={fileUrl(id, f.name)}
+                              download
+                              className="rounded-lg border border-line bg-white px-2.5 py-1 text-[11px] font-semibold uppercase text-ink transition hover:border-primary hover:text-primary"
+                            >
+                              {f.format}
+                            </a>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="mt-4 text-xs text-ink-soft">Chưa có tệp phụ đề.</p>
+                )}
+              </div>
+            </aside>
           </div>
         )}
       </main>

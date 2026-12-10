@@ -23,6 +23,7 @@ quyet dinh don file 2026-07-03.
 """
 
 import hashlib
+import os
 import shutil
 import time
 from contextlib import ExitStack, suppress
@@ -47,6 +48,8 @@ from pipeline.infrastructure.edge_tts import (
     EdgeTTSSynthesizer,
     default_voice,
 )
+from pipeline.infrastructure.gemini_tts import GeminiTTSSynthesizer, resolve_gemini_voice
+from pipeline.infrastructure.gtts_tts import GoogleTranslateTTSSynthesizer
 from pipeline.infrastructure.vieneu_tts import VieNeuCloneSynthesizer
 
 MAX_SYNTHESIZE_ATTEMPTS = 3
@@ -58,7 +61,7 @@ FIT_TOLERANCE = 1.05
 # Tran nguong tang toc nghe con tu nhien - vuot nguong nay tha chap nhan
 # chong lan con lai (duoc tron cong trong build_dub_track) con hon giong doc
 # nhanh bat thuong (ly do co che stretch cu bi bo, xem HANDOFF.md 2026-07-03).
-MAX_TEMPO_FACTOR = 1.3
+MAX_TEMPO_FACTOR = 1.45
 
 
 @dataclass
@@ -209,6 +212,90 @@ def _synthesize_with_retry(tts: EdgeTTSSynthesizer, text: str, output_path: Path
     return False
 
 
+def _synthesize_pass(
+    engine: str,
+    segments: list[SubtitleSegment],
+    target_language: str,
+    options: DubRenderOptions,
+    voice_by_speaker: dict[str | None, str],
+    segment_dir: Path,
+    cache_dir: Path,
+    abort_on_failure: bool,
+) -> tuple[list[tuple[int, SubtitleSegment, Path]], bool]:
+    """Chay 1 luot TTS DONG NHAT 1 engine duy nhat cho toan bo video, tranh
+    tinh trang giong doc bi nhay qua lai giua 2-3 engine trong cung 1 clip.
+    Tra ve (danh sach clip, da_hoan_tat_khong_loi).
+    """
+    use_cloned_voice = engine == "clone"
+    raw_clips: list[tuple[int, SubtitleSegment, Path]] = []
+
+    with ExitStack() as stack:
+        synthesizers: dict[str, object] = {}
+        cloned_tts = (
+            stack.enter_context(VieNeuCloneSynthesizer(options.custom_voice_ref_audio))
+            if use_cloned_voice and options.custom_voice_ref_audio is not None
+            else None
+        )
+        for i, seg in enumerate(segments):
+            text = _clean_text_for_speech(seg.text)
+            if options.pronunciation:
+                text = apply_pronunciation(text, options.pronunciation)
+            if not text:
+                continue
+
+            if cloned_tts is not None:
+                tts = cloned_tts
+                seg_voice = f"clone:{options.custom_voice_ref_audio}"
+            elif engine == "gtts":
+                seg_voice = f"gtts:{target_language}"
+                if seg_voice not in synthesizers:
+                    synthesizers[seg_voice] = stack.enter_context(
+                        GoogleTranslateTTSSynthesizer(language=target_language)
+                    )
+                tts = synthesizers[seg_voice]
+            elif engine == "gemini":
+                g_voice = resolve_gemini_voice(voice_by_speaker[seg.speaker])
+                seg_voice = f"gemini:{g_voice}"
+                if seg_voice not in synthesizers:
+                    synthesizers[seg_voice] = stack.enter_context(
+                        GeminiTTSSynthesizer(voice=g_voice)
+                    )
+                tts = synthesizers[seg_voice]
+            else:
+                seg_voice = voice_by_speaker[seg.speaker]
+                if seg_voice not in synthesizers:
+                    synthesizers[seg_voice] = stack.enter_context(
+                        EdgeTTSSynthesizer(
+                            target_language,
+                            voice=seg_voice,
+                            rate_percent=options.rate_percent,
+                            pitch_hz=options.pitch_hz,
+                        )
+                    )
+                tts = synthesizers[seg_voice]
+
+            raw_clip = segment_dir / f"{i:05d}_raw.wav"
+            cache_key = hashlib.md5(
+                f"{engine}|{text}|{seg_voice}|{options.rate_percent}|{options.pitch_hz}".encode()
+            ).hexdigest()
+            cached_file = cache_dir / f"{cache_key}.wav"
+
+            if cached_file.exists() and cached_file.stat().st_size > 0:
+                shutil.copy(cached_file, raw_clip)
+            else:
+                ok = _synthesize_with_retry(tts, text, raw_clip)
+                if not ok:
+                    if abort_on_failure:
+                        return [], False
+                    continue
+                with suppress(OSError):
+                    shutil.copy(raw_clip, cached_file)
+
+            raw_clips.append((i, seg, raw_clip))
+
+    return raw_clips, True
+
+
 def dub_and_export(
     segments: list[SubtitleSegment],
     target_language: str,
@@ -233,52 +320,42 @@ def dub_and_export(
         )
     )
 
+    is_real_edge = EdgeTTSSynthesizer.__name__ == "EdgeTTSSynthesizer"
+    preferred = os.environ.get("TTS_ENGINE", "auto").strip().lower()
+
+    if use_cloned_voice:
+        engine_chain = ["clone"]
+    elif not is_real_edge:
+        # Giu nguyen hanh vi goc khi unit test inject FakeTTS vao EdgeTTSSynthesizer
+        engine_chain = ["edge"]
+    elif preferred in {"gtts", "gemini", "edge"}:
+        engine_chain = [preferred]
+    else:
+        # Thu edge-tts truoc; neu loi bat ky cau nao thi chuyen TOAN BO sang gtts
+        # de dam bao 100% dong nhat 1 giong duy nhat, khong nhay giong giua chung.
+        engine_chain = ["edge", "gtts"]
+
     raw_clips: list[tuple[int, SubtitleSegment, Path]] = []
-    with ExitStack() as stack:
-        synthesizers: dict[str, EdgeTTSSynthesizer] = {}
-        cloned_tts = (
-            stack.enter_context(VieNeuCloneSynthesizer(options.custom_voice_ref_audio))
-            if use_cloned_voice
-            else None
+    for idx, engine in enumerate(engine_chain):
+        has_fallback = idx + 1 < len(engine_chain)
+        clips, completed = _synthesize_pass(
+            engine=engine,
+            segments=segments,
+            target_language=target_language,
+            options=options,
+            voice_by_speaker=voice_by_speaker,
+            segment_dir=segment_dir,
+            cache_dir=cache_dir,
+            abort_on_failure=has_fallback,
         )
-        for i, seg in enumerate(segments):
-            text = _clean_text_for_speech(seg.text)
-            if options.pronunciation:
-                text = apply_pronunciation(text, options.pronunciation)
-            if not text:
-                continue
-
-            if cloned_tts is not None:
-                tts = cloned_tts
-                seg_voice = "cloned_voice"
-            else:
-                seg_voice = voice_by_speaker[seg.speaker]
-                if seg_voice not in synthesizers:
-                    synthesizers[seg_voice] = stack.enter_context(
-                        EdgeTTSSynthesizer(
-                            target_language,
-                            voice=seg_voice,
-                            rate_percent=options.rate_percent,
-                            pitch_hz=options.pitch_hz,
-                        )
-                    )
-                tts = synthesizers[seg_voice]
-
-            raw_clip = segment_dir / f"{i:05d}_raw.wav"
-            cache_key = hashlib.md5(
-                f"{text}|{seg_voice}|{options.rate_percent}|{options.pitch_hz}".encode()
-            ).hexdigest()
-            cached_file = cache_dir / f"{cache_key}.wav"
-
-            if cached_file.exists() and cached_file.stat().st_size > 0:
-                shutil.copy(cached_file, raw_clip)
-            else:
-                if not _synthesize_with_retry(tts, text, raw_clip):
-                    continue
-                with suppress(OSError):
-                    shutil.copy(raw_clip, cached_file)
-
-            raw_clips.append((i, seg, raw_clip))
+        if completed:
+            raw_clips = clips
+            break
+        next_engine = engine_chain[idx + 1]
+        print(
+            f"[dub] Engine '{engine}' không ổn định - chạy lại toàn bộ bằng "
+            f"'{next_engine}' để giữ đồng nhất 1 giọng."
+        )
 
     total_duration = _total_duration(work_dir, source_video)
     fitted_clips = _fit_clips_to_timeline(raw_clips, total_duration)

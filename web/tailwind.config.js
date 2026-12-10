@@ -4,18 +4,23 @@ export default {
   theme: {
     extend: {
       colors: {
-        // Theme cam/kem lay cam hung tu VietDub (screenshot tham chieu).
-        cream: "#FAF6F1",
-        "cream-dark": "#F1E9DF",
-        line: "#EDE4D8",
-        ink: "#1F2937",
-        "ink-soft": "#6B7280",
-        primary: "#E8590C",
-        "primary-soft": "#FFF0E5",
-        "primary-hover": "#D9480F",
+        cream: "#F8FAFC",
+        "cream-soft": "#F1F5F9",
+        "cream-dark": "#E2E8F0",
+        line: "#E2E8F0",
+        ink: "#0F172A",
+        "ink-soft": "#64748B",
+        primary: "#EA580C",
+        "primary-soft": "#FFF7ED",
+        "primary-hover": "#C2410C",
       },
       fontFamily: {
-        sans: ["Inter", "Segoe UI", "system-ui", "sans-serif"],
+        sans: ["'Be Vietnam Pro'", "Inter", "Segoe UI", "system-ui", "sans-serif"],
+      },
+      boxShadow: {
+        xs: "0 1px 2px 0 rgba(15, 23, 42, 0.04)",
+        card: "0 1px 3px 0 rgba(15, 23, 42, 0.05), 0 1px 2px -1px rgba(15, 23, 42, 0.04)",
+        "card-hover": "0 8px 24px -6px rgba(15, 23, 42, 0.08), 0 2px 6px -2px rgba(15, 23, 42, 0.04)",
       },
       keyframes: {
         "loading-bar": {
