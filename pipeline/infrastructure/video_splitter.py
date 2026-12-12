@@ -147,18 +147,19 @@ def split_video_into_parts(
             "-c:v",
             "libx264",
             "-preset",
-            "veryfast",
+            "superfast",
             "-crf",
             "21",
             "-c:a",
-            "aac",
-            "-b:a",
-            "128k",
+            "copy",
             "-movflags",
             "+faststart",
             str(part_mp4),
         ]
-        subprocess.run(cmd, check=True, capture_output=True, text=True)
+        res = subprocess.run(cmd, capture_output=True, text=True)
+        if res.returncode != 0:
+            cmd[cmd.index("copy")] = "aac"
+            subprocess.run(cmd, check=True, capture_output=True, text=True)
 
         part_segs = slice_segments_for_window(segs, start_sec, end_sec) if segs else []
         txt_path: Path | None = None

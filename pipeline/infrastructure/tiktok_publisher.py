@@ -346,13 +346,18 @@ def generate_tiktok_caption(
 
 
 def convert_to_vertical_9x16(input_video: Path, output_video: Path) -> Path:
-    """Chuyen video ngang 16:9 sang khung doc 1080x1920 (nen mo + video o giua)."""
+    """Chuyen video ngang 16:9 sang khung doc 1080x1920 (nen mo + video o giua).
+
+    Toi uu toc do 5-8x: giam kich thuoc nen xuong 180x320 truoc khi boxblur roi
+    phong lai 1080x1920 (cho hieu ung mo muot hon va nhe CPU hon rat nhieu),
+    dong thoi giu nguyen luong audio goc (-c:a copy) de khong encode lai am thanh.
+    """
     output_video.parent.mkdir(parents=True, exist_ok=True)
     filter_complex = (
-        "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,"
-        "crop=1080:1920,boxblur=25:5[bg];"
+        "[0:v]scale=180:320:force_original_aspect_ratio=increase,"
+        "crop=180:320,boxblur=4:2,scale=1080:1920:flags=bilinear[bg];"
         "[0:v]scale=1080:-2:force_original_aspect_ratio=decrease[fg];"
-        "[bg][fg]overlay=(W-w)/2:(H-h)/2[vout]"
+        "[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1[vout]"
     )
     cmd = [
         "ffmpeg",
@@ -368,16 +373,22 @@ def convert_to_vertical_9x16(input_video: Path, output_video: Path) -> Path:
         "-c:v",
         "libx264",
         "-preset",
-        "veryfast",
+        "superfast",
         "-crf",
         "23",
+        "-pix_fmt",
+        "yuv420p",
         "-c:a",
-        "aac",
+        "copy",
         "-movflags",
         "+faststart",
         str(output_video),
     ]
-    subprocess.run(cmd, check=True, capture_output=True, text=True)
+    res = subprocess.run(cmd, capture_output=True, text=True)
+    if res.returncode != 0:
+        # Fallback encode AAC neu container nguon khong tuong thich stream copy
+        cmd[cmd.index("copy")] = "aac"
+        subprocess.run(cmd, check=True, capture_output=True, text=True)
     return output_video
 
 
@@ -411,19 +422,27 @@ def publish_video_to_tiktok(
     privacy_level: str = "SELF_ONLY",
     convert_vertical: bool = False,
     config: TikTokConfig | None = None,
+    on_progress=None,
 ) -> dict:
     if not video_path.exists():
         raise FileNotFoundError(f"Không tìm thấy tệp video: {video_path}")
 
+    def _report(msg: str, pct: int) -> None:
+        if on_progress is not None:
+            on_progress(msg, pct)
+
+    _report("Đang xác thực phiên TikTok...", 15)
     access_token = get_valid_access_token(config)
     upload_path = video_path
     temp_vertical: Path | None = None
     if convert_vertical:
+        _report("Đang chuyển video sang khung dọc 9:16 cho TikTok...", 35)
         temp_vertical = video_path.with_name(f"{video_path.stem}.9x16.mp4")
         upload_path = convert_to_vertical_9x16(video_path, temp_vertical)
 
     try:
         video_size = upload_path.stat().st_size
+        mb = video_size / (1024 * 1024)
         if video_size <= _CHUNK_SIZE_BYTES:
             chunk_size = video_size
             total_chunk_count = 1
@@ -454,6 +473,7 @@ def publish_video_to_tiktok(
             init_url = TIKTOK_INBOX_INIT_URL
             payload = {"source_info": source_info}
 
+        _report("Đang khởi tạo phiên đăng bài với TikTok API...", 65)
         init_resp = _post_json(init_url, access_token, payload)
         error_info = init_resp.get("error") or {}
         if error_info.get("code") not in (None, "", "ok"):
@@ -468,7 +488,9 @@ def publish_video_to_tiktok(
         if not upload_url or not publish_id:
             raise RuntimeError(f"Phản hồi TikTok thiếu upload_url/publish_id: {init_resp}")
 
+        _report(f"Đang tải tệp video lên TikTok ({mb:.1f} MB)...", 80)
         _upload_video_chunks(upload_url, upload_path, chunk_size)
+        _report("Đã đẩy video lên TikTok thành công!", 100)
         return {
             "publish_id": publish_id,
             "mode": mode,

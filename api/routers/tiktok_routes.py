@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import threading
 import urllib.parse
+import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Query
@@ -10,6 +12,7 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 
 from api.database import job_repo
+from pipeline.application.job_logger import append_job_log
 from pipeline.infrastructure.tiktok_publisher import (
     build_auth_url,
     disconnect_tiktok,
@@ -21,6 +24,9 @@ from pipeline.infrastructure.tiktok_publisher import (
 )
 
 router = APIRouter(prefix="/tiktok", tags=["tiktok"])
+
+_PUBLISH_TASKS_LOCK = threading.Lock()
+_PUBLISH_TASKS: dict[str, dict] = {}
 
 
 class TikTokPublishIn(BaseModel):
@@ -114,22 +120,92 @@ def tiktok_generate_caption(job_id: str) -> dict:
 
 
 @router.post("/jobs/{job_id}/publish")
-def tiktok_publish_job(job_id: str, body: TikTokPublishIn) -> dict:
+def tiktok_publish_job(
+    job_id: str,
+    body: TikTokPublishIn,
+    sync: bool = Query(default=False),
+) -> dict:
     video_path, stem = _find_job_dubbed_video(job_id)
-    title = body.title.strip()
-    if not title:
-        sub_text, _ = _read_job_subtitle_text(job_id)
-        title = generate_tiktok_caption(sub_text, fallback_title=stem)
-    try:
-        return publish_video_to_tiktok(
-            video_path=video_path,
-            title=title,
-            mode=body.mode,
-            privacy_level=body.privacy_level,
-            convert_vertical=body.convert_vertical,
+    job = job_repo().get(job_id)
+    job_dir = Path(job.output_dir).parent if job is not None else video_path.parent
+    sub_text, _ = _read_job_subtitle_text(job_id)
+
+    if sync:
+        title = body.title.strip() or generate_tiktok_caption(sub_text, fallback_title=stem)
+        try:
+            return publish_video_to_tiktok(
+                video_path=video_path,
+                title=title,
+                mode=body.mode,
+                privacy_level=body.privacy_level,
+                convert_vertical=body.convert_vertical,
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    task_id = str(uuid.uuid4())
+    state = {
+        "task_id": task_id,
+        "job_id": job_id,
+        "status": "running",
+        "progress": 5,
+        "message": "Đã nhận yêu cầu — đang chuẩn bị đăng TikTok...",
+        "publish_id": None,
+        "mode": body.mode,
+        "privacy_level": body.privacy_level,
+        "error": None,
+    }
+    with _PUBLISH_TASKS_LOCK:
+        _PUBLISH_TASKS[task_id] = state
+
+    def _update(msg: str, pct: int, **extra: object) -> None:
+        with _PUBLISH_TASKS_LOCK:
+            _PUBLISH_TASKS[task_id].update({"message": msg, "progress": pct, **extra})
+        append_job_log(
+            job_dir,
+            stage="tiktok",
+            message=msg,
+            level="error"
+            if extra.get("status") == "failed"
+            else ("success" if extra.get("status") == "done" else "info"),
         )
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    def _worker() -> None:
+        try:
+            title = body.title.strip()
+            if not title:
+                _update("Đang dùng AI viết caption & hashtag TikTok...", 10)
+                title = generate_tiktok_caption(sub_text, fallback_title=stem)
+            result = publish_video_to_tiktok(
+                video_path=video_path,
+                title=title,
+                mode=body.mode,
+                privacy_level=body.privacy_level,
+                convert_vertical=body.convert_vertical,
+                on_progress=lambda m, p: _update(m, p),
+            )
+            _update(
+                f"Đã đẩy lên TikTok thành công! (ID: {result['publish_id']})",
+                100,
+                status="done",
+                publish_id=result["publish_id"],
+                mode=result["mode"],
+                privacy_level=result["privacy_level"],
+            )
+        except Exception as exc:
+            _update(f"Đăng lên TikTok thất bại: {exc}", 100, status="failed", error=str(exc))
+
+    threading.Thread(target=_worker, name=f"tiktok-pub-{task_id[:8]}", daemon=True).start()
+    return dict(state)
+
+
+@router.get("/tasks/{task_id}")
+def tiktok_publish_task_status(task_id: str) -> dict:
+    with _PUBLISH_TASKS_LOCK:
+        task = _PUBLISH_TASKS.get(task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="Không tìm thấy tiến trình đăng TikTok.")
+    return dict(task)
 
 
 @router.get("/publish-status/{publish_id}")

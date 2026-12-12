@@ -37,6 +37,7 @@ export default function JobDetail() {
   const [tiktokPrivacy, setTiktokPrivacy] = useState<"SELF_ONLY" | "PUBLIC_TO_EVERYONE">("SELF_ONLY");
   const [tiktokVertical, setTiktokVertical] = useState(true);
   const [tiktokResult, setTiktokResult] = useState<string | null>(null);
+  const [tiktokTaskId, setTiktokTaskId] = useState<string | null>(null);
   const [schedParts, setSchedParts] = useState<number>(3);
   const [schedInterval, setSchedInterval] = useState<number>(5);
   const [schedStyle, setSchedStyle] = useState<string>("tech");
@@ -82,6 +83,23 @@ export default function JobDetail() {
       setSchedMsg(err instanceof ApiError ? err.message : "Không tạo được lịch đăng."),
   });
 
+  const { data: tiktokTask } = useQuery({
+    queryKey: ["tiktok-task", tiktokTaskId],
+    queryFn: () =>
+      api.get<{
+        task_id: string;
+        status: "running" | "done" | "failed";
+        progress: number;
+        message: string;
+        publish_id?: string | null;
+        mode?: string;
+        privacy_level?: string;
+        error?: string | null;
+      }>(`/api/tiktok/tasks/${tiktokTaskId}`),
+    enabled: Boolean(tiktokTaskId),
+    refetchInterval: (query) => (query.state.data?.status === "running" ? 1200 : false),
+  });
+
   const { data: tiktokStatus } = useQuery({
     queryKey: ["tiktok-status"],
     queryFn: () =>
@@ -99,7 +117,7 @@ export default function JobDetail() {
 
   const publishTikTok = useMutation({
     mutationFn: () =>
-      api.post<{ publish_id: string; mode: string; privacy_level: string }>(
+      api.post<{ task_id?: string; publish_id?: string; mode: string; privacy_level: string }>(
         `/api/tiktok/jobs/${id}/publish`,
         {
           title: tiktokCaption,
@@ -108,13 +126,23 @@ export default function JobDetail() {
           convert_vertical: tiktokVertical,
         }
       ),
-    onSuccess: (res) =>
-      setTiktokResult(
-        `Đã đẩy lên TikTok thành công! (Chế độ: ${res.mode === "inbox" ? "Hộp thư / Nháp" : res.privacy_level}, ID: ${res.publish_id})`
-      ),
+    onSuccess: (res) => {
+      if (res.task_id) {
+        setTiktokResult(null);
+        setTiktokTaskId(res.task_id);
+      } else {
+        setTiktokResult(
+          `Đã đẩy lên TikTok thành công! (Chế độ: ${res.mode === "inbox" ? "Hộp thư / Nháp" : res.privacy_level}, ID: ${res.publish_id})`
+        );
+      }
+    },
     onError: (err) =>
       setTiktokResult(err instanceof ApiError ? err.message : "Đăng lên TikTok thất bại."),
   });
+
+  const isPublishingTikTok =
+    publishTikTok.isPending ||
+    (Boolean(tiktokTaskId) && tiktokTask?.status !== "done" && tiktokTask?.status !== "failed");
 
   const sendEmail = useMutation({
     mutationFn: () => api.post<{ sent_to: string }>(`/api/jobs/${id}/send-email`, {}),
@@ -408,15 +436,45 @@ export default function JobDetail() {
 
                     <button
                       type="button"
-                      disabled={publishTikTok.isPending || !resultVideo}
+                      disabled={isPublishingTikTok || !resultVideo}
                       onClick={() => publishTikTok.mutate()}
                       className="btn-primary w-full py-2.5 text-xs"
                     >
-                      {publishTikTok.isPending && <Spinner className="h-3.5 w-3.5" />}
-                      {publishTikTok.isPending ? "Đang tải lên TikTok..." : "Đăng lên TikTok ngay"}
+                      {isPublishingTikTok && <Spinner className="h-3.5 w-3.5" />}
+                      {isPublishingTikTok
+                        ? `${tiktokTask?.progress ?? 5}% · Đang xử lý đăng TikTok...`
+                        : "Đăng lên TikTok ngay"}
                     </button>
 
-                    {tiktokResult && (
+                    {tiktokTask && (
+                      <div
+                        className={
+                          "rounded-xl border p-2.5 text-xs leading-relaxed " +
+                          (tiktokTask.status === "done"
+                            ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+                            : tiktokTask.status === "failed"
+                              ? "border-red-200 bg-red-50 text-red-900"
+                              : "border-orange-200 bg-orange-50/70 text-ink")
+                        }
+                      >
+                        <div className="flex items-center justify-between gap-2 font-semibold">
+                          <span>{tiktokTask.message}</span>
+                          <span className="shrink-0 font-mono text-[11px]">
+                            {tiktokTask.progress}%
+                          </span>
+                        </div>
+                        {tiktokTask.status === "running" && (
+                          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-orange-200/70">
+                            <div
+                              className="h-full rounded-full bg-primary transition-all duration-300"
+                              style={{ width: `${Math.max(8, tiktokTask.progress)}%` }}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {tiktokResult && !tiktokTask && (
                       <p className="rounded-xl bg-slate-50 p-2.5 text-xs leading-relaxed text-ink">
                         {tiktokResult}
                       </p>
