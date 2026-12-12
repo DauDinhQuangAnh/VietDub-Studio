@@ -324,6 +324,13 @@ def _synthesize_pass(
         # 2. Tong hop cac cau chua cache: voi Edge TTS that, gop batch gon (8 cau)
         # tuan tu bang SentenceBoundary de tranh Microsoft chan ket noi dong thoi;
         # neu 1 batch loi thi chia doi (bisect) 1 lan truoc khi roi ve tung cau.
+        total_entries = len(entries)
+        cached_count = len(ready_indices)
+        uncached_count = total_entries - cached_count
+        print(
+            f"[tts] Bắt đầu tổng hợp giọng đọc ({engine}): {total_entries} câu "
+            f"({cached_count} từ cache, {uncached_count} cần tạo mới)..."
+        )
         for _seg_voice, group in uncached_by_voice.items():
             sample_tts = group[0][2]
             if engine == "edge" and hasattr(sample_tts, "synthesize_batch") and len(group) > 1:
@@ -351,6 +358,10 @@ def _synthesize_pass(
                         time.sleep(0.25)
                     if _try_batch(chunk):
                         _commit_chunk(chunk)
+                        print(
+                            f"[tts] Đã tạo giọng nhóm {c_idx + 1}/{len(chunks)} "
+                            f"({len(ready_indices)}/{total_entries} câu)"
+                        )
                         continue
                     # Chia doi batch 1 lan de tranh spam ket noi don le vao Microsoft WS
                     sub_chunks = (
@@ -374,6 +385,10 @@ def _synthesize_pass(
                             ready_indices.add(i_idx)
                             with suppress(OSError):
                                 shutil.copy(clip_p, cache_p)
+                    print(
+                        f"[tts] Đã tạo giọng nhóm {c_idx + 1}/{len(chunks)} "
+                        f"({len(ready_indices)}/{total_entries} câu)"
+                    )
             else:
                 for i_idx, txt, tts_obj, clip_p, cache_p in group:
                     ok = _synthesize_with_retry(tts_obj, txt, clip_p)
@@ -549,12 +564,16 @@ def dub_and_export(
     total_duration = _total_duration(work_dir, source_video)
     pacing_plan: PacingPlan | None = None
     if options.auto_pacing and is_real_edge:
+        print(
+            f"[pacing] Đang căn nhịp tốc độ khớp người nói gốc cho {len(raw_clips)} đoạn thoại..."
+        )
         fitted_clips, pacing_plan = _plan_and_fit_clips_with_adaptive_pacing(
             raw_clips, total_duration, user_rate_percent=options.rate_percent
         )
     else:
         fitted_clips = _fit_clips_to_timeline(raw_clips, total_duration)
     dub_track_path = work_dir / f"dub_track_{target_language}.wav"
+    print("[audio] Đang ghép track lồng tiếng toàn video...")
     if options.auto_pacing and is_real_edge:
         build_dub_track(
             fitted_clips,
@@ -575,6 +594,11 @@ def dub_and_export(
         # Mux ra file trung gian trong work_dir, roi gan cung phu de (styled
         # ASS sinh tu chinh segments da dich) vao file cuoi cung - buoc nay
         # re-encode video nen cham hon han mux thuong.
+        print(
+            "[audio] Đang phối âm & chuẩn hóa phát sóng (-14 LUFS)..."
+            if use_mastering
+            else "[audio] Đang ghép âm thanh vào video trung gian..."
+        )
         intermediate = work_dir / f"dubbed_nosub.{options.output_format}"
         mux_audio_into_video(
             source_video,
@@ -587,8 +611,19 @@ def dub_and_export(
         )
         ass_path = work_dir / f"burn_{target_language}.ass"
         ass_path.write_text(to_ass(segments, options.subtitle_style), encoding="utf-8")
+        print(
+            f"[render] Đang gắn phụ đề cứng ({options.subtitle_style.animation}, "
+            f"font {options.subtitle_style.font}, chất lượng {options.render_quality}) — "
+            "bước này render lại khung hình nên có thể mất vài phút..."
+        )
         burn_subtitles(intermediate, ass_path, output_path, quality=options.render_quality)
+        print("[render] Đã render xong video gắn phụ đề cứng!")
     else:
+        print(
+            "[render] Đang phối âm chuẩn hóa phát sóng (-14 LUFS) và xuất video..."
+            if use_mastering
+            else "[render] Đang ghép âm thanh và xuất video đầu ra..."
+        )
         mux_audio_into_video(
             source_video,
             dub_track_path,
@@ -598,6 +633,7 @@ def dub_and_export(
             ducking=options.ducking,
             broadcast_mastering=use_mastering,
         )
+        print("[render] Đã xuất xong video lồng tiếng!")
 
     if is_real_edge:
         try:

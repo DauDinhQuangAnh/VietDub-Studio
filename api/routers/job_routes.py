@@ -36,6 +36,7 @@ from api.job_helpers import (
     normalize_batch_urls,
     read_quality_report,
 )
+from pipeline.application.job_logger import read_job_logs
 from pipeline.domain.subtitle_types import SubtitleSegment
 from pipeline.export.subtitle_export import FORMAT_WRITERS
 from pipeline.infrastructure.media_downloader import analyze_video, sanitize_filename
@@ -199,6 +200,12 @@ def get_job(job_id: str) -> JobOut:
 def get_job_quality(job_id: str) -> dict:
     job = _get_job(job_id)
     return read_quality_report(Path(job.output_dir))
+
+
+@router.get("/{job_id}/logs")
+def get_job_logs(job_id: str) -> dict:
+    job = _get_job(job_id)
+    return read_job_logs(Path(job.output_dir).parent)
 
 
 @router.delete("/{job_id}")

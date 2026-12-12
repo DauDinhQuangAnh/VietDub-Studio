@@ -10,11 +10,17 @@ translate_job/dub_job (Editor) van giu tham so roi don gian.
 """
 
 import json
+import time
 from contextlib import suppress
 from dataclasses import fields as dataclass_fields
 from pathlib import Path
 
 from pipeline.application.dubbing_workflow import DubRenderOptions, dub_and_export
+from pipeline.application.job_logger import (
+    append_job_log,
+    capture_job_stdout,
+    stage_label_vi,
+)
 from pipeline.application.pronunciation import resolve_pronunciation_glossary
 from pipeline.application.transcription_workflow import TranscriptionPipeline
 from pipeline.application.translation_workflow import translate_and_export
@@ -118,111 +124,224 @@ def process_video_job(job_id: str, options: dict | None = None) -> None:
     if job is None:
         return
 
+    job_dir = Path(job.output_dir).parent
+    job_started_at = time.monotonic()
+    stage_state = {"name": "starting", "started_at": job_started_at}
+
     repo.update_status(job_id, status=JobStatus.RUNNING, stage="starting")
+    append_job_log(
+        job_dir,
+        stage="starting",
+        message=f"Bắt đầu xử lý tác vụ: {job.filename}",
+        level="info",
+    )
 
     def on_stage(name: str) -> None:
+        now_m = time.monotonic()
+        prev_name = stage_state["name"]
+        if prev_name and prev_name != name:
+            elapsed = now_m - stage_state["started_at"]
+            append_job_log(
+                job_dir,
+                stage=prev_name,
+                message=f"Hoàn tất công đoạn '{stage_label_vi(prev_name)}' trong {elapsed:.1f}s.",
+                level="success",
+            )
+        stage_state["name"] = name
+        stage_state["started_at"] = now_m
         repo.update_status(job_id, status=JobStatus.RUNNING, stage=name)
+        append_job_log(
+            job_dir,
+            stage=name,
+            message=f"Đang chạy công đoạn: {stage_label_vi(name)}...",
+            level="info",
+        )
 
     try:
-        config = PipelineConfig.from_env()
-        source = options.get("source") or {}
-        downloaded_source = source.get("input_mode") == "download"
-        if downloaded_source:
-            on_stage("download")
-        input_path = _resolve_input(job, source)
+        with capture_job_stdout(job_dir, lambda: stage_state["name"]):
+            config = PipelineConfig.from_env()
+            source = options.get("source") or {}
+            downloaded_source = source.get("input_mode") == "download"
+            if downloaded_source:
+                on_stage("download")
+                dl_url = (source.get("download") or {}).get("url", "")
+                append_job_log(job_dir, "download", f"Đang tải video từ: {dl_url}")
+            input_path = _resolve_input(job, source)
+            if downloaded_source and input_path.is_file():
+                mb = input_path.stat().st_size / (1024 * 1024)
+                append_job_log(
+                    job_dir,
+                    "download",
+                    f"Đã chuẩn bị tệp đầu vào: {input_path.name} ({mb:.1f} MB)",
+                    level="success",
+                )
 
-        execution_mode = options.get("execution_mode") or config.execution_mode
-        forced_language = source.get("source_language")
-
-        if execution_mode == "CLOUD_FREE_API":
-            transcriber_factory = lambda: CloudGroqTranscriber(language=forced_language)  # noqa: E731
-        elif forced_language:
-            transcriber_factory = lambda: FasterWhisperTranscriber(  # noqa: E731
-                config.whisper_model,
-                config.whisper_compute_type,
-                config.device,
-                language=forced_language,
+            execution_mode = options.get("execution_mode") or config.execution_mode
+            forced_language = source.get("source_language")
+            append_job_log(
+                job_dir,
+                stage_state["name"],
+                f"Chế độ: {execution_mode} · Ngôn ngữ nguồn: {forced_language or 'Tự nhận diện'}",
             )
-        else:
-            transcriber_factory = None
 
-        work_dir = Path(job.output_dir) / "_work"
-        pipeline = TranscriptionPipeline(
-            config=config, work_dir=work_dir, transcriber_factory=transcriber_factory
-        )
-        segments, detected_language = pipeline.run(input_path, on_stage=on_stage)
-
-        out_dir = Path(job.output_dir)
-        out_dir.mkdir(parents=True, exist_ok=True)
-        stem = Path(job.input_path).stem
-        for fmt, writer in FORMAT_WRITERS.items():
-            (out_dir / f"{stem}.{fmt}").write_text(writer(segments), encoding="utf-8")
-        # Luu lai ngon ngu THAT cua audio (Whisper auto-detect, xem
-        # pipeline.py) de translate_job/dub_job (chay Celery task rieng, chi
-        # co file tren dia, khong co bien nay trong bo nho) doc lai dung -
-        # xem _read_source_language() ben duoi.
-        (out_dir / f"{stem}.source_language.txt").write_text(detected_language, encoding="utf-8")
-
-        dubbing = options.get("dubbing") or {}
-        if dubbing.get("enabled") and dubbing.get("target_language"):
-            translation = options.get("translation") or {}
-            try:
-                on_stage("translate")
-                translated = translate_and_export(
-                    segments,
-                    detected_language,
-                    dubbing["target_language"],
+            if execution_mode == "CLOUD_FREE_API":
+                transcriber_factory = lambda: CloudGroqTranscriber(language=forced_language)  # noqa: E731
+            elif forced_language:
+                transcriber_factory = lambda: FasterWhisperTranscriber(  # noqa: E731
+                    config.whisper_model,
+                    config.whisper_compute_type,
                     config.device,
-                    out_dir,
-                    stem,
-                    glossary_text=translation.get("glossary", ""),
-                    max_chars_per_line=int(translation.get("max_chars_per_line", 42)),
-                    max_lines=int(translation.get("max_lines", 2)),
+                    language=forced_language,
                 )
+            else:
+                transcriber_factory = None
 
-                on_stage("dub")
-                dubbed_video = dub_and_export(
-                    segments=translated,
-                    target_language=dubbing["target_language"],
-                    source_video=input_path,
-                    work_dir=work_dir,
-                    out_dir=out_dir,
-                    stem=stem,
-                    options=_build_dub_options(options),
-                )
+            work_dir = Path(job.output_dir) / "_work"
+            pipeline = TranscriptionPipeline(
+                config=config, work_dir=work_dir, transcriber_factory=transcriber_factory
+            )
+            segments, detected_language = pipeline.run(input_path, on_stage=on_stage)
+            append_job_log(
+                job_dir,
+                stage_state["name"],
+                f"Đã trích xuất {len(segments)} đoạn lời thoại (ngôn ngữ: {detected_language}).",
+                level="success",
+            )
 
-                tiktok_cfg = options.get("tiktok") or {}
-                if tiktok_cfg.get("auto_publish"):
-                    from pipeline.infrastructure.tiktok_publisher import (
-                        generate_tiktok_caption,
-                        publish_video_to_tiktok,
+            out_dir = Path(job.output_dir)
+            out_dir.mkdir(parents=True, exist_ok=True)
+            stem = Path(job.input_path).stem
+            for fmt, writer in FORMAT_WRITERS.items():
+                (out_dir / f"{stem}.{fmt}").write_text(writer(segments), encoding="utf-8")
+            (out_dir / f"{stem}.source_language.txt").write_text(
+                detected_language, encoding="utf-8"
+            )
+
+            dubbing = options.get("dubbing") or {}
+            if dubbing.get("enabled") and dubbing.get("target_language"):
+                translation = options.get("translation") or {}
+                try:
+                    on_stage("translate")
+                    append_job_log(
+                        job_dir,
+                        "translate",
+                        f"Đang dịch {len(segments)} đoạn thoại "
+                        f"({detected_language} → {dubbing['target_language']}) bằng Gemini...",
+                    )
+                    translated = translate_and_export(
+                        segments,
+                        detected_language,
+                        dubbing["target_language"],
+                        config.device,
+                        out_dir,
+                        stem,
+                        glossary_text=translation.get("glossary", ""),
+                        max_chars_per_line=int(translation.get("max_chars_per_line", 42)),
+                        max_lines=int(translation.get("max_lines", 2)),
+                    )
+                    append_job_log(
+                        job_dir,
+                        "translate",
+                        f"Đã dịch và xuất phụ đề {len(translated)} đoạn thoại "
+                        f"sang '{dubbing['target_language']}'.",
+                        level="success",
                     )
 
-                    caption = (tiktok_cfg.get("title") or "").strip()
-                    if not caption:
-                        sub_txt = "\n".join(s.text for s in translated)
-                        caption = generate_tiktok_caption(sub_txt, fallback_title=stem)
-                    publish_video_to_tiktok(
-                        video_path=dubbed_video,
-                        title=caption,
-                        mode=tiktok_cfg.get("mode", "direct"),
-                        privacy_level=tiktok_cfg.get("privacy_level", "SELF_ONLY"),
-                        convert_vertical=bool(tiktok_cfg.get("convert_vertical", False)),
+                    on_stage("dub")
+                    dub_opts = _build_dub_options(options)
+                    hardsub_desc = (
+                        f"Bật ({dub_opts.subtitle_style.animation})"
+                        if dub_opts.burn_subtitles
+                        else "Tắt"
                     )
-            except Exception as exc:
-                # KHONG lam FAILED ca job - transcribe da thanh cong, phu de
-                # goc van dung duoc (vd. ngon ngu nguon hiem NLLB chua ho
-                # tro). Ghi ro ly do vao error_message de Dashboard hien
-                # canh bao, nhung job van DONE.
-                repo.update_status(
-                    job_id,
-                    status=JobStatus.RUNNING,
-                    stage="translate_dub_skipped",
-                    error_message=f"Bước dịch và lồng tiếng chưa hoàn tất: {exc}",
-                )
+                    append_job_log(
+                        job_dir,
+                        "dub",
+                        f"Cấu hình lồng tiếng: giọng={dub_opts.voice or 'mặc định'}, "
+                        f"hardsub={hardsub_desc}, "
+                        f"mastering={'Bật' if dub_opts.broadcast_mastering else 'Tắt'}.",
+                    )
+                    dubbed_video = dub_and_export(
+                        segments=translated,
+                        target_language=dubbing["target_language"],
+                        source_video=input_path,
+                        work_dir=work_dir,
+                        out_dir=out_dir,
+                        stem=stem,
+                        options=dub_opts,
+                    )
+                    if dubbed_video.is_file():
+                        out_mb = dubbed_video.stat().st_size / (1024 * 1024)
+                        append_job_log(
+                            job_dir,
+                            "dub",
+                            f"Đã xuất tệp kết quả: {dubbed_video.name} ({out_mb:.1f} MB).",
+                            level="success",
+                        )
 
-        repo.update_status(job_id, status=JobStatus.DONE, stage="done")
+                    tiktok_cfg = options.get("tiktok") or {}
+                    if tiktok_cfg.get("auto_publish"):
+                        from pipeline.infrastructure.tiktok_publisher import (
+                            generate_tiktok_caption,
+                            publish_video_to_tiktok,
+                        )
+
+                        append_job_log(job_dir, "tiktok", "Đang tự động đẩy video lên TikTok...")
+                        caption = (tiktok_cfg.get("title") or "").strip()
+                        if not caption:
+                            sub_txt = "\n".join(s.text for s in translated)
+                            caption = generate_tiktok_caption(sub_txt, fallback_title=stem)
+                        publish_video_to_tiktok(
+                            video_path=dubbed_video,
+                            title=caption,
+                            mode=tiktok_cfg.get("mode", "direct"),
+                            privacy_level=tiktok_cfg.get("privacy_level", "SELF_ONLY"),
+                            convert_vertical=bool(tiktok_cfg.get("convert_vertical", False)),
+                        )
+                        append_job_log(
+                            job_dir,
+                            "tiktok",
+                            "Đã đẩy video lên TikTok thành công!",
+                            level="success",
+                        )
+                except Exception as exc:
+                    append_job_log(
+                        job_dir,
+                        stage_state["name"],
+                        f"Bước dịch/lồng tiếng gặp lỗi: {exc}",
+                        level="error",
+                    )
+                    repo.update_status(
+                        job_id,
+                        status=JobStatus.RUNNING,
+                        stage="translate_dub_skipped",
+                        error_message=f"Bước dịch và lồng tiếng chưa hoàn tất: {exc}",
+                    )
+
+            total_elapsed = time.monotonic() - job_started_at
+            last_elapsed = time.monotonic() - stage_state["started_at"]
+            last_label = stage_label_vi(stage_state["name"])
+            append_job_log(
+                job_dir,
+                stage_state["name"],
+                f"Hoàn tất công đoạn '{last_label}' trong {last_elapsed:.1f}s.",
+                level="success",
+            )
+            mins, secs = divmod(int(total_elapsed), 60)
+            append_job_log(
+                job_dir,
+                "done",
+                f"Hoàn thành toàn bộ tác vụ trong {mins}p {secs}s.",
+                level="success",
+            )
+            repo.update_status(job_id, status=JobStatus.DONE, stage="done")
     except Exception as exc:
+        append_job_log(
+            job_dir,
+            stage_state["name"],
+            f"Tác vụ thất bại: {exc}",
+            level="error",
+        )
         repo.update_status(
             job_id,
             status=JobStatus.FAILED,

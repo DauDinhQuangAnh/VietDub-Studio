@@ -4,6 +4,7 @@ import { Link, useParams } from "react-router-dom";
 
 import NavBar from "../components/AppNavigation";
 import StageProgress from "../components/JobProgress";
+import JobStageLogs, { type JobLogsResponse } from "../components/JobStageLogs";
 import QualityScorecard from "../components/QualityScorecard";
 import Spinner from "../components/Spinner";
 import { api, ApiError, fileUrl } from "../lib/api_client";
@@ -131,6 +132,14 @@ export default function JobDetail() {
         : false,
   });
 
+  const { data: jobLogs } = useQuery({
+    queryKey: ["job-logs", id],
+    queryFn: () => api.get<JobLogsResponse>(`/api/jobs/${id}/logs`),
+    refetchInterval: () =>
+      job?.status === "queued" || job?.status === "running" ? 2000 : false,
+    enabled: Boolean(id),
+  });
+
   const { data: files } = useQuery({
     queryKey: ["job-files", id, job?.status],
     queryFn: () => api.get<JobFilesOut>(`/api/jobs/${id}/files`),
@@ -233,6 +242,13 @@ export default function JobDetail() {
             variant="detail"
           />
         )}
+
+        <JobStageLogs
+          data={jobLogs}
+          isRunning={job.status === "queued" || job.status === "running"}
+          currentStage={job.stage}
+          defaultExpanded={job.status !== "done"}
+        />
 
         {job.error_message && (
           <div className="mb-6 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
