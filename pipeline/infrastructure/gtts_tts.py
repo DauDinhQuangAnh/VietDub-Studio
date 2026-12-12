@@ -14,8 +14,15 @@ OUTPUT_SAMPLE_RATE = 24000
 
 
 class GoogleTranslateTTSSynthesizer:
-    def __init__(self, language: str = "vi"):
+    def __init__(
+        self,
+        language: str = "vi",
+        pitch_scale: float = 0.84,
+        speed_scale: float = 1.14,
+    ):
         self._language = language
+        self._pitch_scale = pitch_scale
+        self._speed_scale = speed_scale
 
     def __enter__(self) -> GoogleTranslateTTSSynthesizer:
         return self
@@ -34,15 +41,19 @@ class GoogleTranslateTTSSynthesizer:
         mp3_path = output_path.with_suffix(".gtts.mp3")
         try:
             gTTS(text=text, lang=self._language).save(str(mp3_path))
-            # Ha cao do xuong tong nam tram (~0.84x) nhung giu nguyen toc do doc
-            # (atempo = 1/0.84) de giong du phong van dong nhat tong nam.
+            # Ha cao do xuong tong nam theo preset va giu dung toc do muc tieu
+            atempo = max(0.5, min(2.0, (1.0 / self._pitch_scale) * self._speed_scale))
+            af_filter = (
+                f"asetrate={OUTPUT_SAMPLE_RATE}*{self._pitch_scale:.4f},"
+                f"aresample={OUTPUT_SAMPLE_RATE},atempo={atempo:.6f}"
+            )
             cmd = [
                 "ffmpeg",
                 "-y",
                 "-i",
                 str(mp3_path),
                 "-af",
-                f"asetrate={OUTPUT_SAMPLE_RATE}*0.84,aresample={OUTPUT_SAMPLE_RATE},atempo=1.190476",
+                af_filter,
                 "-ar",
                 str(OUTPUT_SAMPLE_RATE),
                 "-ac",

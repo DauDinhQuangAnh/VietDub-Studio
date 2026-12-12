@@ -148,3 +148,40 @@ def test_burn_command_uses_ass_filename_and_crf():
     assert cmd[cmd.index("-vf") + 1] == "ass=subs.ass"
     assert cmd[cmd.index("-crf") + 1] == "18"
     assert "libx264" in cmd
+
+
+def test_mux_command_broadcast_mastering_applies_voice_chain_with_ducking():
+    cmd = _build_mux_command(
+        Path("in.mp4"),
+        Path("dub.wav"),
+        Path("out.mp4"),
+        original_volume=0.12,
+        dub_volume=1.0,
+        ducking=True,
+        broadcast_mastering=True,
+    )
+
+    filter_arg = cmd[cmd.index("-filter_complex") + 1]
+    assert "highpass=f=75" in filter_arg
+    assert "equalizer=f=220" in filter_arg
+    assert "equalizer=f=3200" in filter_arg
+    assert "acompressor=" in filter_arg
+    assert "loudnorm=I=-14:TP=-1.5:LRA=11" in filter_arg
+    assert "aresample=48000" in filter_arg
+    assert "sidechaincompress" in filter_arg
+    assert "asplit=2" in filter_arg
+    assert "alimiter=limit=0.95" in filter_arg
+
+
+def test_mux_command_broadcast_mastering_replace_mode():
+    cmd = _build_mux_command(
+        Path("in.mp4"),
+        Path("dub.wav"),
+        Path("out.mp4"),
+        original_volume=0.0,
+        broadcast_mastering=True,
+    )
+
+    filter_arg = cmd[cmd.index("-filter_complex") + 1]
+    assert "loudnorm=I=-14:TP=-1.5:LRA=11" in filter_arg
+    assert "[aout]" in cmd

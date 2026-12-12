@@ -1,15 +1,135 @@
-"""Ham export subtitle sang SRT/VTT/ASS/TXT/JSON - ham thuan, khong phu thuoc AI
-libs nen test duoc ma khong can may dev that (xem tests/test_export_formats.py).
+"""Ham export subtitle sang SRT/VTT/ASS/TXT/JSON va Viral Animated ASS Engine -
+ham thuan, khong phu thuoc AI libs nen test duoc ma khong can may dev that.
 """
 
 import json
+import math
+import re
 from dataclasses import dataclass
 
 from pipeline.domain.subtitle_types import SubtitleSegment
 
+SUBTITLE_ANIMATION_PRESETS: list[dict[str, str]] = [
+    {
+        "id": "classic",
+        "name": "Cổ điển",
+        "badge": "Chuẩn",
+        "description": "Phụ đề tĩnh sắc nét, dễ đọc trên mọi nền video.",
+        "recommended_for": "Mọi thể loại video",
+        "default_highlight": "#FFFFFF",
+        "preview_class": "anim-classic",
+    },
+    {
+        "id": "karaoke_pop",
+        "name": "Karaoke Pop",
+        "badge": "Hot TikTok",
+        "description": "Chạy màu nổi bật từng từ theo nhịp đọc kèm hiệu ứng nảy nhẹ.",
+        "recommended_for": "TikTok, Reels, YouTube Shorts",
+        "default_highlight": "#FACC15",
+        "preview_class": "anim-karaoke-pop",
+    },
+    {
+        "id": "hormozi_bold",
+        "name": "Hormozi Bold",
+        "badge": "Impact",
+        "description": "Cụm từ in hoa đậm 4–6 chữ bật nảy mạnh, nhấn màu từ khóa.",
+        "recommended_for": "Review công nghệ, Kể chuyện ngắn",
+        "default_highlight": "#FACC15",
+        "preview_class": "anim-hormozi-bold",
+    },
+    {
+        "id": "typewriter_tech",
+        "name": "Tech Slide",
+        "badge": "Tech",
+        "description": "Trượt mượt từ dưới lên kết hợp hiện dần sắc nét chuẩn kênh công nghệ.",
+        "recommended_for": "Tin tức AI, Review phần cứng",
+        "default_highlight": "#22D3EE",
+        "preview_class": "anim-typewriter-tech",
+    },
+    {
+        "id": "cinema_fade",
+        "name": "Cinema Fade",
+        "badge": "Podcast",
+        "description": "Hiện/ẩn mềm mại trên khung nền mờ thanh lịch chuẩn điện ảnh.",
+        "recommended_for": "Podcast, Phim tài liệu, Giải thích sâu",
+        "default_highlight": "#E2E8F0",
+        "preview_class": "anim-cinema-fade",
+    },
+    {
+        "id": "neon_glow",
+        "name": "Neon Glow",
+        "badge": "Neon",
+        "description": "Viền phát sáng neon nổi bật trên nền tối hiện đại.",
+        "recommended_for": "Gaming, AI/Cyberpunk, Video nền tối",
+        "default_highlight": "#22D3EE",
+        "preview_class": "anim-neon-glow",
+    },
+]
+
+ANIMATION_PRESETS = SUBTITLE_ANIMATION_PRESETS
+
+_VALID_ANIMATIONS = frozenset(preset["id"] for preset in SUBTITLE_ANIMATION_PRESETS)
+
+_HEX_COLOR_RE = re.compile(r"^[0-9A-Fa-f]{6}$")
+_WORD_ALNUM_RE = re.compile(r"[^\w]", re.UNICODE)
+
+# Tu khoa nhan manh cho phong cach Hormozi Bold (cong nghe / review / so lieu)
+_POWER_WORDS = frozenset(
+    {
+        "AI",
+        "API",
+        "ASIC",
+        "CPU",
+        "GPU",
+        "NPU",
+        "RAM",
+        "ROM",
+        "SSD",
+        "SOC",
+        "TSMC",
+        "NVIDIA",
+        "APPLE",
+        "GOOGLE",
+        "CHIP",
+        "CHIPSET",
+        "SIÊU",
+        "NHANH",
+        "MẠNH",
+        "KHỦNG",
+        "ĐỈNH",
+        "TIỀN",
+        "TRIỆU",
+        "TỶ",
+        "NGAY",
+        "THẬT",
+        "CỰC",
+        "QUAN",
+        "TRỌNG",
+        "KHÁC",
+        "BIỆT",
+        "BÍ",
+        "MẬT",
+        "MIỄN",
+        "PHÍ",
+        "ĐỘT",
+        "PHÁ",
+        "MỚI",
+        "NHẤT",
+        "KHÔNG",
+        "CHÍNH",
+        "XÁC",
+        "TỐC",
+        "ĐỘ",
+        "HIỆU",
+        "SUẤT",
+        "NĂNG",
+        "LƯỢNG",
+    }
+)
+
 
 def _format_srt_timestamp(seconds: float) -> str:
-    total_ms = int(round(seconds * 1000))
+    total_ms = int(round(max(0.0, seconds) * 1000))
     hours, total_ms = divmod(total_ms, 3_600_000)
     minutes, total_ms = divmod(total_ms, 60_000)
     secs, ms = divmod(total_ms, 1000)
@@ -21,7 +141,7 @@ def _format_vtt_timestamp(seconds: float) -> str:
 
 
 def _format_ass_timestamp(seconds: float) -> str:
-    total_cs = int(round(seconds * 100))
+    total_cs = int(round(max(0.0, seconds) * 100))
     hours, total_cs = divmod(total_cs, 360_000)
     minutes, total_cs = divmod(total_cs, 6_000)
     secs, cs = divmod(total_cs, 100)
@@ -35,6 +155,11 @@ def _label(segment: SubtitleSegment) -> str:
 
 def _single_line_text(text: str) -> str:
     return " ".join(text.split())
+
+
+def _sanitize_ass_text(text: str) -> str:
+    """Tranh ky tu '{' va '}' lam hong block override tag trong ASS."""
+    return text.replace("{", "(").replace("}", ")")
 
 
 def to_srt(segments: list[SubtitleSegment]) -> str:
@@ -60,11 +185,11 @@ def to_vtt(segments: list[SubtitleSegment]) -> str:
 class SubtitleStyle:
     """Style hien thi phu de ASS - mac dinh khop CHINH XAC header cu (truoc
     khi parameterize) de khong doi hanh vi cac cho goi to_ass() khong truyen
-    style. Dung boi wizard Upload (buoc Phu de) + hardsub (audio_mux.py).
+    style. Dung boi wizard Upload (buoc Phu de) + hardsub (audio_mixer.py).
 
     Vi tri phu de la toa do TU DO (position_x/position_y, % tinh tu goc
     tren-trai khung hinh) thay vi 3 muc co dinh nhu truoc - FE cho keo tha
-    truc tiep tren khung xem truoc (xem NewJob.tsx buoc Phu de).
+    truc tiep tren khung xem truoc (xem CreateJob.tsx buoc Phu de).
     """
 
     font: str = "Arial"
@@ -76,52 +201,400 @@ class SubtitleStyle:
     position_y: float = 90.0  # % tu tren, 0..100
     opaque_box: bool = False
     background_opacity: float = 0.5  # 0..1, chi dung cho mau nen sau chu
+    animation: str = "classic"
+    highlight_color: str = "#FACC15"
+    play_res_x: int = 1920
+    play_res_y: int = 1080
+
+
+def _normalize_hex(hex_color: str, fallback: str = "#FFFFFF") -> str:
+    cleaned = (hex_color or "").strip().lstrip("#")
+    if len(cleaned) == 3 and all(c in "0123456789abcdefABCDEF" for c in cleaned):
+        cleaned = "".join(c * 2 for c in cleaned)
+    if _HEX_COLOR_RE.match(cleaned):
+        return cleaned.upper()
+    return fallback.lstrip("#").upper()
 
 
 def _hex_to_ass_color(hex_color: str, alpha: float = 0.0) -> str:
     """#RRGGBB -> &HAABBGGRR (ASS dao thu tu kenh mau, alpha 0=duc 255=trong)."""
-    value = hex_color.lstrip("#")
+    value = _normalize_hex(hex_color)
     r, g, b = int(value[0:2], 16), int(value[2:4], 16), int(value[4:6], 16)
-    a = round(alpha * 255)
+    clamped_alpha = min(1.0, max(0.0, alpha))
+    a = round(clamped_alpha * 255)
     return f"&H{a:02X}{b:02X}{g:02X}{r:02X}"
 
 
-def to_ass(segments: list[SubtitleSegment], style: SubtitleStyle | None = None) -> str:
-    style = style or SubtitleStyle()
+def _hex_to_ass_bgr(hex_color: str) -> str:
+    """#RRGGBB -> &HBBGGRR& cho inline override tag (\\1c, \\3c)."""
+    value = _normalize_hex(hex_color)
+    r, g, b = int(value[0:2], 16), int(value[2:4], 16), int(value[4:6], 16)
+    return f"&H{b:02X}{g:02X}{r:02X}&"
+
+
+def _word_timing_weight(word: str) -> float:
+    """Trong so thoi luong phat am ty le theo do dai tu + nhip ngat dau cau."""
+    core = _WORD_ALNUM_RE.sub("", word)
+    weight = max(1, len(core)) + 1.5
+    if word.endswith((".", "!", "?", "…")):
+        weight += 2.2
+    elif word.endswith((",", ";", ":")):
+        weight += 1.2
+    return weight
+
+
+def _split_words_with_timing(text: str, duration_cs: int) -> list[tuple[str, int]]:
+    """Chia chuoi thanh tung tu kem thoi luong centisecond ty le chinh xac.
+
+    Tong thoi luong cac tu luon khop dung `max(len(words), int(duration_cs))`
+    nho phan bo phan du lon nhat (Hamilton), dam bao khong bao gio co tu 0cs
+    va khong bi lech nhip (drift) o cuoi cau.
+    """
+    words = text.split()
+    if not words:
+        return []
+
+    total_cs = max(len(words), int(duration_cs))
+    weights = [_word_timing_weight(word) for word in words]
+    total_weight = sum(weights)
+
+    remaining = total_cs - len(words)
+    raw_extra = [(weight / total_weight) * remaining for weight in weights]
+    floors = [int(x) for x in raw_extra]
+    leftover = remaining - sum(floors)
+    if leftover > 0:
+        order = sorted(
+            range(len(words)),
+            key=lambda idx: (raw_extra[idx] - floors[idx], weights[idx]),
+            reverse=True,
+        )
+        for idx in order[:leftover]:
+            floors[idx] += 1
+
+    return [(word, 1 + extra) for word, extra in zip(words, floors, strict=True)]
+
+
+def _balanced_two_line_split_index(words: list[str], max_line_chars: int = 44) -> int | None:
+    """Neu dong dai hon max_line_chars va co >= 6 tu, tim diem ngat 2 dong can bang."""
+    joined_len = sum(len(w) for w in words) + max(0, len(words) - 1)
+    if joined_len <= max_line_chars or len(words) < 6:
+        return None
+    target = joined_len / 2
+    best_idx = len(words) // 2
+    best_diff = float("inf")
+    running = 0
+    for idx in range(1, len(words)):
+        running += len(words[idx - 1]) + (1 if idx > 1 else 0)
+        diff = abs(running - target)
+        if diff < best_diff:
+            best_diff = diff
+            best_idx = idx
+    return best_idx
+
+
+def _wrap_ass_lines(text: str, max_line_chars: int = 46) -> str:
+    """Ngat dong can bang bang \\N cho dong dai de khong tran khung hinh."""
+    words = text.split()
+    split_idx = _balanced_two_line_split_index(words, max_line_chars=max_line_chars)
+    if split_idx is None:
+        return " ".join(words)
+    return f"{' '.join(words[:split_idx])}\\N{' '.join(words[split_idx:])}"
+
+
+def _chunk_timed_words(
+    timed_words: list[tuple[str, int]],
+    min_words: int = 4,
+    max_words: int = 6,
+) -> list[list[tuple[str, int]]]:
+    """Chia danh sach tu co timing thanh cac cum 4-6 tu can bang (tranh cum le 1-2 tu)."""
+    n = len(timed_words)
+    if n == 0:
+        return []
+    if n <= max_words:
+        return [timed_words]
+
+    num_chunks = math.ceil(n / max_words)
+    base_size, remainder = divmod(n, num_chunks)
+    if base_size < min_words and num_chunks > 1:
+        num_chunks = max(1, n // min_words)
+        base_size, remainder = divmod(n, num_chunks)
+
+    chunks: list[list[tuple[str, int]]] = []
+    cursor = 0
+    for idx in range(num_chunks):
+        size = base_size + (1 if idx < remainder else 0)
+        chunks.append(timed_words[cursor : cursor + size])
+        cursor += size
+    return chunks
+
+
+def _is_power_or_tech_word(raw_word: str) -> bool:
+    """Nhan dien tu khoa cong nghe, viet tat in hoa, so lieu hoac tu nhan manh."""
+    core = _WORD_ALNUM_RE.sub("", raw_word)
+    if not core:
+        return False
+    if any(ch.isdigit() for ch in core):
+        return True
+    if len(core) >= 2 and core.isupper() and any(ch.isalpha() for ch in core):
+        return True
+    return core.upper() in _POWER_WORDS
+
+
+def _format_hormozi_chunk(
+    words: list[str],
+    chunk_index: int,
+    highlight_bgr: str,
+    primary_bgr: str,
+) -> str:
+    """In hoa tung cum tu va nhan mau xen ke cac tu khoa manh / cong nghe."""
+    highlighted_indices: set[int] = set()
+    for idx, word in enumerate(words):
+        if _is_power_or_tech_word(word):
+            highlighted_indices.add(idx)
+
+    # Gioi han toi da 2 tu nhan trong 1 cum de giu do tuong phan cao, de doc
+    if len(highlighted_indices) > 2:
+        picked = sorted(
+            highlighted_indices,
+            key=lambda i: (any(c.isdigit() for c in words[i]), len(words[i])),
+            reverse=True,
+        )[:2]
+        highlighted_indices = set(picked)
+    elif not highlighted_indices and words:
+        # Khong co tu khoa dac biet -> nhan xen ke 1 tu dai/noi bat nhat trong cum
+        anchor = (chunk_index + 1) % len(words)
+        longest = max(range(len(words)), key=lambda i: len(_WORD_ALNUM_RE.sub("", words[i])))
+        highlighted_indices.add(longest if chunk_index % 2 == 0 else anchor)
+
+    parts: list[str] = []
+    for idx, word in enumerate(words):
+        upper_word = word.upper()
+        if idx in highlighted_indices:
+            parts.append(f"{{\\1c{highlight_bgr}}}{upper_word}{{\\1c{primary_bgr}}}")
+        else:
+            parts.append(upper_word)
+    return " ".join(parts)
+
+
+def _format_tech_text(text: str, highlight_bgr: str, primary_bgr: str) -> str:
+    """Nhan nhe cac thuat ngu viet tat / so lieu trong preset typewriter_tech."""
+    wrapped = _wrap_ass_lines(text, max_line_chars=48)
+    rendered_lines: list[str] = []
+    for line in wrapped.split("\\N"):
+        tokens: list[str] = []
+        for word in line.split():
+            core = _WORD_ALNUM_RE.sub("", word)
+            is_tech = bool(core) and (
+                any(ch.isdigit() for ch in core)
+                or (len(core) >= 2 and core.isupper() and any(ch.isalpha() for ch in core))
+            )
+            if is_tech:
+                tokens.append(f"{{\\1c{highlight_bgr}}}{word}{{\\1c{primary_bgr}}}")
+            else:
+                tokens.append(word)
+        rendered_lines.append(" ".join(tokens))
+    return "\\N".join(rendered_lines)
+
+
+def _build_ass_header(style: SubtitleStyle, animation: str) -> str:
     primary = _hex_to_ass_color(style.text_color)
+    secondary = "&H000000FF"
     outline_color = _hex_to_ass_color("#000000")
     back_color = _hex_to_ass_color(style.background_color, alpha=style.background_opacity)
+    bold = 0
+    spacing: int | float = 0
     border_style = 3 if style.opaque_box else 1
-    # \an5\pos(x,y) ghi de vi tri tu Style header (Alignment/Margin ben duoi
-    # giu nguyen gia tri cu de tuong thich nguoc, khong con anh huong render).
-    pos_x = round(style.position_x / 100 * 1920)
-    pos_y = round(style.position_y / 100 * 1080)
+    outline: float = style.outline_width
+    shadow: float = 0
+    margin_l = 10
+    margin_r = 10
+    margin_v = 20
 
-    header = (
+    if animation == "karaoke_pop":
+        # ASS karaoke: SecondaryColour hien truoc khi doc, PrimaryColour quet khi doc
+        primary = _hex_to_ass_color(style.highlight_color)
+        secondary = _hex_to_ass_color(style.text_color)
+        outline_color = _hex_to_ass_color("#000000")
+        back_color = _hex_to_ass_color("#000000", alpha=0.35)
+        bold = -1
+        border_style = 1
+        outline = max(style.outline_width, 3.0)
+        shadow = 2
+        margin_l = max(40, round(style.play_res_x * 0.06))
+        margin_r = margin_l
+    elif animation == "hormozi_bold":
+        primary = _hex_to_ass_color(style.text_color)
+        secondary = _hex_to_ass_color(style.highlight_color)
+        outline_color = _hex_to_ass_color("#000000")
+        back_color = _hex_to_ass_color("#000000", alpha=0.3)
+        bold = -1
+        border_style = 1
+        outline = 4
+        shadow = 3
+        margin_l = max(40, round(style.play_res_x * 0.06))
+        margin_r = margin_l
+    elif animation == "typewriter_tech":
+        primary = _hex_to_ass_color(style.text_color)
+        secondary = _hex_to_ass_color(style.highlight_color)
+        outline_color = _hex_to_ass_color("#0B1120")
+        back_color = _hex_to_ass_color(style.background_color, alpha=0.35)
+        bold = -1
+        spacing = 1
+        border_style = 3 if style.opaque_box else 1
+        outline = max(style.outline_width, 2.5)
+        shadow = 1
+        margin_l = max(40, round(style.play_res_x * 0.06))
+        margin_r = margin_l
+    elif animation == "cinema_fade":
+        primary = _hex_to_ass_color(style.text_color)
+        secondary = _hex_to_ass_color(style.highlight_color)
+        # BorderStyle=3 dung OutlineColour lam nen hop mo sau chu
+        outline_color = _hex_to_ass_color(style.background_color, alpha=0.35)
+        back_color = _hex_to_ass_color(style.background_color, alpha=0.45)
+        bold = 0
+        spacing = 1.5
+        border_style = 3
+        outline = 10
+        shadow = 0
+        margin_l = max(50, round(style.play_res_x * 0.08))
+        margin_r = margin_l
+    elif animation == "neon_glow":
+        primary = _hex_to_ass_color(style.text_color)
+        secondary = _hex_to_ass_color(style.highlight_color)
+        outline_color = _hex_to_ass_color(style.highlight_color, alpha=0.15)
+        back_color = _hex_to_ass_color(style.highlight_color, alpha=0.65)
+        bold = -1
+        border_style = 1
+        outline = 3
+        shadow = 1
+        margin_l = max(40, round(style.play_res_x * 0.06))
+        margin_r = margin_l
+
+    return (
         "[Script Info]\n"
         "ScriptType: v4.00+\n"
-        "PlayResX: 1920\n"
-        "PlayResY: 1080\n\n"
+        f"PlayResX: {style.play_res_x}\n"
+        f"PlayResY: {style.play_res_y}\n\n"
         "[V4+ Styles]\n"
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, "
         "OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, "
         "ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
         "Alignment, MarginL, MarginR, MarginV, Encoding\n"
-        f"Style: Default,{style.font},{style.font_size},{primary},&H000000FF,"
+        f"Style: Default,{style.font},{style.font_size},{primary},{secondary},"
         f"{outline_color},{back_color},"
-        f"0,0,0,0,100,100,0,0,{border_style},{style.outline_width:g},0,"
-        f"2,10,10,20,1\n\n"
+        f"{bold},0,0,0,100,100,{spacing:g},0,{border_style},{outline:g},{shadow:g},"
+        f"2,{margin_l},{margin_r},{margin_v},1\n\n"
         "[Events]\n"
-        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Text"
+        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"
     )
-    lines = [header]
-    for seg in segments:
-        start = _format_ass_timestamp(seg.start)
-        end = _format_ass_timestamp(seg.end)
-        lines.append(
-            f"Dialogue: 0,{start},{end},Default,,0,0,0,,"
+
+
+def _render_segment_events(
+    seg: SubtitleSegment,
+    style: SubtitleStyle,
+    animation: str,
+    pos_x: int,
+    pos_y: int,
+) -> list[str]:
+    start_ts = _format_ass_timestamp(seg.start)
+    end_ts = _format_ass_timestamp(seg.end)
+
+    if animation == "classic":
+        return [
+            f"Dialogue: 0,{start_ts},{end_ts},Default,,0,0,0,,"
             f"{{\\an5\\pos({pos_x},{pos_y})}}{_label(seg)}"
+        ]
+
+    clean_text = _sanitize_ass_text(_single_line_text(_label(seg)))
+    duration_cs = max(1, int(round((seg.end - seg.start) * 100)))
+    primary_bgr = _hex_to_ass_bgr(style.text_color)
+    highlight_bgr = _hex_to_ass_bgr(style.highlight_color)
+
+    if animation == "karaoke_pop":
+        timed_words = _split_words_with_timing(clean_text, duration_cs)
+        if not timed_words:
+            return [
+                f"Dialogue: 0,{start_ts},{end_ts},Default,,0,0,0,,{{\\an5\\pos({pos_x},{pos_y})}}"
+            ]
+        words_only = [word for word, _ in timed_words]
+        split_idx = _balanced_two_line_split_index(words_only, max_line_chars=44)
+        tokens = [f"{{\\kf{cs}}}{word}" for word, cs in timed_words]
+        if split_idx is not None:
+            body = f"{' '.join(tokens[:split_idx])}\\N{' '.join(tokens[split_idx:])}"
+        else:
+            body = " ".join(tokens)
+        pop_tag = (
+            f"{{\\an5\\pos({pos_x},{pos_y})"
+            f"\\t(0,80,\\fscx108\\fscy108)\\t(80,160,\\fscx100\\fscy100)}}"
         )
+        return [f"Dialogue: 0,{start_ts},{end_ts},Default,,0,0,0,,{pop_tag}{body}"]
+
+    if animation == "hormozi_bold":
+        timed_words = _split_words_with_timing(clean_text, duration_cs)
+        chunks = _chunk_timed_words(timed_words, min_words=4, max_words=6)
+        if not chunks:
+            return [
+                f"Dialogue: 0,{start_ts},{end_ts},Default,,0,0,0,,{{\\an5\\pos({pos_x},{pos_y})}}"
+            ]
+
+        total_allocated_cs = sum(cs for chunk in chunks for _, cs in chunk)
+        seg_span_sec = max(0.01, seg.end - seg.start)
+        events: list[str] = []
+        elapsed_cs = 0
+        bounce_tag = (
+            f"{{\\an5\\pos({pos_x},{pos_y})\\bord4\\shad3"
+            f"\\fscx85\\fscy85\\t(0,90,\\fscx105\\fscy105)\\t(90,150,\\fscx100\\fscy100)}}"
+        )
+        for chunk_idx, chunk in enumerate(chunks):
+            chunk_cs = sum(cs for _, cs in chunk)
+            chunk_start_sec = seg.start + seg_span_sec * (elapsed_cs / total_allocated_cs)
+            elapsed_cs += chunk_cs
+            chunk_end_sec = (
+                seg.end
+                if chunk_idx == len(chunks) - 1
+                else seg.start + seg_span_sec * (elapsed_cs / total_allocated_cs)
+            )
+            chunk_body = _format_hormozi_chunk(
+                [w for w, _ in chunk],
+                chunk_index=chunk_idx,
+                highlight_bgr=highlight_bgr,
+                primary_bgr=primary_bgr,
+            )
+            events.append(
+                f"Dialogue: 0,{_format_ass_timestamp(chunk_start_sec)},"
+                f"{_format_ass_timestamp(chunk_end_sec)},Default,,0,0,0,,"
+                f"{bounce_tag}{chunk_body}"
+            )
+        return events
+
+    if animation == "typewriter_tech":
+        slide_start_y = min(style.play_res_y, pos_y + 24)
+        body = _format_tech_text(clean_text, highlight_bgr=highlight_bgr, primary_bgr=primary_bgr)
+        move_tag = f"{{\\an5\\move({pos_x},{slide_start_y},{pos_x},{pos_y},0,180)\\fad(120,80)}}"
+        return [f"Dialogue: 0,{start_ts},{end_ts},Default,,0,0,0,,{move_tag}{body}"]
+
+    if animation == "cinema_fade":
+        body = _wrap_ass_lines(clean_text, max_line_chars=48)
+        fade_tag = f"{{\\an5\\pos({pos_x},{pos_y})\\fad(200,160)}}"
+        return [f"Dialogue: 0,{start_ts},{end_ts},Default,,0,0,0,,{fade_tag}{body}"]
+
+    # neon_glow
+    body = _wrap_ass_lines(clean_text, max_line_chars=46)
+    glow_tag = f"{{\\an5\\pos({pos_x},{pos_y})\\3c{highlight_bgr}\\bord3\\blur4\\fad(100,80)}}"
+    return [f"Dialogue: 0,{start_ts},{end_ts},Default,,0,0,0,,{glow_tag}{body}"]
+
+
+def to_ass(segments: list[SubtitleSegment], style: SubtitleStyle | None = None) -> str:
+    style = style or SubtitleStyle()
+    animation = style.animation if style.animation in _VALID_ANIMATIONS else "classic"
+    # \an5\pos(x,y) ghi de vi tri tu Style header (Alignment/Margin ben duoi
+    # giu nguyen gia tri cu o che do classic de tuong thich nguoc).
+    pos_x = round(style.position_x / 100 * style.play_res_x)
+    pos_y = round(style.position_y / 100 * style.play_res_y)
+
+    lines = [_build_ass_header(style, animation)]
+    for seg in segments:
+        lines.extend(_render_segment_events(seg, style, animation, pos_x, pos_y))
     return "\n".join(lines) + "\n"
 
 

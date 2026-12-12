@@ -18,22 +18,33 @@ import urllib.request
 import wave
 from pathlib import Path
 
-from pipeline.infrastructure.gemini_translator import GEMINI_API_URL
+from pipeline.infrastructure.gemini_translator import (
+    GEMINI_API_URL,
+    iter_gemini_key_model_pairs,
+    resolve_gemini_api_keys,
+)
 
 DEFAULT_GEMINI_TTS_MODEL = "gemini-3.1-flash-tts-preview"
+FALLBACK_GEMINI_TTS_MODEL = "gemini-2.5-flash-preview-tts"
 OUTPUT_SAMPLE_RATE = 24000
-MAX_TTS_ATTEMPTS = 3
-TTS_TIMEOUT_SECONDS = 45
+MAX_TTS_ATTEMPTS = 4
+TTS_TIMEOUT_SECONDS = 60
 
-# Chi dung giong nam (uu tien giong nam toan he thong)
+# Chi dung giong nam Studio (uu tien giong nam tu nhien toan he thong)
 _VOICE_MAP = {
-    "vi-VN-NamMinhNeural": "Charon",
+    "vi-VN-NamMinhNeural": "Fenrir",
+    "vi-preset:podcast": "Charon",
+    "vi-preset:tiktok_review": "Puck",
+    "vi-preset:storyteller": "Enceladus",
+    "vi-preset:finance_news": "Orus",
     "en-US-AndrewMultilingualNeural": "Fenrir",
     "en-US-BrianMultilingualNeural": "Orus",
 }
 
 
 def resolve_gemini_voice(edge_voice: str | None) -> str:
+    if edge_voice and edge_voice.startswith("gemini:"):
+        return edge_voice.split(":", 1)[1]
     if edge_voice and edge_voice in _VOICE_MAP:
         return _VOICE_MAP[edge_voice]
     return "Charon"
@@ -46,9 +57,10 @@ class GeminiTTSSynthesizer:
         api_key: str | None = None,
         model: str | None = None,
     ):
-        self._api_key = api_key or os.environ.get("GEMINI_API_KEY", "")
-        if not self._api_key:
+        self._api_keys = resolve_gemini_api_keys(api_key)
+        if not self._api_keys:
             raise ValueError("Chưa cấu hình GEMINI_API_KEY.")
+        self._api_key = self._api_keys[0]
         self._voice = voice
         self._model = model or os.environ.get("GEMINI_TTS_MODEL", DEFAULT_GEMINI_TTS_MODEL)
 
@@ -64,6 +76,9 @@ class GeminiTTSSynthesizer:
 
     def synthesize(self, text: str, output_path: Path) -> None:
         last_error: Exception | None = None
+        tts_models = (DEFAULT_GEMINI_TTS_MODEL, FALLBACK_GEMINI_TTS_MODEL)
+        pairs = iter_gemini_key_model_pairs(self._api_keys, self._model, tts_models)
+        tried_pairs: set[tuple[str, str]] = set()
         for attempt in range(1, MAX_TTS_ATTEMPTS + 1):
             try:
                 pcm_bytes = self._call_api(text)
@@ -76,13 +91,24 @@ class GeminiTTSSynthesizer:
                 return
             except urllib.error.HTTPError as exc:
                 last_error = exc
-                wait = 5.0 * attempt if exc.code == 429 else 2.0 * attempt
+                if exc.code in {401, 403, 404, 429}:
+                    tried_pairs.add((self._api_key, self._model))
+                    rotated = False
+                    for next_key, next_model in pairs:
+                        if (next_key, next_model) not in tried_pairs:
+                            self._api_key = next_key
+                            self._model = next_model
+                            rotated = True
+                            break
+                    if rotated:
+                        continue
+                wait = 6.0 * attempt if exc.code == 429 else 3.0 * attempt
                 if attempt < MAX_TTS_ATTEMPTS:
                     time.sleep(wait)
             except Exception as exc:
                 last_error = exc
                 if attempt < MAX_TTS_ATTEMPTS:
-                    time.sleep(2.0 * attempt)
+                    time.sleep(3.0 * attempt)
         raise RuntimeError(f"Gemini TTS thất bại sau {MAX_TTS_ATTEMPTS} lần thử: {last_error}")
 
     def _call_api(self, text: str) -> bytes:

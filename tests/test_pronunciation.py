@@ -64,3 +64,47 @@ def test_resolve_merges_multiple_domains():
 
     assert glossary["covid"] == "cô vít"
     assert glossary["fed"] == "phét"
+
+
+def test_does_not_corrupt_vietnamese_words_ai_ba_sa():
+    glossary = resolve_pronunciation_glossary("vi", "", selected_domains=["it", "hardware"])
+    sentence = "Ai cũng biết chia thành ba bước, cẩn trọng với ba quả mìn khi làm AI và BA."
+    out = apply_pronunciation(sentence, glossary)
+
+    assert "Ai cũng biết chia thành ba bước, cẩn trọng với ba quả mìn" in out
+    assert "ây ai" in out
+    assert "bi ây" in out
+    assert "bi ây bước" not in out
+    assert "ây ai cũng biết" not in out
+
+
+def test_single_pass_prevents_chained_double_replacement():
+    glossary = resolve_pronunciation_glossary("vi", "", selected_domains=["it", "hardware"])
+    out = apply_pronunciation("Gọi API, CLI và IDE trong dự án AI.", glossary)
+
+    assert "ây pi ai" in out
+    assert "xi eo ai" in out
+    assert "ai đi i" in out
+    assert "ây pi ây ai" not in out
+    assert "xi eo ây ai" not in out
+    assert "ây ai đi i" not in out
+
+
+def test_normalizes_semiconductor_units_and_chip_models():
+    glossary = resolve_pronunciation_glossary("vi", "", selected_domains=["it", "hardware"])
+    text = (
+        "Chip ASIC 3nm, 14nm, H100, Trainium2, M31, 18 TB/s, NRE, Turnkey, Broadcom và 73, tỷ USD."
+    )
+    out = apply_pronunciation(text, glossary)
+
+    assert "ây xích" in out
+    assert "3 na nô mét" in out
+    assert "14 na nô mét" in out
+    assert "hát một trăm" in out
+    assert "trây ni âm hai" in out
+    assert "em ba mươi mốt" in out
+    assert "18 tê ra bai trên giây" in out
+    assert "en a i" in out
+    assert "tơn ki" in out
+    assert "brót com" in out
+    assert "73 tỷ đô la Mỹ" in out

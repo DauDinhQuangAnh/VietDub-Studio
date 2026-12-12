@@ -54,3 +54,82 @@ def time_stretch_to_duration(input_path: Path, output_path: Path, target_duratio
     output_path.parent.mkdir(parents=True, exist_ok=True)
     cmd = ["ffmpeg", "-y", "-i", str(input_path), "-filter:a", atempo_chain, str(output_path)]
     subprocess.run(cmd, check=True, capture_output=True, text=True)
+
+
+def trim_clip_silence(
+    input_path: Path,
+    output_path: Path,
+    threshold_db: float = -36.0,
+    pad_ms: int = 20,
+    compress_internal_pauses: bool = True,
+    max_internal_pause_ms: int = 280,
+    target_internal_pause_ms: int = 160,
+) -> float:
+    """Cat khoang lang thua o dau/cuoi clip TTS va chi rut gon nhe cac khoang
+    khung qua dai (>280ms -> 160ms), giu nguyen nhip lay hoi tu nhien trong cau.
+    Tra ve tong so giay khoang lang da loai bo.
+    """
+    import numpy as np
+    import soundfile as sf
+
+    data, sample_rate = sf.read(str(input_path), dtype="float32")
+    if data.size == 0:
+        return 0.0
+
+    mono = data.mean(axis=1) if data.ndim > 1 else data
+    threshold = 10.0 ** (threshold_db / 20.0)
+    active = np.flatnonzero(np.abs(mono) >= threshold)
+    if active.size == 0:
+        return 0.0
+
+    pad_samples = int(sample_rate * pad_ms / 1000.0)
+    start_idx = max(0, int(active[0]) - pad_samples)
+    end_idx = min(len(mono), int(active[-1]) + pad_samples + 1)
+    trimmed = mono[start_idx:end_idx].copy()
+
+    if compress_internal_pauses and len(trimmed) > int(sample_rate * 0.4):
+        win = max(1, int(sample_rate * 0.01))  # 10ms frame
+        n_frames = len(trimmed) // win
+        if n_frames > 0:
+            frames = trimmed[: n_frames * win].reshape(n_frames, win)
+            is_silent = np.max(np.abs(frames), axis=1) < threshold
+            max_pause_frames = max(1, max_internal_pause_ms // 10)
+            keep_pause_frames = max(1, target_internal_pause_ms // 10)
+
+            pieces: list[np.ndarray] = []
+            idx = 0
+            while idx < n_frames:
+                if not is_silent[idx]:
+                    run_start = idx
+                    while idx < n_frames and not is_silent[idx]:
+                        idx += 1
+                    pieces.append(trimmed[run_start * win : idx * win])
+                else:
+                    run_start = idx
+                    while idx < n_frames and is_silent[idx]:
+                        idx += 1
+                    run_len = idx - run_start
+                    if run_len > max_pause_frames:
+                        half = keep_pause_frames // 2
+                        head = trimmed[run_start * win : (run_start + half) * win]
+                        tail = trimmed[(idx - (keep_pause_frames - half)) * win : idx * win]
+                        pieces.append(head)
+                        pieces.append(tail)
+                    else:
+                        pieces.append(trimmed[run_start * win : idx * win])
+            if n_frames * win < len(trimmed):
+                pieces.append(trimmed[n_frames * win :])
+            if pieces:
+                trimmed = np.concatenate(pieces)
+
+    # Fade-in/out 10ms de khong bi tieng "tach" o mep cat
+    fade_samples = min(int(sample_rate * 0.01), len(trimmed) // 4)
+    if fade_samples > 1:
+        ramp = np.linspace(0.0, 1.0, fade_samples, dtype=np.float32)
+        trimmed[:fade_samples] *= ramp
+        trimmed[-fade_samples:] *= ramp[::-1]
+
+    removed_sec = (len(mono) - len(trimmed)) / sample_rate
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    sf.write(str(output_path), trimmed, sample_rate)
+    return max(0.0, float(removed_sec))

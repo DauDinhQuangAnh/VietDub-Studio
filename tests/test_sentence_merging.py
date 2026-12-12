@@ -78,3 +78,89 @@ def test_flushes_on_long_pause_or_max_duration_without_punctuation():
     result = merge_into_sentences(segments, max_pause_seconds=1.2)
 
     assert [seg.text for seg in result] == ["第一段没有标点", "第二段隔了很久"]
+
+
+def test_rejoin_broken_clauses_moves_dangling_subject_to_next_segment():
+    from pipeline.application.sentence_merging import rejoin_broken_clauses
+
+    segs = [
+        SubtitleSegment(
+            start=0.0,
+            end=10.0,
+            text="Hai hãng chiếm hơn 60% thị phần, quá khủng khiếp phải không? Nhất là Broadcom",
+        ),
+        SubtitleSegment(
+            start=10.0,
+            end=20.0,
+            text="không chỉ ôm trọn đơn hàng TPU mà còn tăng trưởng mạnh.",
+        ),
+    ]
+    fixed = rejoin_broken_clauses(segs)
+    assert len(fixed) == 2
+    assert fixed[0].text.endswith("phải không?")
+    assert fixed[1].text.startswith("Nhất là Broadcom, không chỉ ôm trọn")
+    assert fixed[0].start < fixed[0].end == fixed[1].start < fixed[1].end
+
+
+def test_rejoin_broken_clauses_preserves_decimal_numbers():
+    from pipeline.application.sentence_merging import rejoin_broken_clauses
+
+    segs = [
+        SubtitleSegment(start=0.0, end=5.0, text="Hiệu năng đạt 0.31 và lên tới 13.8 PFLOPS"),
+        SubtitleSegment(start=5.0, end=10.0, text="cao gấp đôi thế hệ trước."),
+    ]
+    fixed = rejoin_broken_clauses(segs)
+    assert any("0.31" in s.text and "13.8" in s.text for s in fixed)
+
+
+def test_unpunctuated_segments_stay_compact_without_mega_blocks():
+    segs = [
+        SubtitleSegment(start=i * 2.0, end=(i + 1) * 2.0, text=f"第{i}段沒有標點的語音內容")
+        for i in range(15)
+    ]
+    merged = merge_into_sentences(segs)
+    durs = [s.end - s.start for s in merged]
+    assert max(durs) <= 6.0
+    assert (sum(durs) / len(durs)) <= 5.5
+
+
+def test_rejoin_broken_clauses_bounds_backward_shift():
+    from pipeline.application.sentence_merging import rejoin_broken_clauses
+
+    segs = [
+        SubtitleSegment(
+            start=0.0,
+            end=5.0,
+            text="Công nghệ ASIC đang phát triển cực nhanh. Nhất là Broadcom",
+        ),
+        SubtitleSegment(
+            start=5.0,
+            end=9.5,
+            text="đang chiếm lĩnh toàn bộ chuỗi cung ứng TPU.",
+        ),
+    ]
+    fixed = rejoin_broken_clauses(segs)
+    assert len(fixed) == 2
+    assert fixed[0].text.endswith("cực nhanh.")
+    assert fixed[1].text.startswith("Nhất là Broadcom, đang chiếm lĩnh")
+    # Khong keo moc bat dau doan sau som hon 1.0s / 30% do dai doan truoc
+    assert 5.0 - fixed[1].start <= 1.0
+    assert fixed[1].start >= 3.5
+
+
+def test_rejoin_broken_clauses_merges_broken_clause_pair_up_to_11s():
+    from pipeline.application.sentence_merging import rejoin_broken_clauses
+
+    segs = [
+        SubtitleSegment(start=11.1, end=16.26, text="Sức mạnh của chip ASIC lớn đến mức"),
+        SubtitleSegment(
+            start=16.26,
+            end=20.5,
+            text="được các ông lớn công nghệ dùng làm vũ khí bí mật.",
+        ),
+    ]
+    fixed = rejoin_broken_clauses(segs)
+    assert len(fixed) == 1
+    assert fixed[0].start == 11.1
+    assert fixed[0].end == 20.5
+    assert fixed[0].text.endswith("vũ khí bí mật.")

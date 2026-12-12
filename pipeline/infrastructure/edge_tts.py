@@ -33,12 +33,61 @@ _MULTILINGUAL_VOICES = {
     "Florian (nam, đa ngôn ngữ)": "de-DE-FlorianMultilingualNeural",
 }
 
+# Cac preset phong cach dac biet rieng cho Tieng Viet (giong nam: Podcast,
+# Review cong nghe TikTok, Ke chuyen/Tai lieu, Phan tich chuyen gia).
+# Luu y: giu rate_offset = 0 de pacing_engine.py dieu phoi toc do duy nhat
+# khop voi nguoi noi goc, tranh cong don toc do (+rate_offset x adaptive tempo).
+VI_VOICE_PRESETS: dict[str, dict[str, float | int | str]] = {
+    "vi-preset:podcast": {
+        "base_voice": "vi-VN-NamMinhNeural",
+        "rate_offset": 0,
+        "pitch_offset": -4,
+        "gtts_pitch": 0.85,
+        "gtts_speed": 1.02,
+    },
+    "vi-preset:tiktok_review": {
+        "base_voice": "vi-VN-NamMinhNeural",
+        "rate_offset": 0,
+        "pitch_offset": 0,
+        "gtts_pitch": 0.90,
+        "gtts_speed": 1.05,
+    },
+    "vi-preset:storyteller": {
+        "base_voice": "vi-VN-NamMinhNeural",
+        "rate_offset": 0,
+        "pitch_offset": -3,
+        "gtts_pitch": 0.86,
+        "gtts_speed": 1.00,
+    },
+    "vi-preset:finance_news": {
+        "base_voice": "vi-VN-NamMinhNeural",
+        "rate_offset": 0,
+        "pitch_offset": -2,
+        "gtts_pitch": 0.88,
+        "gtts_speed": 1.03,
+    },
+}
+
+_GEMINI_VI_VOICES = {
+    "Charon — Studio Podcast Chuyên Gia (nam)": "gemini:Charon",
+    "Fenrir — Studio Review Năng Lượng (nam)": "gemini:Fenrir",
+    "Orus — Studio Bản Tin & Phân Tích (nam)": "gemini:Orus",
+    "Puck — Studio TikTok Trẻ Trung (nam)": "gemini:Puck",
+    "Enceladus — Studio Podcast Đêm Khuya (nam)": "gemini:Enceladus",
+    "Iapetus — Studio Thuyết Minh Tài Liệu (nam)": "gemini:Iapetus",
+}
+
 # Ma ngon ngu noi bo (khop translator_nllb.SUPPORTED_LANGUAGES) -> danh sach
-# giong NAM cho nguoi dung chon: {nhan hien thi: ten giong Edge TTS}. Giong DAU
+# giong NAM cho nguoi dung chon: {nhan hien thi: ten giong TTS}. Giong DAU
 # TIEN trong moi dict la mac dinh (dict Python giu thu tu chen).
 VOICE_OPTIONS: dict[str, dict[str, str]] = {
     "vi": {
         "NamMinh (nam, mặc định)": "vi-VN-NamMinhNeural",
+        "NamMinh — Podcast Trầm Ấm (nam)": "vi-preset:podcast",
+        "NamMinh — Review Công Nghệ TikTok (nam)": "vi-preset:tiktok_review",
+        "NamMinh — Kể Chuyện / Tài Liệu (nam)": "vi-preset:storyteller",
+        "NamMinh — Phân Tích Chuyên Gia (nam)": "vi-preset:finance_news",
+        **_GEMINI_VI_VOICES,
         **_MULTILINGUAL_VOICES,
     },
     "en": {
@@ -77,7 +126,17 @@ def default_voice(language: str) -> str:
 # Tag phong cach cho tung giong (hien o UI de nguoi dung chon theo muc dich).
 # Giong khong co trong dict nay hien tag chung "Đa dụng".
 VOICE_STYLES: dict[str, str] = {
-    "vi-VN-NamMinhNeural": "Tin tức, công nghệ, trang trọng",
+    "vi-VN-NamMinhNeural": "Tin tức, công nghệ, chuẩn",
+    "vi-preset:podcast": "Podcast trầm ấm, trò chuyện sâu",
+    "vi-preset:tiktok_review": "Review công nghệ TikTok, nhanh & cuốn",
+    "vi-preset:storyteller": "Kể chuyện, phim tài liệu, sâu lắng",
+    "vi-preset:finance_news": "Phân tích kinh tế, chuyên gia đĩnh đạc",
+    "gemini:Charon": "Studio Podcast chuyên gia, trầm nam tính",
+    "gemini:Fenrir": "Studio Review công nghệ, mạnh mẽ năng lượng",
+    "gemini:Orus": "Studio Bản tin & phân tích chuyên sâu",
+    "gemini:Puck": "Studio TikTok trẻ trung, nhanh nhạy",
+    "gemini:Enceladus": "Studio Podcast đêm khuya, êm ấm",
+    "gemini:Iapetus": "Studio Thuyết minh tài liệu, chắc giọng",
     "en-US-GuyNeural": "Tin tức, quảng cáo",
     "en-US-AndrewMultilingualNeural": "Kể chuyện, ấm",
     "en-US-BrianMultilingualNeural": "Trò chuyện, điềm tĩnh",
@@ -106,12 +165,16 @@ def voice_catalog(language: str) -> list[dict]:
     prefix = native_prefixes[language]
     catalog = []
     for label, voice_id in VOICE_OPTIONS[language].items():
-        is_native = voice_id.startswith(prefix) and "Multilingual" not in voice_id
+        is_native = (
+            (voice_id.startswith(prefix) and "Multilingual" not in voice_id)
+            or voice_id.startswith("vi-preset:")
+            or voice_id.startswith("gemini:")
+        )
         catalog.append(
             {
                 "label": label,
                 "id": voice_id,
-                "gender": "nữ" if "nữ" in label else "nam",
+                "gender": "nam",
                 "style": VOICE_STYLES.get(voice_id, DEFAULT_VOICE_STYLE),
                 "recommended": is_native,
             }
@@ -140,32 +203,160 @@ def _format_pitch(pitch_hz: int) -> str:
     return f"{pitch_hz:+d}Hz"
 
 
+def resolve_voice_profile(
+    voice: str, rate_percent: int = 0, pitch_hz: int = 0
+) -> tuple[str, int, int, float, float]:
+    """Giai ma preset giong Tieng Viet thanh (edge_voice, rate, pitch, gtts_pitch, gtts_speed)."""
+    preset = VI_VOICE_PRESETS.get(voice)
+    if preset:
+        return (
+            str(preset["base_voice"]),
+            rate_percent + int(preset["rate_offset"]),
+            pitch_hz + int(preset["pitch_offset"]),
+            float(preset["gtts_pitch"]),
+            float(preset["gtts_speed"]),
+        )
+    return voice, rate_percent, pitch_hz, 0.84, 1.14
+
+
+def _wav_to_mp3_bytes(wav_path: Path) -> bytes:
+    mp3_path = wav_path.with_suffix(".preview.mp3")
+    try:
+        subprocess.run(
+            ["ffmpeg", "-y", "-i", str(wav_path), "-b:a", "128k", str(mp3_path)],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        return mp3_path.read_bytes()
+    finally:
+        mp3_path.unlink(missing_ok=True)
+
+
 def synthesize_sample(language: str, voice: str, rate_percent: int = 0, pitch_hz: int = 0) -> bytes:
-    """Sinh 1 doan mp3 ngan (cau mau) de nghe thu giong o UI - tra ve bytes
-    dua thang vao `st.audio` (mp3 khong can chuyen wav nhu clip long tieng
-    that). Chay dong bo trong process Streamlit, can internet.
+    """Sinh 1 doan mp3 ngan (cau mau) de nghe thu giong o UI.
+
+    Ho tro ca giong `gemini:*`, `vi-preset:*`, `edge-tts` va tu fallback sang
+    `gTTS` (giu dung tong nam/preset) neu dich vu chinh ban/loi mang.
     """
     import asyncio
+    import os
     import tempfile
 
-    import edge_tts
-
     text = SAMPLE_SENTENCES.get(language, SAMPLE_SENTENCES["en"])
-    communicate = edge_tts.Communicate(
-        text, voice, rate=_format_rate(rate_percent), pitch=_format_pitch(pitch_hz)
+    resolved_voice, eff_rate, eff_pitch, gtts_pitch, gtts_speed = resolve_voice_profile(
+        voice, rate_percent, pitch_hz
     )
-    with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as tmp:
-        tmp_path = Path(tmp.name)
+
+    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
+        tmp_wav = Path(tmp.name)
+    tmp_mp3 = tmp_wav.with_suffix(".mp3")
+
     try:
-        asyncio.run(communicate.save(str(tmp_path)))
-        return tmp_path.read_bytes()
+        if resolved_voice.startswith("gemini:") and os.environ.get("GEMINI_API_KEY"):
+            try:
+                from pipeline.infrastructure.gemini_tts import (
+                    GeminiTTSSynthesizer,
+                    resolve_gemini_voice,
+                )
+
+                g_name = resolve_gemini_voice(voice)
+                with GeminiTTSSynthesizer(voice=g_name) as gtts_ai:
+                    gtts_ai.synthesize(text, tmp_wav)
+                return _wav_to_mp3_bytes(tmp_wav)
+            except Exception:
+                pass
+
+        if not resolved_voice.startswith("gemini:"):
+            import time
+
+            import edge_tts
+
+            for attempt in range(1, 4):
+                try:
+                    r_str = "+0%" if attempt == 3 else _format_rate(eff_rate)
+                    p_str = "+0Hz" if attempt == 3 else _format_pitch(eff_pitch)
+                    communicate = edge_tts.Communicate(
+                        text,
+                        resolved_voice,
+                        rate=r_str,
+                        pitch=p_str,
+                    )
+                    asyncio.run(communicate.save(str(tmp_mp3)))
+                    if tmp_mp3.exists() and tmp_mp3.stat().st_size > 0:
+                        return tmp_mp3.read_bytes()
+                except Exception:
+                    tmp_mp3.unlink(missing_ok=True)
+                    time.sleep(0.4 * attempt)
+
+        from pipeline.infrastructure.gtts_tts import GoogleTranslateTTSSynthesizer
+
+        with GoogleTranslateTTSSynthesizer(
+            language=language, pitch_scale=gtts_pitch, speed_scale=gtts_speed
+        ) as fallback:
+            fallback.synthesize(text, tmp_wav)
+        return _wav_to_mp3_bytes(tmp_wav)
     finally:
-        tmp_path.unlink(missing_ok=True)
+        tmp_wav.unlink(missing_ok=True)
+        tmp_mp3.unlink(missing_ok=True)
 
 
 # Chuan hoa 1 sample rate co dinh cho moi clip xuat ra (ep bang ffmpeg khi
 # chuyen mp3 -> wav ben duoi) de build_dub_track khong can doan/resample.
 OUTPUT_SAMPLE_RATE = 24000
+EDGE_BATCH_SIZE = 8
+
+
+def _norm_alnum(text: str) -> str:
+    return "".join(ch.lower() for ch in text if ch.isalnum())
+
+
+def _align_sentence_boundaries(
+    texts: list[str],
+    bounds: list[tuple[float, float, str]],
+) -> list[tuple[float, float]] | None:
+    """Anh xa danh sach SentenceBoundary (offset_sec, dur_sec, text) tu Edge TTS
+    ve dung tung cau dau vao. Tra ve None neu khong khop sach.
+    """
+    if not texts or not bounds:
+        return None
+    if len(bounds) == len(texts):
+        return [(off, off + dur) for off, dur, _ in bounds]
+    if len(bounds) < len(texts):
+        return None
+
+    spans: list[tuple[float, float]] = []
+    b_idx = 0
+    for txt in texts:
+        target = _norm_alnum(txt)
+        if b_idx >= len(bounds):
+            return None
+        start_sec = bounds[b_idx][0]
+        end_sec = bounds[b_idx][0] + bounds[b_idx][1]
+        acc = _norm_alnum(bounds[b_idx][2])
+        b_idx += 1
+        while b_idx < len(bounds) and len(acc) + 2 < len(target):
+            acc += _norm_alnum(bounds[b_idx][2])
+            end_sec = bounds[b_idx][0] + bounds[b_idx][1]
+            b_idx += 1
+        spans.append((start_sec, end_sec))
+
+    if b_idx != len(bounds):
+        # Con du boundary o cuoi -> nhap vao cau cuoi cung neu hop le
+        last_start = spans[-1][0]
+        last_end = bounds[-1][0] + bounds[-1][1]
+        spans[-1] = (last_start, last_end)
+    return spans
+
+
+def _ensure_terminal_punct(text: str) -> str:
+    cleaned = " ".join(text.split()).strip()
+    if not cleaned:
+        return ""
+    # Khong ep dau cham (.) len menh de ket bang dau phay/hai cham de giu ngu dieu noi y
+    if cleaned[-1] not in ".!?…,:;":
+        return f"{cleaned}."
+    return cleaned
 
 
 class EdgeTTSSynthesizer:
@@ -176,9 +367,13 @@ class EdgeTTSSynthesizer:
         rate_percent: int = 0,
         pitch_hz: int = 0,
     ):
-        self._voice = voice or default_voice(language)
-        self._rate = _format_rate(rate_percent)
-        self._pitch = _format_pitch(pitch_hz)
+        raw_voice = voice or default_voice(language)
+        resolved_voice, eff_rate, eff_pitch, _, _ = resolve_voice_profile(
+            raw_voice, rate_percent, pitch_hz
+        )
+        self._voice = resolved_voice
+        self._rate = _format_rate(eff_rate)
+        self._pitch = _format_pitch(eff_pitch)
 
     def __enter__(self) -> "EdgeTTSSynthesizer":
         return self
@@ -192,14 +387,34 @@ class EdgeTTSSynthesizer:
 
     def synthesize(self, text: str, output_path: Path) -> None:
         import asyncio
+        import time
 
         import edge_tts
 
         output_path.parent.mkdir(parents=True, exist_ok=True)
         mp3_path = output_path.with_suffix(".mp3")
 
-        communicate = edge_tts.Communicate(text, self._voice, rate=self._rate, pitch=self._pitch)
-        asyncio.run(communicate.save(str(mp3_path)))
+        # Microsoft Edge WebSocket doi khi tra NoAudioReceived ngau nhien khi
+        # gui nhieu request lien tiep -> thu lai voi backoff nhe (lan cuoi thu
+        # them rate/pitch trung tinh) de luon giu duoc giong NamMinh Neural that
+        # thay vi phai roi sang gTTS ha tong.
+        last_exc: Exception | None = None
+        for attempt in range(1, 5):
+            rate = "+0%" if attempt == 4 else self._rate
+            pitch = "+0Hz" if attempt == 4 else self._pitch
+            try:
+                communicate = edge_tts.Communicate(text, self._voice, rate=rate, pitch=pitch)
+                asyncio.run(communicate.save(str(mp3_path)))
+                if mp3_path.exists() and mp3_path.stat().st_size > 0:
+                    last_exc = None
+                    break
+            except Exception as exc:
+                last_exc = exc
+                mp3_path.unlink(missing_ok=True)
+                time.sleep(0.8 * attempt)
+
+        if last_exc is not None or not mp3_path.exists() or mp3_path.stat().st_size == 0:
+            raise last_exc or RuntimeError("Edge TTS không trả về dữ liệu âm thanh.")
 
         # Chuyen mp3 (dinh dang edge-tts tra ve) sang wav PCM chuan, ep sample
         # rate co dinh - de tuong thich voi audio_timing.py/audio_mux.py, cung
@@ -217,3 +432,104 @@ class EdgeTTSSynthesizer:
         ]
         subprocess.run(cmd, check=True, capture_output=True, text=True)
         mp3_path.unlink(missing_ok=True)
+
+    def synthesize_batch(self, items: list[tuple[str, Path]]) -> bool:
+        """Gop nhieu cau (toi da EDGE_BATCH_SIZE) vao 1 ket noi Edge TTS duy nhat
+        kem SentenceBoundary, sau do cat chinh xac tung cau bang numpy.
+        Giam 10-15x so ket noi WebSocket -> tranh Microsoft chan NoAudioReceived
+        va tang toc do lồng tiếng len gap nhieu lan. Tra ve True neu thanh cong.
+        """
+        import asyncio
+        import time
+
+        import edge_tts
+        import soundfile as sf
+
+        if not items:
+            return True
+        if len(items) == 1:
+            self.synthesize(items[0][0], items[0][1])
+            return True
+
+        prepared_texts = [_ensure_terminal_punct(t) for t, _ in items]
+        joined = "\n".join(prepared_texts)
+
+        async def _stream_once(
+            rate: str, pitch: str
+        ) -> tuple[bytes, list[tuple[float, float, str]]]:
+            communicate = edge_tts.Communicate(
+                joined,
+                self._voice,
+                rate=rate,
+                pitch=pitch,
+                boundary="SentenceBoundary",
+            )
+            audio_buf = bytearray()
+            bounds: list[tuple[float, float, str]] = []
+            async for chunk in communicate.stream():
+                if chunk["type"] == "audio":
+                    audio_buf.extend(chunk["data"])
+                elif chunk["type"] == "SentenceBoundary":
+                    bounds.append(
+                        (
+                            chunk["offset"] / 1e7,
+                            chunk["duration"] / 1e7,
+                            str(chunk.get("text") or ""),
+                        )
+                    )
+            return bytes(audio_buf), bounds
+
+        audio_bytes = b""
+        bounds: list[tuple[float, float, str]] = []
+        for attempt in range(1, 5):
+            rate = "+0%" if attempt == 4 else self._rate
+            pitch = "+0Hz" if attempt == 4 else self._pitch
+            try:
+                audio_bytes, bounds = asyncio.run(_stream_once(rate, pitch))
+                if audio_bytes and bounds:
+                    break
+            except Exception:
+                audio_bytes = b""
+                bounds = []
+                time.sleep(1.0 * attempt)
+
+        if not audio_bytes:
+            return False
+
+        spans = _align_sentence_boundaries(prepared_texts, bounds)
+        if spans is None or len(spans) != len(items):
+            return False
+
+        batch_dir = items[0][1].parent
+        batch_dir.mkdir(parents=True, exist_ok=True)
+        batch_mp3 = batch_dir / f"_edge_batch_{items[0][1].stem}.mp3"
+        batch_wav = batch_dir / f"_edge_batch_{items[0][1].stem}.wav"
+        try:
+            batch_mp3.write_bytes(audio_bytes)
+            cmd = [
+                "ffmpeg",
+                "-y",
+                "-i",
+                str(batch_mp3),
+                "-ar",
+                str(OUTPUT_SAMPLE_RATE),
+                "-ac",
+                "1",
+                str(batch_wav),
+            ]
+            subprocess.run(cmd, check=True, capture_output=True, text=True)
+            full_wav, sr = sf.read(str(batch_wav), dtype="float32")
+            total_len = len(full_wav)
+
+            for (_, out_path), (start_sec, end_sec) in zip(items, spans, strict=True):
+                # Them 35ms dau / 70ms cuoi de khong cat mat am cuoi; trim_clip_silence se cat gon
+                s_idx = max(0, int((start_sec - 0.035) * sr))
+                e_idx = min(total_len, int((end_sec + 0.070) * sr))
+                if e_idx <= s_idx + 16:
+                    return False
+                out_path.parent.mkdir(parents=True, exist_ok=True)
+                sf.write(str(out_path), full_wav[s_idx:e_idx], sr)
+            return True
+        finally:
+            batch_mp3.unlink(missing_ok=True)
+            batch_wav.unlink(missing_ok=True)

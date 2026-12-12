@@ -496,5 +496,20 @@
   "Stream": "strim",
   "Batch": "bát",
   "Cron": "cron",
-  "Scheduler": "sờ ke ju lơ"
+  "Scheduler": "sờ ke ju lơ",
+  "ASIC": "ây xích",
+  "IC": "ai xi",
+  "TSMC": "ti ét em xi",
+  "NVIDIA": "en vi đi a",
+  "Microsoft": "mai cờ rô xóp",
+  "Google": "gu gồ",
+  "Amazon": "a ma dôn",
+  "AWS": "ây đúp liu ét",
+  "Apple": "áp pồ",
+  "Meta": "mê ta",
+  "Tesla": "tét la",
+  "OpenAI": "âu pần ây ai",
+  "Anthropic": "an thrô pích",
+  "DeepSeek": "đíp xích",
+  "USD": "đô la Mỹ"
 }

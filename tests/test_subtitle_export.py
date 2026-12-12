@@ -1,13 +1,35 @@
-"""Test cac ham export - thuan, khong AI deps, chay duoc ngay ca khong co GPU/model."""
+"""Test cac ham export va Viral Animated ASS Engine - thuan, khong AI deps."""
 
 import json
+import re
+
+import pytest
 
 from pipeline.domain.subtitle_types import SubtitleSegment
-from pipeline.export.subtitle_export import SubtitleStyle, to_ass, to_json, to_srt, to_txt, to_vtt
+from pipeline.export.subtitle_export import (
+    ANIMATION_PRESETS,
+    SUBTITLE_ANIMATION_PRESETS,
+    SubtitleStyle,
+    _split_words_with_timing,
+    to_ass,
+    to_json,
+    to_srt,
+    to_txt,
+    to_vtt,
+)
 
 SEGMENTS = [
     SubtitleSegment(start=0.0, end=1.5, text="Xin chao", speaker="SPEAKER_00"),
     SubtitleSegment(start=1.5, end=3.25, text="The gioi", speaker=None),
+]
+
+LONG_TECH_SEGMENTS = [
+    SubtitleSegment(
+        start=0.0,
+        end=4.0,
+        text="Chip ASIC mới nhất giúp tăng tốc độ xử lý AI lên 100% cực mạnh",
+        speaker=None,
+    ),
 ]
 
 
@@ -94,3 +116,177 @@ def test_to_ass_custom_position_emits_pos_override_tag():
 
     # 25% cua 1920 = 480, 10% cua 1080 = 108
     assert r"{\an5\pos(480,108)}" in output
+
+
+def test_subtitle_animation_presets_match_v3_contract():
+    assert ANIMATION_PRESETS is SUBTITLE_ANIMATION_PRESETS
+    expected_ids = [
+        "classic",
+        "karaoke_pop",
+        "hormozi_bold",
+        "typewriter_tech",
+        "cinema_fade",
+        "neon_glow",
+    ]
+    assert [p["id"] for p in SUBTITLE_ANIMATION_PRESETS] == expected_ids
+
+    required_keys = {
+        "id",
+        "name",
+        "badge",
+        "description",
+        "recommended_for",
+        "default_highlight",
+        "preview_class",
+    }
+    for preset in SUBTITLE_ANIMATION_PRESETS:
+        assert set(preset.keys()) == required_keys
+        assert all(isinstance(v, str) and v.strip() for v in preset.values())
+        assert preset["default_highlight"].startswith("#")
+        assert preset["preview_class"].startswith("anim-")
+
+
+def test_split_words_with_timing_exact_sum_and_proportional():
+    timed = _split_words_with_timing("AI siêu tốc độ tuyệt vời.", 240)
+    assert [w for w, _ in timed] == ["AI", "siêu", "tốc", "độ", "tuyệt", "vời."]
+    assert sum(cs for _, cs in timed) == 240
+    assert all(cs >= 1 for _, cs in timed)
+    # Tu dai/co dau cham cau phai nhan nhieu thoi gian hon tu ngan "AI"
+    cs_by_word = dict(timed)
+    assert cs_by_word["tuyệt"] > cs_by_word["AI"]
+    assert cs_by_word["vời."] > cs_by_word["độ"]
+
+
+def test_split_words_with_timing_edge_cases():
+    assert _split_words_with_timing("   ", 100) == []
+    tiny = _split_words_with_timing("mot hai ba", 1)
+    assert len(tiny) == 3
+    assert all(cs >= 1 for _, cs in tiny)
+
+
+def test_to_ass_custom_play_res_vertical_9_16():
+    style = SubtitleStyle(
+        position_x=50.0,
+        position_y=80.0,
+        play_res_x=1080,
+        play_res_y=1920,
+    )
+    output = to_ass(SEGMENTS, style)
+    assert "PlayResX: 1080" in output
+    assert "PlayResY: 1920" in output
+    assert r"{\an5\pos(540,1536)}" in output
+
+
+def test_to_ass_karaoke_pop_emits_kf_timing_and_pop_scale():
+    style = SubtitleStyle(animation="karaoke_pop", highlight_color="#FACC15")
+    output = to_ass(LONG_TECH_SEGMENTS, style)
+
+    style_line = next(line for line in output.splitlines() if line.startswith("Style:"))
+    fields = style_line.removeprefix("Style: ").split(",")
+    # PrimaryColour = highlight #FACC15 -> &H0015CCFA; SecondaryColour = white #FFFFFF
+    assert fields[3] == "&H0015CCFA"
+    assert fields[4] == "&H00FFFFFF"
+    assert fields[7] == "-1"  # Bold
+
+    dialogues = [line for line in output.splitlines() if line.startswith("Dialogue:")]
+    assert len(dialogues) == 1
+    line = dialogues[0]
+    assert r"\t(0,80,\fscx108\fscy108)\t(80,160,\fscx100\fscy100)" in line
+
+    kf_values = [int(m) for m in re.findall(r"\{\\kf(\d+)\}", line)]
+    assert len(kf_values) == len(LONG_TECH_SEGMENTS[0].text.split())
+    assert sum(kf_values) == 400  # 4.0s = 400cs
+    assert r"\N" in line  # dong dai duoc ngat 2 dong can bang
+
+
+def test_to_ass_hormozi_bold_chunks_uppercase_and_highlights_keywords():
+    style = SubtitleStyle(animation="hormozi_bold", highlight_color="#FACC15")
+    output = to_ass(LONG_TECH_SEGMENTS, style)
+
+    dialogues = [line for line in output.splitlines() if line.startswith("Dialogue:")]
+    # 14 tu -> chia thanh 3 cum 4-6 tu can bang (5 + 5 + 4)
+    assert len(dialogues) == 3
+
+    # Cum dau bat dau o 0:00:00.00 va cum cuoi ket thuc o 0:00:04.00
+    assert dialogues[0].startswith("Dialogue: 0,0:00:00.00,")
+    assert ",0:00:04.00,Default," in dialogues[-1]
+
+    for dlg in dialogues:
+        assert r"\bord4\shad3" in dlg
+        assert r"\fscx85\fscy85\t(0,90,\fscx105\fscy105)\t(90,150,\fscx100\fscy100)" in dlg
+        # Phai co tag highlight mau vang #FACC15 -> &H15CCFA&
+        assert r"{\1c&H15CCFA&}" in dlg
+        # Noi dung sau override tag phai duoc in hoa
+        text_only = re.sub(r"\{[^}]*\}", "", dlg.split(",,", 2)[-1])
+        assert text_only == text_only.upper()
+        word_count = len(text_only.split())
+        assert 4 <= word_count <= 6
+
+
+def test_to_ass_typewriter_tech_emits_slide_up_and_fade():
+    style = SubtitleStyle(
+        animation="typewriter_tech",
+        highlight_color="#22D3EE",
+        position_x=50.0,
+        position_y=85.0,
+    )
+    output = to_ass(LONG_TECH_SEGMENTS, style)
+
+    # 50% of 1920 = 960; 85% of 1080 = 918; slide tu 918+24=942 len 918
+    assert r"\move(960,942,960,918,0,180)\fad(120,80)" in output
+    # Tu khoa cong nghe ASIC / AI / 100% duoc nhan mau cyan #22D3EE -> &HEED322&
+    assert r"{\1c&HEED322&}ASIC{\1c&HFFFFFF&}" in output
+
+
+def test_to_ass_cinema_fade_uses_translucent_box_and_soft_fade():
+    style = SubtitleStyle(animation="cinema_fade")
+    output = to_ass(SEGMENTS, style)
+
+    style_line = next(line for line in output.splitlines() if line.startswith("Style:"))
+    fields = style_line.removeprefix("Style: ").split(",")
+    assert fields[15] == "3"  # BorderStyle=3 hop nen mo
+    assert fields[5].startswith("&H59")  # alpha ~0.35 (89 = 0x59) nen mo thanh lich
+    assert r"\fad(200,160)" in output
+
+
+def test_to_ass_neon_glow_emits_glow_border_and_blur():
+    style = SubtitleStyle(animation="neon_glow", highlight_color="#22D3EE")
+    output = to_ass(SEGMENTS, style)
+
+    assert r"\3c&HEED322&\bord3\blur4\fad(100,80)" in output
+
+
+@pytest.mark.parametrize("bad_anim", ["unknown_fx", "", "CLASSIC"])
+def test_to_ass_unknown_animation_falls_back_to_classic(bad_anim):
+    classic_output = to_ass(SEGMENTS, SubtitleStyle(animation="classic"))
+    fallback_output = to_ass(SEGMENTS, SubtitleStyle(animation=bad_anim))
+    assert fallback_output == classic_output
+
+
+def test_to_ass_sanitizes_curly_braces_in_animated_presets():
+    segs = [SubtitleSegment(start=0.0, end=2.0, text="Ham {demo} chay nhanh", speaker=None)]
+    output = to_ass(segs, SubtitleStyle(animation="karaoke_pop"))
+    assert "(demo)" in output
+    assert "{demo}" not in output
+
+
+@pytest.mark.parametrize("preset_id", [p["id"] for p in SUBTITLE_ANIMATION_PRESETS])
+def test_to_ass_events_format_matches_dialogue_field_count_no_leading_comma(preset_id):
+    output = to_ass(LONG_TECH_SEGMENTS, SubtitleStyle(animation=preset_id))
+    lines = output.splitlines()
+    events_idx = lines.index("[Events]")
+    format_line = lines[events_idx + 1]
+    assert (
+        format_line
+        == "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"
+    )
+    num_fields = len(format_line.removeprefix("Format: ").split(","))
+    assert num_fields == 10
+
+    dialogues = [line for line in lines[events_idx + 2 :] if line.startswith("Dialogue:")]
+    assert dialogues
+    for dlg in dialogues:
+        fields = dlg.removeprefix("Dialogue: ").split(",", maxsplit=num_fields - 1)
+        assert len(fields) == num_fields
+        text_field = fields[-1]
+        assert not text_field.startswith(","), f"Stray leading comma in {preset_id}: {text_field!r}"

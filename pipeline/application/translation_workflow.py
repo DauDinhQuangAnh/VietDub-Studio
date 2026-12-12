@@ -13,7 +13,7 @@ import os
 from dataclasses import replace
 from pathlib import Path
 
-from pipeline.application.sentence_merging import merge_into_sentences
+from pipeline.application.sentence_merging import merge_into_sentences, rejoin_broken_clauses
 from pipeline.application.subtitle_optimizer import (
     DEFAULT_MAX_CHARS_PER_LINE,
     DEFAULT_MAX_LINES,
@@ -98,6 +98,10 @@ def translate_and_export(
 
     if glossary:
         translated = [replace(seg, text=restore_terms(seg.text, glossary)) for seg in translated]
+
+    # Noi lai cac menh de/chu ngu bi chat ngang qua ranh gioi doan de ca phu de
+    # lan giong long tieng deu tron y, lien mach, khong bi ngat ngu canh.
+    translated = rejoin_broken_clauses(translated)
 
     optimized = optimize_segments(
         translated, max_chars_per_line=max_chars_per_line, max_lines=max_lines

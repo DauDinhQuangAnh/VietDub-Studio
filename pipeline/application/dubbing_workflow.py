@@ -27,10 +27,16 @@ import os
 import shutil
 import time
 from contextlib import ExitStack, suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from pipeline.application.pacing_engine import (
+    DEFAULT_MIN_BASE_TEMPO,
+    PacingPlan,
+    plan_adaptive_pacing,
+)
 from pipeline.application.pronunciation import apply_pronunciation
+from pipeline.application.quality_gate import evaluate_dub_quality, write_quality_report
 from pipeline.domain.subtitle_types import SubtitleSegment
 from pipeline.export.subtitle_export import SubtitleStyle, to_ass
 from pipeline.infrastructure.audio_mixer import (
@@ -41,13 +47,17 @@ from pipeline.infrastructure.audio_mixer import (
 from pipeline.infrastructure.audio_timing import (
     probe_duration_seconds,
     time_stretch_to_duration,
+    trim_clip_silence,
 )
 from pipeline.infrastructure.edge_tts import (
+    EDGE_BATCH_SIZE,
     OUTPUT_SAMPLE_RATE,
     VOICE_OPTIONS,
     EdgeTTSSynthesizer,
     default_voice,
+    resolve_voice_profile,
 )
+from pipeline.infrastructure.gemini_translator import extract_dynamic_pronunciations
 from pipeline.infrastructure.gemini_tts import GeminiTTSSynthesizer, resolve_gemini_voice
 from pipeline.infrastructure.gtts_tts import GoogleTranslateTTSSynthesizer
 from pipeline.infrastructure.vieneu_tts import VieNeuCloneSynthesizer
@@ -92,6 +102,8 @@ class DubRenderOptions:
     # giong duy nhat/video, xem HANDOFF.md muc 6p).
     custom_voice_ref_audio: Path | None = None
     speaker_voice_map: dict[str, str] = field(default_factory=dict)
+    auto_pacing: bool = True
+    broadcast_mastering: bool = True
 
 
 def _total_duration(work_dir: Path, source_video: Path) -> float:
@@ -236,6 +248,7 @@ def _synthesize_pass(
             if use_cloned_voice and options.custom_voice_ref_audio is not None
             else None
         )
+        entries: list[tuple[int, SubtitleSegment, str, str, object, Path, Path]] = []
         for i, seg in enumerate(segments):
             text = _clean_text_for_speech(seg.text)
             if options.pronunciation:
@@ -246,13 +259,23 @@ def _synthesize_pass(
             if cloned_tts is not None:
                 tts = cloned_tts
                 seg_voice = f"clone:{options.custom_voice_ref_audio}"
+                cache_profile = f"{options.rate_percent}|{options.pitch_hz}"
             elif engine == "gtts":
-                seg_voice = f"gtts:{target_language}"
+                raw_v = voice_by_speaker[seg.speaker]
+                _, _, _, gtts_pitch, gtts_speed = resolve_voice_profile(
+                    raw_v, options.rate_percent, options.pitch_hz
+                )
+                seg_voice = f"gtts:{target_language}:{gtts_pitch:.2f}:{gtts_speed:.2f}"
                 if seg_voice not in synthesizers:
                     synthesizers[seg_voice] = stack.enter_context(
-                        GoogleTranslateTTSSynthesizer(language=target_language)
+                        GoogleTranslateTTSSynthesizer(
+                            language=target_language,
+                            pitch_scale=gtts_pitch,
+                            speed_scale=gtts_speed,
+                        )
                     )
                 tts = synthesizers[seg_voice]
+                cache_profile = f"{gtts_pitch:.2f}|{gtts_speed:.2f}"
             elif engine == "gemini":
                 g_voice = resolve_gemini_voice(voice_by_speaker[seg.speaker])
                 seg_voice = f"gemini:{g_voice}"
@@ -261,8 +284,12 @@ def _synthesize_pass(
                         GeminiTTSSynthesizer(voice=g_voice)
                     )
                 tts = synthesizers[seg_voice]
+                cache_profile = f"{options.rate_percent}|{options.pitch_hz}"
             else:
                 seg_voice = voice_by_speaker[seg.speaker]
+                resolved_voice, eff_rate, eff_pitch, _, _ = resolve_voice_profile(
+                    seg_voice, options.rate_percent, options.pitch_hz
+                )
                 if seg_voice not in synthesizers:
                     synthesizers[seg_voice] = stack.enter_context(
                         EdgeTTSSynthesizer(
@@ -273,27 +300,169 @@ def _synthesize_pass(
                         )
                     )
                 tts = synthesizers[seg_voice]
+                cache_profile = f"{resolved_voice}|{eff_rate}|{eff_pitch}"
 
             raw_clip = segment_dir / f"{i:05d}_raw.wav"
             cache_key = hashlib.md5(
-                f"{engine}|{text}|{seg_voice}|{options.rate_percent}|{options.pitch_hz}".encode()
+                f"{engine}|{text}|{seg_voice}|{cache_profile}".encode()
             ).hexdigest()
             cached_file = cache_dir / f"{cache_key}.wav"
+            entries.append((i, seg, text, seg_voice, tts, raw_clip, cached_file))
 
+        # 1. Phuc hoi cac cau da co trong cache
+        ready_indices: set[int] = set()
+        uncached_by_voice: dict[str, list[tuple[int, str, object, Path, Path]]] = {}
+        for i, _seg, text, seg_voice, tts, raw_clip, cached_file in entries:
             if cached_file.exists() and cached_file.stat().st_size > 0:
                 shutil.copy(cached_file, raw_clip)
+                ready_indices.add(i)
             else:
-                ok = _synthesize_with_retry(tts, text, raw_clip)
-                if not ok:
-                    if abort_on_failure:
-                        return [], False
-                    continue
-                with suppress(OSError):
-                    shutil.copy(raw_clip, cached_file)
+                uncached_by_voice.setdefault(seg_voice, []).append(
+                    (i, text, tts, raw_clip, cached_file)
+                )
 
-            raw_clips.append((i, seg, raw_clip))
+        # 2. Tong hop cac cau chua cache: voi Edge TTS that, gop batch gon (8 cau)
+        # tuan tu bang SentenceBoundary de tranh Microsoft chan ket noi dong thoi;
+        # neu 1 batch loi thi chia doi (bisect) 1 lan truoc khi roi ve tung cau.
+        for _seg_voice, group in uncached_by_voice.items():
+            sample_tts = group[0][2]
+            if engine == "edge" and hasattr(sample_tts, "synthesize_batch") and len(group) > 1:
+                chunks = [
+                    group[start : start + EDGE_BATCH_SIZE]
+                    for start in range(0, len(group), EDGE_BATCH_SIZE)
+                ]
+
+                def _try_batch(ch, tts_ref=sample_tts) -> bool:
+                    try:
+                        return bool(
+                            tts_ref.synthesize_batch([(txt, clip_p) for _, txt, _, clip_p, _ in ch])
+                        )
+                    except Exception:
+                        return False
+
+                def _commit_chunk(ch) -> None:
+                    for i_idx, _, _, clip_p, cache_p in ch:
+                        ready_indices.add(i_idx)
+                        with suppress(OSError):
+                            shutil.copy(clip_p, cache_p)
+
+                for c_idx, chunk in enumerate(chunks):
+                    if c_idx > 0:
+                        time.sleep(0.25)
+                    if _try_batch(chunk):
+                        _commit_chunk(chunk)
+                        continue
+                    # Chia doi batch 1 lan de tranh spam ket noi don le vao Microsoft WS
+                    sub_chunks = (
+                        [chunk[: len(chunk) // 2], chunk[len(chunk) // 2 :]]
+                        if len(chunk) >= 4
+                        else [chunk]
+                    )
+                    for sub in sub_chunks:
+                        if len(sub) > 1:
+                            time.sleep(0.5)
+                            if _try_batch(sub):
+                                _commit_chunk(sub)
+                                continue
+                        for i_idx, txt, tts_obj, clip_p, cache_p in sub:
+                            time.sleep(0.25)
+                            ok = _synthesize_with_retry(tts_obj, txt, clip_p)
+                            if not ok:
+                                if abort_on_failure:
+                                    return [], False
+                                continue
+                            ready_indices.add(i_idx)
+                            with suppress(OSError):
+                                shutil.copy(clip_p, cache_p)
+            else:
+                for i_idx, txt, tts_obj, clip_p, cache_p in group:
+                    ok = _synthesize_with_retry(tts_obj, txt, clip_p)
+                    if not ok:
+                        if abort_on_failure:
+                            return [], False
+                        continue
+                    ready_indices.add(i_idx)
+                    with suppress(OSError):
+                        shutil.copy(clip_p, cache_p)
+
+        for i, seg, _, _, _, raw_clip, _ in entries:
+            if i in ready_indices:
+                raw_clips.append((i, seg, raw_clip))
 
     return raw_clips, True
+
+
+def _plan_and_fit_clips_with_adaptive_pacing(
+    clips: list[tuple[int, SubtitleSegment, Path]],
+    total_duration: float,
+    user_rate_percent: int = 0,
+) -> tuple[list[tuple[float, Path]], PacingPlan]:
+    """Cat khoang lang thua o dau/cuoi moi clip, phan tich mat do toan video
+    bang `plan_adaptive_pacing`, tang toc muot deu va day nhe chong lan.
+    """
+    if not clips:
+        empty_plan = plan_adaptive_pacing([], [], total_duration)
+        return [], empty_plan
+
+    trimmed_clips: list[tuple[int, SubtitleSegment, Path]] = []
+    total_trimmed_sec = 0.0
+    for i, seg, raw_path in clips:
+        trim_path = raw_path.with_name(f"{i:05d}_trim.wav")
+        try:
+            removed = trim_clip_silence(raw_path, trim_path)
+            if trim_path.exists() and trim_path.stat().st_size > 0:
+                total_trimmed_sec += removed
+                trimmed_clips.append((i, seg, trim_path))
+                continue
+        except Exception:
+            pass
+        trimmed_clips.append((i, seg, raw_path))
+
+    clip_durs = [_clip_duration_seconds(p) for _, _, p in trimmed_clips]
+    seg_starts = [seg.start for _, seg, _ in trimmed_clips]
+    seg_ends = [seg.end for _, seg, _ in trimmed_clips]
+
+    # Neu nguoi dung co tinh giam toc do (rate_percent < 0), giu nguong min_base_tempo = 1.0
+    min_base = 1.0 if user_rate_percent < 0 else DEFAULT_MIN_BASE_TEMPO
+    plan = plan_adaptive_pacing(
+        clip_durations=clip_durs,
+        seg_starts=seg_starts,
+        seg_ends=seg_ends,
+        total_duration=total_duration,
+        min_base_tempo=min_base,
+    )
+
+    fitted: list[tuple[float, Path]] = []
+    for (i, _seg, clip_path), placement in zip(trimmed_clips, plan.placements, strict=True):
+        out_path = clip_path
+        if placement.target_duration_sec is not None:
+            fit_path = clip_path.with_name(f"{i:05d}_fit.wav")
+            try:
+                time_stretch_to_duration(clip_path, fit_path, placement.target_duration_sec)
+                out_path = fit_path
+            except Exception as exc:
+                print(f"[dub] Khong tang toc duoc clip {i}: {exc}")
+        fitted.append((placement.start_sec, out_path))
+
+    st = plan.stats
+    print(
+        f"[pacing] base={st.base_tempo:.2f}x | avg={st.avg_tempo:.2f}x | "
+        f"max={st.max_tempo_used:.2f}x | density={st.speech_density_ratio:.2f} | "
+        f"trimmed_silence={total_trimmed_sec:.1f}s | nudged={st.nudged_count} | "
+        f"overflows={st.overflow_count}"
+    )
+    return fitted, plan
+
+
+def _fit_clips_with_adaptive_pacing(
+    clips: list[tuple[int, SubtitleSegment, Path]],
+    total_duration: float,
+    user_rate_percent: int = 0,
+) -> list[tuple[float, Path]]:
+    fitted, _ = _plan_and_fit_clips_with_adaptive_pacing(
+        clips, total_duration, user_rate_percent=user_rate_percent
+    )
+    return fitted
 
 
 def dub_and_export(
@@ -323,19 +492,38 @@ def dub_and_export(
     is_real_edge = EdgeTTSSynthesizer.__name__ == "EdgeTTSSynthesizer"
     preferred = os.environ.get("TTS_ENGINE", "auto").strip().lower()
 
+    # Tu dong trich xuat phien am tieng Viet cho ten rieng / hang cong nghe la
+    # chua co trong tu dien tinh (chi dung cho audio TTS, khong doi phu de).
+    if is_real_edge and target_language == "vi" and not use_cloned_voice:
+        dynamic_terms = extract_dynamic_pronunciations(
+            [s.text for s in segments], options.pronunciation, target_language="vi"
+        )
+        if dynamic_terms:
+            merged_pron = {**dynamic_terms, **options.pronunciation}
+            options = replace(options, pronunciation=merged_pron)
+            print(f"[pronunciation] Đã tự động bổ sung {len(dynamic_terms)} thuật ngữ mới cho TTS.")
+
+    has_gemini_voice = any(
+        isinstance(v, str) and v.startswith("gemini:") for v in voice_by_speaker.values()
+    )
+
     if use_cloned_voice:
         engine_chain = ["clone"]
     elif not is_real_edge:
         # Giu nguyen hanh vi goc khi unit test inject FakeTTS vao EdgeTTSSynthesizer
         engine_chain = ["edge"]
+    elif has_gemini_voice:
+        engine_chain = ["gemini", "edge", "gtts"]
     elif preferred in {"gtts", "gemini", "edge"}:
         engine_chain = [preferred]
     else:
-        # Thu edge-tts truoc; neu loi bat ky cau nao thi chuyen TOAN BO sang gtts
-        # de dam bao 100% dong nhat 1 giong duy nhat, khong nhay giong giua chung.
+        # Uu tien Edge Neural TTS (giong nam that vi-VN-NamMinhNeural, gop batch
+        # SentenceBoundary tranh bi chan & khong gioi han quota); chi fallback
+        # sang gtts khi mat ket noi Microsoft hoan toan.
         engine_chain = ["edge", "gtts"]
 
     raw_clips: list[tuple[int, SubtitleSegment, Path]] = []
+    used_engine = engine_chain[0]
     for idx, engine in enumerate(engine_chain):
         has_fallback = idx + 1 < len(engine_chain)
         clips, completed = _synthesize_pass(
@@ -350,6 +538,7 @@ def dub_and_export(
         )
         if completed:
             raw_clips = clips
+            used_engine = engine
             break
         next_engine = engine_chain[idx + 1]
         print(
@@ -358,12 +547,29 @@ def dub_and_export(
         )
 
     total_duration = _total_duration(work_dir, source_video)
-    fitted_clips = _fit_clips_to_timeline(raw_clips, total_duration)
+    pacing_plan: PacingPlan | None = None
+    if options.auto_pacing and is_real_edge:
+        fitted_clips, pacing_plan = _plan_and_fit_clips_with_adaptive_pacing(
+            raw_clips, total_duration, user_rate_percent=options.rate_percent
+        )
+    else:
+        fitted_clips = _fit_clips_to_timeline(raw_clips, total_duration)
     dub_track_path = work_dir / f"dub_track_{target_language}.wav"
-    build_dub_track(fitted_clips, total_duration, OUTPUT_SAMPLE_RATE, dub_track_path)
+    if options.auto_pacing and is_real_edge:
+        build_dub_track(
+            fitted_clips,
+            total_duration,
+            OUTPUT_SAMPLE_RATE,
+            dub_track_path,
+            normalize_peak=True,
+            prevent_overlap=True,
+        )
+    else:
+        build_dub_track(fitted_clips, total_duration, OUTPUT_SAMPLE_RATE, dub_track_path)
 
     out_dir.mkdir(parents=True, exist_ok=True)
     output_path = out_dir / f"{stem}.{target_language}.dubbed.{options.output_format}"
+    use_mastering = options.broadcast_mastering and is_real_edge
 
     if options.burn_subtitles:
         # Mux ra file trung gian trong work_dir, roi gan cung phu de (styled
@@ -377,6 +583,7 @@ def dub_and_export(
             original_volume=options.original_volume,
             dub_volume=options.dub_volume,
             ducking=options.ducking,
+            broadcast_mastering=use_mastering,
         )
         ass_path = work_dir / f"burn_{target_language}.ass"
         ass_path.write_text(to_ass(segments, options.subtitle_style), encoding="utf-8")
@@ -389,7 +596,29 @@ def dub_and_export(
             original_volume=options.original_volume,
             dub_volume=options.dub_volume,
             ducking=options.ducking,
+            broadcast_mastering=use_mastering,
         )
+
+    if is_real_edge:
+        try:
+            eval_segments = [seg for _, seg, _ in raw_clips] if raw_clips else segments
+            report = evaluate_dub_quality(
+                segments=eval_segments,
+                placements=pacing_plan.placements if pacing_plan is not None else None,
+                pacing_stats=pacing_plan.stats if pacing_plan is not None else None,
+                output_video=output_path,
+                tts_engine=used_engine,
+                prevent_overlap=options.auto_pacing,
+                total_duration=total_duration,
+                pronunciation_map=options.pronunciation,
+            )
+            write_quality_report(report, out_dir)
+            print(
+                f"[quality] score={report['overall_score']}/100 "
+                f"(Grade {report['grade']}) passed={report['passed']}"
+            )
+        except Exception as exc:
+            print(f"[quality] Không thể tạo báo cáo chất lượng: {exc}")
 
     shutil.rmtree(work_dir, ignore_errors=True)
     return output_path

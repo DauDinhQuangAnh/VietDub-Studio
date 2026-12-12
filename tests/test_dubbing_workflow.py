@@ -362,3 +362,37 @@ def test_dub_uses_single_cloned_voice_for_all_speakers_when_ref_audio_set(tmp_pa
     # 1 synthesizer DUY NHAT du co 2 nguoi noi khac nhau - giong clone KHONG
     # xoay vong theo nguoi noi nhu edge-tts (xem _build_speaker_voice_map).
     assert created_refs == [ref_audio]
+
+
+def test_adaptive_pacing_passes_seg_ends_to_planner(tmp_path, monkeypatch):
+    import numpy as np
+    import soundfile as sf
+
+    captured: dict = {}
+    sr = 24000
+    c0 = tmp_path / "00000_raw.wav"
+    c1 = tmp_path / "00001_raw.wav"
+    sf.write(str(c0), 0.3 * np.ones(int(sr * 2.0), dtype=np.float32), sr)
+    sf.write(str(c1), 0.3 * np.ones(int(sr * 2.0), dtype=np.float32), sr)
+
+    real_plan = dub.plan_adaptive_pacing
+
+    def spy_plan(*args, **kwargs):
+        captured["seg_starts"] = kwargs.get("seg_starts")
+        captured["seg_ends"] = kwargs.get("seg_ends")
+        return real_plan(*args, **kwargs)
+
+    monkeypatch.setattr(dub, "plan_adaptive_pacing", spy_plan)
+    clips = [
+        (0, SubtitleSegment(start=0.0, end=3.0, text="mot"), c0),
+        (1, SubtitleSegment(start=5.0, end=8.0, text="hai"), c1),
+    ]
+    fitted = dub._fit_clips_with_adaptive_pacing(clips, total_duration=10.0)
+
+    assert captured["seg_starts"] == [0.0, 5.0]
+    assert captured["seg_ends"] == [3.0, 8.0]
+    assert [start for start, _ in fitted] == [0.0, 5.0]
+
+
+def test_dub_render_options_enables_broadcast_mastering_by_default():
+    assert DubRenderOptions().broadcast_mastering is True
