@@ -25,3 +25,104 @@
     @apply mb-1.5 block text-xs font-semibold uppercase tracking-wide text-ink-soft;
   }
 }
+
+/* ── v3 Animated Subtitle Preview Stage Keyframes ─────────────────────────── */
+
+@keyframes sub-karaoke-pop-word {
+  0% {
+    transform: scale(0.96);
+  }
+  45% {
+    transform: scale(1.1);
+  }
+  100% {
+    transform: scale(1.02);
+  }
+}
+
+@keyframes sub-hormozi-bounce {
+  0% {
+    opacity: 0;
+    transform: scale(0.82) translateY(6px);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(1.07) translateY(-1px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes sub-tech-slide {
+  0% {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes sub-cinema-fade {
+  0% {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+  18% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  84% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0.72;
+    transform: scale(0.995);
+  }
+}
+
+@keyframes sub-neon-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    filter: brightness(1);
+  }
+  50% {
+    opacity: 0.96;
+    filter: brightness(1.18);
+  }
+}
+
+.anim-karaoke-word-active {
+  animation: sub-karaoke-pop-word 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.anim-hormozi-chunk {
+  animation: sub-hormozi-bounce 240ms cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+}
+
+.anim-typewriter-tech {
+  animation: sub-tech-slide 280ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.anim-cinema-fade {
+  animation: sub-cinema-fade 2.8s ease-in-out infinite;
+}
+
+.anim-neon-glow {
+  animation: sub-neon-pulse 1.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .anim-karaoke-word-active,
+  .anim-hormozi-chunk,
+  .anim-typewriter-tech,
+  .anim-cinema-fade,
+  .anim-neon-glow {
+    animation: none !important;
+  }
+}

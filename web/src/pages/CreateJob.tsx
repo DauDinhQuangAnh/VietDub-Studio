@@ -5,7 +5,9 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import ExecutionEngineToggle, { type ExecutionMode } from "../components/ExecutionModeToggle";
 import NavBar from "../components/AppNavigation";
 import Spinner from "../components/Spinner";
+import SubtitlePlayground from "../components/SubtitlePlayground";
 import { api } from "../lib/api_client";
+import { findAnimationPreset, useSubtitleAnimations } from "../lib/subtitle_presets";
 import {
   FONT_CHOICES,
   languageName,
@@ -54,20 +56,8 @@ export default function NewJob() {
   const [selectedQuality, setSelectedQuality] = useState("best");
   const [presetIndex, setPresetIndex] = useState(0);
   const [sampleUrl, setSampleUrl] = useState<string | null>(null);
-  const [draggingSubtitle, setDraggingSubtitle] = useState(false);
   const audioRef = useRef<HTMLAudioElement>(null);
-  const previewRef = useRef<HTMLDivElement>(null);
-
-  const moveSubtitleTo = (clientX: number, clientY: number) => {
-    const rect = previewRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const x = Math.min(100, Math.max(0, ((clientX - rect.left) / rect.width) * 100));
-    const y = Math.min(100, Math.max(0, ((clientY - rect.top) / rect.height) * 100));
-    setOptions((o) => ({
-      ...o,
-      subtitle: { ...o.subtitle, style: { ...o.subtitle.style, position_x: x, position_y: y } },
-    }));
-  };
+  const { presets: animationPresets } = useSubtitleAnimations();
 
   const patch = (updates: Partial<JobOptions>) => setOptions((o) => ({ ...o, ...updates }));
 
@@ -173,7 +163,7 @@ export default function NewJob() {
         ...o.dubbing,
         enabled: true,
         target_language: "vi",
-        voice: "vi-VN-NamMinhNeural",
+        voice: "vi-preset:tiktok_review",
         custom_voice_id: null,
       },
       translation: {
@@ -316,6 +306,25 @@ export default function NewJob() {
                       <p className="mt-0.5 text-xs text-emerald-800/80">
                         Tự chọn Cloud Gemini, nguồn Tiếng Trung, giọng nam đồng nhất, từ điển IT + Phần cứng, giữ 12% âm nền + Ducking.
                       </p>
+                      <label className="mt-2 inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-emerald-900">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(options.tiktok?.auto_publish)}
+                          onChange={(e) =>
+                            setOptions((o) => ({
+                              ...o,
+                              tiktok: {
+                                auto_publish: e.target.checked,
+                                mode: o.tiktok?.mode ?? "direct",
+                                privacy_level: o.tiktok?.privacy_level ?? "SELF_ONLY",
+                                convert_vertical: o.tiktok?.convert_vertical ?? true,
+                              },
+                            }))
+                          }
+                          className="h-4 w-4 rounded border-emerald-400 text-emerald-600 focus:ring-emerald-500"
+                        />
+                        <span>Tự động chuyển khung dọc 9:16 & đăng thẳng lên TikTok ngay khi làm xong</span>
+                      </label>
                     </div>
                     <div className="flex shrink-0 items-center gap-2">
                       <button
@@ -899,155 +908,141 @@ export default function NewJob() {
 
 
               {step === 3 && (
-                <div className="space-y-5">
-                  <h2 className="text-lg font-semibold">Kiểu dáng phụ đề</h2>
-                  <label className="flex items-center gap-3">
-                    <input
-                      type="checkbox"
-                      className="h-5 w-5 accent-primary"
-                      checked={options.subtitle.burn_in}
-                      onChange={(e) =>
-                        patch({ subtitle: { ...options.subtitle, burn_in: e.target.checked } })
-                      }
-                    />
-                    <span>
-                      Gắn phụ đề cứng vào video{" "}
-                      <span className="text-sm text-ink-soft">— dựng video sẽ lâu hơn</span>
-                    </span>
-                  </label>
-
-                  <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-6">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div>
-                      <label className="label">Phông chữ</label>
-                      <select
-                        className="input"
-                        value={options.subtitle.style.font}
-                        onChange={(e) =>
-                          patch({
-                            subtitle: {
-                              ...options.subtitle,
-                              style: { ...options.subtitle.style, font: e.target.value },
-                            },
-                          })
-                        }
-                      >
-                        {FONT_CHOICES.map((f) => (
-                          <option key={f}>{f}</option>
-                        ))}
-                      </select>
+                      <h2 className="text-lg font-semibold">Studio phụ đề & Hiệu ứng động</h2>
+                      <p className="text-xs text-ink-soft">
+                        Chọn hiệu ứng viral cho TikTok/Shorts/YouTube và căn chỉnh trực tiếp trên khung hình 16:9 hoặc 9:16.
+                      </p>
                     </div>
-                    <div>
-                      <label className="label">Cỡ chữ: {options.subtitle.style.font_size}px</label>
-                      <input
-                        type="range"
-                        min={24}
-                        max={96}
-                        value={options.subtitle.style.font_size}
-                        className="w-full accent-primary"
-                        onChange={(e) =>
-                          patch({
-                            subtitle: {
-                              ...options.subtitle,
-                              style: {
-                                ...options.subtitle.style,
-                                font_size: Number(e.target.value),
-                              },
-                            },
-                          })
-                        }
-                      />
-                    </div>
-                    <div>
-                      <label className="label">Màu chữ</label>
-                      <input
-                        type="color"
-                        className="h-10 w-full cursor-pointer rounded-lg border border-line"
-                        value={options.subtitle.style.text_color}
-                        onChange={(e) =>
-                          patch({
-                            subtitle: {
-                              ...options.subtitle,
-                              style: { ...options.subtitle.style, text_color: e.target.value },
-                            },
-                          })
-                        }
-                      />
-                    </div>
-                    <div>
-                      <label className="label">Màu nền</label>
-                      <input
-                        type="color"
-                        className="h-10 w-full cursor-pointer rounded-lg border border-line"
-                        value={options.subtitle.style.background_color}
-                        onChange={(e) =>
-                          patch({
-                            subtitle: {
-                              ...options.subtitle,
-                              style: {
-                                ...options.subtitle.style,
-                                background_color: e.target.value,
-                              },
-                            },
-                          })
-                        }
-                      />
-                    </div>
-                    <label className="flex items-center gap-3 self-end pb-2">
+                    <label className="inline-flex cursor-pointer items-center gap-2.5 rounded-xl border border-line bg-slate-50 px-3.5 py-2 text-sm font-medium text-ink">
                       <input
                         type="checkbox"
-                        className="h-5 w-5 accent-primary"
-                        checked={options.subtitle.style.opaque_box}
+                        className="h-4 w-4 accent-primary"
+                        checked={options.subtitle.burn_in}
                         onChange={(e) =>
-                          patch({
-                            subtitle: {
-                              ...options.subtitle,
-                              style: { ...options.subtitle.style, opaque_box: e.target.checked },
-                            },
-                          })
+                          patch({ subtitle: { ...options.subtitle, burn_in: e.target.checked } })
                         }
                       />
-                      <span>Hộp nền đặc sau chữ</span>
+                      <span>Gắn phụ đề cứng vào video</span>
                     </label>
                   </div>
 
-                  {/* Preview */}
-                  <div>
-                    <p className="mb-2 text-xs text-ink-soft">
-                      Kéo dòng phụ đề để đặt vào vị trí mong muốn trên khung hình.
+                  {/* Interactive Animated Subtitle Playground */}
+                  <SubtitlePlayground
+                    style={options.subtitle.style}
+                    burnIn={options.subtitle.burn_in}
+                    onEnableBurnIn={() =>
+                      patch({ subtitle: { ...options.subtitle, burn_in: true } })
+                    }
+                    onChange={(stylePatch) =>
+                      patch({
+                        subtitle: {
+                          ...options.subtitle,
+                          style: { ...options.subtitle.style, ...stylePatch },
+                        },
+                      })
+                    }
+                  />
+
+                  {/* Typography & Color Fine-Tuning */}
+                  <div className="rounded-xl border border-line bg-slate-50/50 p-4">
+                    <p className="mb-3 text-xs font-bold uppercase tracking-wide text-ink-soft">
+                      Tinh chỉnh kiểu chữ & Màu cơ bản
                     </p>
-                    <div
-                      ref={previewRef}
-                      className="relative aspect-video w-full touch-none select-none overflow-hidden rounded-xl bg-gradient-to-br from-gray-700 to-gray-900"
-                      onPointerMove={(e) => {
-                        if (draggingSubtitle) moveSubtitleTo(e.clientX, e.clientY);
-                      }}
-                      onPointerUp={() => setDraggingSubtitle(false)}
-                      onPointerLeave={() => setDraggingSubtitle(false)}
-                    >
-                      <span
-                        onPointerDown={(e) => {
-                          e.currentTarget.setPointerCapture(e.pointerId);
-                          setDraggingSubtitle(true);
-                          moveSubtitleTo(e.clientX, e.clientY);
-                        }}
-                        className="absolute cursor-grab whitespace-nowrap active:cursor-grabbing"
-                        style={{
-                          left: `${options.subtitle.style.position_x}%`,
-                          top: `${options.subtitle.style.position_y}%`,
-                          transform: "translate(-50%, -50%)",
-                          fontFamily: options.subtitle.style.font,
-                          fontSize: Math.max(14, options.subtitle.style.font_size / 2.5),
-                          color: options.subtitle.style.text_color,
-                          textShadow: "0 0 2px #000, 0 0 4px #000",
-                          background: options.subtitle.style.opaque_box
-                            ? options.subtitle.style.background_color
-                            : "transparent",
-                          padding: options.subtitle.style.opaque_box ? "4px 12px" : 0,
-                          borderRadius: 4,
-                        }}
-                      >
-                        Bản dịch giữ đúng ngữ cảnh và vừa khung hình.
-                      </span>
+                    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                      <div>
+                        <label className="label">Phông chữ</label>
+                        <select
+                          className="input"
+                          value={options.subtitle.style.font}
+                          onChange={(e) =>
+                            patch({
+                              subtitle: {
+                                ...options.subtitle,
+                                style: { ...options.subtitle.style, font: e.target.value },
+                              },
+                            })
+                          }
+                        >
+                          {FONT_CHOICES.map((f) => (
+                            <option key={f}>{f}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="label">Cỡ chữ: {options.subtitle.style.font_size}px</label>
+                        <input
+                          type="range"
+                          min={24}
+                          max={96}
+                          value={options.subtitle.style.font_size}
+                          className="mt-2 w-full accent-primary"
+                          onChange={(e) =>
+                            patch({
+                              subtitle: {
+                                ...options.subtitle,
+                                style: {
+                                  ...options.subtitle.style,
+                                  font_size: Number(e.target.value),
+                                },
+                              },
+                            })
+                          }
+                        />
+                      </div>
+                      <div>
+                        <label className="label">Màu chữ chính</label>
+                        <input
+                          type="color"
+                          className="h-10 w-full cursor-pointer rounded-lg border border-line bg-white p-1"
+                          value={options.subtitle.style.text_color}
+                          onChange={(e) =>
+                            patch({
+                              subtitle: {
+                                ...options.subtitle,
+                                style: { ...options.subtitle.style, text_color: e.target.value },
+                              },
+                            })
+                          }
+                        />
+                      </div>
+                      <div>
+                        <label className="label">Màu hộp nền</label>
+                        <input
+                          type="color"
+                          className="h-10 w-full cursor-pointer rounded-lg border border-line bg-white p-1"
+                          value={options.subtitle.style.background_color}
+                          onChange={(e) =>
+                            patch({
+                              subtitle: {
+                                ...options.subtitle,
+                                style: {
+                                  ...options.subtitle.style,
+                                  background_color: e.target.value,
+                                },
+                              },
+                            })
+                          }
+                        />
+                      </div>
+                      <label className="flex cursor-pointer items-center gap-3 self-end pb-2 sm:col-span-2">
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4 accent-primary"
+                          checked={options.subtitle.style.opaque_box}
+                          onChange={(e) =>
+                            patch({
+                              subtitle: {
+                                ...options.subtitle,
+                                style: { ...options.subtitle.style, opaque_box: e.target.checked },
+                              },
+                            })
+                          }
+                        />
+                        <span className="text-sm text-ink">Hộp nền đặc sau chữ (chế độ Cổ điển / Cinema)</span>
+                      </label>
                     </div>
                   </div>
                 </div>
@@ -1112,6 +1107,24 @@ export default function NewJob() {
                       <span>
                         Giảm âm gốc khi có lời thoại{" "}
                         <span className="text-sm text-ink-soft">(tự giảm âm nền khi có lời)</span>
+                      </span>
+                    </label>
+                    <label className="flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50/50 p-3">
+                      <input
+                        type="checkbox"
+                        className="mt-0.5 h-5 w-5 accent-emerald-600"
+                        checked={options.audio.broadcast_mastering ?? true}
+                        onChange={(e) =>
+                          patch({
+                            audio: { ...options.audio, broadcast_mastering: e.target.checked },
+                          })
+                        }
+                      />
+                      <span className="text-sm">
+                        <strong className="text-emerald-900">Chuẩn hóa phát sóng Broadcast (-14 LUFS)</strong>
+                        <span className="mt-0.5 block text-xs text-emerald-800/80">
+                          Lọc tạp âm trầm 75Hz, nâng EQ giọng ấm/sắc nét và cân bằng âm lượng chuẩn YouTube/TikTok.
+                        </span>
                       </span>
                     </label>
                   </div>
@@ -1230,8 +1243,19 @@ export default function NewJob() {
                       </p>
                     </ReviewCard>
                     <ReviewCard title="PHỤ ĐỀ">
-                      <p className="font-medium">
-                        {options.subtitle.burn_in ? "Gắn phụ đề vào video" : "Xuất tệp phụ đề riêng"}
+                      <p className="font-medium flex flex-wrap items-center gap-2">
+                        <span>
+                          {options.subtitle.burn_in ? "Gắn phụ đề vào video" : "Xuất tệp phụ đề riêng"}
+                        </span>
+                        <span className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-ink ring-1 ring-line">
+                          <span
+                            className="h-2 w-2 rounded-full"
+                            style={{
+                              backgroundColor: options.subtitle.style.highlight_color || "#FACC15",
+                            }}
+                          />
+                          {findAnimationPreset(animationPresets, options.subtitle.style.animation).name}
+                        </span>
                       </p>
                       <p className="text-xs text-ink-soft">
                         {options.subtitle.style.font} {options.subtitle.style.font_size}px · vị trí{" "}
@@ -1245,6 +1269,7 @@ export default function NewJob() {
                         {Math.round(options.audio.dub_volume * 100)}%
                       </p>
                       <p className="text-xs text-ink-soft">
+                        {options.audio.broadcast_mastering ?? true ? "Broadcast -14 LUFS · " : ""}
                         {options.audio.ducking ? "Tự giảm âm nền · " : ""}
                         {options.output.format.toUpperCase()} ·{" "}
                         {RENDER_QUALITY_CHOICES.find(

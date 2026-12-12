@@ -1,4 +1,4 @@
-// Phai khop api/schemas.py.
+// Phai khop api/api_schemas.py va docs/ARCHITECTURE_V3.md.
 
 export interface JobOut {
   id: string;
@@ -73,8 +73,83 @@ export interface CustomVoiceOut {
   created_at: string;
 }
 
-// Schema options giu NGUYEN dict cua wizard cu (job_config.json) - worker
-// khong doi gi.
+// ── v3 Pro Creator Studio Contracts ─────────────────────────────────────────
+
+export type SubtitleAnimationId =
+  | "classic"
+  | "karaoke_pop"
+  | "hormozi_bold"
+  | "typewriter_tech"
+  | "cinema_fade"
+  | "neon_glow";
+
+export interface SubtitleAnimationPreset {
+  id: SubtitleAnimationId;
+  name: string;
+  badge: string;
+  description: string;
+  recommended_for: string;
+  default_highlight: string;
+  preview_class: string;
+}
+
+export interface QualityCheckItem {
+  name: string;
+  label?: string;
+  passed: boolean;
+  value: string | number;
+  target: string;
+}
+
+export interface QualityMetrics {
+  avg_tempo: number;
+  fill_ratio_pct: number;
+  max_start_lead_sec: number;
+  overlap_pct: number;
+  overflow_count: number;
+  broken_endings: number;
+  pron_false_positives: number;
+  mean_volume_db: number | null;
+  max_volume_db: number | null;
+  tts_engine: string;
+}
+
+export interface QualityReportOut {
+  available: boolean;
+  schema_version?: number;
+  overall_score?: number;
+  grade?: "S" | "A" | "B" | "C" | "D";
+  passed?: boolean;
+  metrics?: QualityMetrics;
+  checks?: QualityCheckItem[];
+}
+
+export interface BatchJobError {
+  url: string;
+  error: string;
+}
+
+export interface BatchCreateJobsOut {
+  created: JobOut[];
+  errors: BatchJobError[];
+}
+
+export interface SubtitleStyleConfig {
+  font: string;
+  font_size: number;
+  text_color: string;
+  background_color: string;
+  outline_width: number;
+  position_x: number;
+  position_y: number;
+  opaque_box: boolean;
+  background_opacity?: number;
+  animation?: SubtitleAnimationId;
+  highlight_color?: string;
+}
+
+// Schema options giu NGUYEN dict cua wizard cu (job_config.json) + bo sung
+// cac truong v3 tuong thich nguoc.
 export interface JobOptions {
   execution_mode?: "CLOUD_FREE_API" | "GPU_LOCAL";
   source: {
@@ -106,25 +181,24 @@ export interface JobOptions {
   };
   subtitle: {
     burn_in: boolean;
-    style: {
-      font: string;
-      font_size: number;
-      text_color: string;
-      background_color: string;
-      outline_width: number;
-      position_x: number;
-      position_y: number;
-      opaque_box: boolean;
-    };
+    style: SubtitleStyleConfig;
   };
   audio: {
     original_volume: number;
     dub_volume: number;
     ducking: boolean;
+    broadcast_mastering?: boolean;
   };
   output: {
     format: "mp4" | "mkv";
     quality: "fast" | "balanced" | "high";
+  };
+  tiktok?: {
+    auto_publish: boolean;
+    mode: "inbox" | "direct";
+    privacy_level: "SELF_ONLY" | "PUBLIC_TO_EVERYONE" | "MUTUAL_FOLLOW_FRIENDS";
+    convert_vertical: boolean;
+    title?: string;
   };
 }
 
@@ -135,12 +209,18 @@ export function defaultOptions(): JobOptions {
     dubbing: {
       enabled: true,
       target_language: "vi",
-      voice: "vi-VN-NamMinhNeural",
+      voice: "vi-preset:tiktok_review",
       rate_percent: 0,
       pitch_hz: 0,
       custom_voice_id: null,
     },
-    translation: { glossary: "", pronunciation: "", pronunciation_domains: ["it", "hardware"], max_chars_per_line: 42, max_lines: 2 },
+    translation: {
+      glossary: "",
+      pronunciation: "",
+      pronunciation_domains: ["it", "hardware"],
+      max_chars_per_line: 42,
+      max_lines: 2,
+    },
     subtitle: {
       burn_in: false,
       style: {
@@ -152,9 +232,22 @@ export function defaultOptions(): JobOptions {
         position_x: 50,
         position_y: 90,
         opaque_box: false,
+        animation: "classic",
+        highlight_color: "#FACC15",
       },
     },
-    audio: { original_volume: 0.12, dub_volume: 1, ducking: true },
+    audio: {
+      original_volume: 0.12,
+      dub_volume: 1,
+      ducking: true,
+      broadcast_mastering: true,
+    },
     output: { format: "mp4", quality: "balanced" },
+    tiktok: {
+      auto_publish: false,
+      mode: "direct",
+      privacy_level: "SELF_ONLY",
+      convert_vertical: true,
+    },
   };
 }

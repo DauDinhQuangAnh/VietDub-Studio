@@ -1,12 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
 import NavBar from "../components/AppNavigation";
 import StageProgress from "../components/JobProgress";
 import Spinner from "../components/Spinner";
-import { api } from "../lib/api_client";
-import type { JobOut } from "../lib/api_models";
+import { api, ApiError } from "../lib/api_client";
+import {
+  defaultOptions,
+  type BatchCreateJobsOut,
+  type JobOptions,
+  type JobOut,
+  type SubtitleAnimationId,
+} from "../lib/api_models";
 import { STATUS_LABELS } from "../lib/job_options";
 
 const STATUS_STYLE: Record<string, { badge: string; dot: string }> = {
@@ -19,12 +25,89 @@ const STATUS_STYLE: Record<string, { badge: string; dot: string }> = {
   failed: { badge: "bg-rose-50 text-rose-700 ring-1 ring-rose-200", dot: "bg-rose-500" },
 };
 
+type HeroMode = "single" | "batch";
+type BatchChannelPresetId = "tech_tiktok_male" | "news_knowledge_male" | "podcast_story";
+type BatchSubtitleOption = "karaoke_pop" | "hormozi_bold" | "typewriter_tech" | "neon_glow" | "none";
+
+const BATCH_CHANNEL_PRESETS: {
+  id: BatchChannelPresetId;
+  label: string;
+  sourceLanguage: string | null;
+  voice: string;
+  domains: string[];
+  glossary: string;
+}[] = [
+  {
+    id: "tech_tiktok_male",
+    label: "Review Công nghệ TikTok · Giọng Nam",
+    sourceLanguage: "zh",
+    voice: "vi-preset:tiktok_review",
+    domains: ["it", "hardware"],
+    glossary: "英伟达 = NVIDIA\n微软 = Microsoft\n大模型 = mô hình ngôn ngữ lớn",
+  },
+  {
+    id: "news_knowledge_male",
+    label: "Tin tức & Kiến thức Đa nguồn · Giọng Nam",
+    sourceLanguage: null,
+    voice: "vi-preset:tiktok_review",
+    domains: ["it", "finance", "education"],
+    glossary: "",
+  },
+  {
+    id: "podcast_story",
+    label: "Kể chuyện / Podcast · Giọng Truyền cảm",
+    sourceLanguage: null,
+    voice: "vi-preset:storyteller",
+    domains: ["cinema", "culinary"],
+    glossary: "",
+  },
+];
+
+const BATCH_SUBTITLE_CHOICES: {
+  id: BatchSubtitleOption;
+  label: string;
+  highlight: string;
+}[] = [
+  { id: "karaoke_pop", label: "Karaoke Pop (Hot TikTok)", highlight: "#FACC15" },
+  { id: "hormozi_bold", label: "Hormozi Bold (Impact)", highlight: "#FACC15" },
+  { id: "typewriter_tech", label: "Tech Slide (Công nghệ)", highlight: "#22D3EE" },
+  { id: "neon_glow", label: "Neon Glow (Nền tối)", highlight: "#22D3EE" },
+  { id: "none", label: "Không gắn phụ đề cứng", highlight: "#FFFFFF" },
+];
+
+function parseBatchUrls(raw: string): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    if (!seen.has(trimmed)) {
+      seen.add(trimmed);
+      result.push(trimmed);
+    }
+  }
+  return result;
+}
+
 export default function Studio() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [filter, setFilter] = useState("all");
   const [search, setSearch] = useState("");
+  const [heroMode, setHeroMode] = useState<HeroMode>("single");
   const [quickUrl, setQuickUrl] = useState("");
+
+  // Channel Batch Builder state
+  const [batchText, setBatchText] = useState("");
+  const [batchPresetId, setBatchPresetId] = useState<BatchChannelPresetId>("tech_tiktok_male");
+  const [batchSubtitle, setBatchSubtitle] = useState<BatchSubtitleOption>("karaoke_pop");
+  const [batchAutoTikTok, setBatchAutoTikTok] = useState(false);
+  const [batchTikTokMode, setBatchTikTokMode] = useState<"direct" | "inbox">("direct");
+  const [batchResult, setBatchResult] = useState<BatchCreateJobsOut | null>(null);
+  const [batchError, setBatchError] = useState<string | null>(null);
+
+  const parsedBatchUrls = useMemo(() => parseBatchUrls(batchText), [batchText]);
+  const batchTooMany = parsedBatchUrls.length > 15;
 
   const { data: jobs = [], isLoading } = useQuery({
     queryKey: ["jobs"],
@@ -40,6 +123,86 @@ export default function Studio() {
   const rerunJob = useMutation({
     mutationFn: (id: string) => api.post(`/api/jobs/${id}/rerun`, {}),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["jobs"] }),
+  });
+
+  const createBatch = useMutation({
+    mutationFn: async () => {
+      const preset =
+        BATCH_CHANNEL_PRESETS.find((p) => p.id === batchPresetId) ?? BATCH_CHANNEL_PRESETS[0];
+      const subChoice =
+        BATCH_SUBTITLE_CHOICES.find((s) => s.id === batchSubtitle) ?? BATCH_SUBTITLE_CHOICES[0];
+      const base = defaultOptions();
+      const burnIn = batchSubtitle !== "none";
+      const animation: SubtitleAnimationId = burnIn
+        ? (batchSubtitle as SubtitleAnimationId)
+        : "classic";
+
+      const options: JobOptions = {
+        ...base,
+        execution_mode: "CLOUD_FREE_API",
+        source: {
+          ...base.source,
+          source_language: preset.sourceLanguage,
+          input_mode: "download",
+          download: { url: "", quality: "best", title: null },
+        },
+        dubbing: {
+          ...base.dubbing,
+          enabled: true,
+          target_language: "vi",
+          voice: preset.voice,
+          custom_voice_id: null,
+        },
+        translation: {
+          ...base.translation,
+          pronunciation_domains: preset.domains,
+          glossary: preset.glossary,
+        },
+        subtitle: {
+          burn_in: burnIn,
+          style: {
+            ...base.subtitle.style,
+            animation,
+            highlight_color: subChoice.highlight,
+          },
+        },
+        audio: {
+          original_volume: 0.12,
+          dub_volume: 1,
+          ducking: true,
+          broadcast_mastering: true,
+        },
+        tiktok: {
+          auto_publish: batchAutoTikTok,
+          mode: batchTikTokMode,
+          privacy_level: "SELF_ONLY",
+          convert_vertical: true,
+        },
+      };
+
+      return api.post<BatchCreateJobsOut>("/api/jobs/batch", {
+        urls: parsedBatchUrls,
+        options,
+      });
+    },
+    onMutate: () => {
+      setBatchError(null);
+      setBatchResult(null);
+    },
+    onSuccess: (res) => {
+      setBatchResult(res);
+      queryClient.invalidateQueries({ queryKey: ["jobs"] });
+      if (res.errors.length === 0 && res.created.length > 0) {
+        setBatchText("");
+      }
+    },
+    onError: (err) => {
+      setBatchError(
+        err instanceof ApiError
+          ? err.message
+          : "Không thể khởi tạo hàng loạt. Vui lòng kiểm tra lại danh sách đường dẫn."
+      );
+    },
   });
 
   const counts = {
@@ -69,6 +232,19 @@ export default function Studio() {
     navigate(`/studio/new?url=${encodeURIComponent(cleaned)}&preset=zh_tech`);
   };
 
+  const handleBatchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (parsedBatchUrls.length === 0) {
+      setBatchError("Vui lòng dán ít nhất 1 đường dẫn video (mỗi dòng 1 link).");
+      return;
+    }
+    if (batchTooMany) {
+      setBatchError("Tối đa 15 video cho mỗi lượt khởi tạo hàng loạt.");
+      return;
+    }
+    createBatch.mutate();
+  };
+
   const filters = [
     { key: "all", label: "Tất cả", count: counts.all },
     { key: "active", label: "Đang xử lý", count: counts.active },
@@ -80,50 +256,269 @@ export default function Studio() {
     <div className="min-h-screen bg-cream">
       <NavBar />
       <main className="mx-auto max-w-6xl px-4 py-7 sm:py-9">
-        {/* Quick-Start Hero Banner */}
+        {/* Quick-Start + Channel Batch Builder Hero */}
         <section className="relative mb-8 overflow-hidden rounded-3xl border border-slate-200/80 bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 p-6 text-white shadow-lg sm:p-8">
           <div className="pointer-events-none absolute -right-20 -top-20 h-64 w-64 rounded-full bg-orange-500/20 blur-3xl" />
-          <div className="relative z-10 max-w-3xl">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-orange-300 ring-1 ring-white/15">
-              <span className="h-1.5 w-1.5 rounded-full bg-orange-400" />
-              Studio Lồng Tiếng AI · Giọng Nam Đồng Nhất
-            </span>
-            <h1 className="mt-3 text-2xl font-extrabold tracking-tight sm:text-3xl">
-              Dịch & lồng tiếng video chỉ trong 1 bước
-            </h1>
-            <p className="mt-2 text-sm leading-relaxed text-slate-300">
-              Dán đường dẫn YouTube, TikTok hoặc Bilibili để tự động áp dụng Preset Công nghệ Trung → Việt (giọng nam, chuẩn thuật ngữ AI/bán dẫn, tự động hạ nhạc nền).
-            </p>
 
-            <form
-              onSubmit={handleQuickStart}
-              className="mt-5 flex flex-col gap-2.5 sm:flex-row sm:items-center"
-            >
-              <div className="relative flex-1">
-                <input
-                  type="url"
-                  value={quickUrl}
-                  onChange={(e) => setQuickUrl(e.target.value)}
-                  placeholder="Dán link YouTube (vd. https://www.youtube.com/watch?v=...)"
-                  className="w-full rounded-xl border border-white/15 bg-white/10 px-4 py-3 text-sm text-white placeholder:text-slate-400 outline-none backdrop-blur transition focus:border-orange-400 focus:bg-white/15 focus:ring-4 focus:ring-orange-500/20"
-                />
+          <div className="relative z-10">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <span className="inline-flex w-fit items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-orange-300 ring-1 ring-white/15">
+                <span className="h-1.5 w-1.5 rounded-full bg-orange-400" />
+                Studio Lồng Tiếng AI · Chuẩn Phát Sóng v3
+              </span>
+
+              {/* Mode Switch: 1 Video vs Batch */}
+              <div
+                role="tablist"
+                aria-label="Chế độ khởi tạo tác vụ"
+                className="inline-flex w-fit rounded-xl border border-white/15 bg-slate-950/60 p-1 backdrop-blur"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={heroMode === "single"}
+                  onClick={() => setHeroMode("single")}
+                  className={
+                    "rounded-lg px-3.5 py-1.5 text-xs font-semibold transition " +
+                    (heroMode === "single"
+                      ? "bg-primary text-white shadow-sm"
+                      : "text-slate-300 hover:text-white")
+                  }
+                >
+                  1 Video
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={heroMode === "batch"}
+                  onClick={() => setHeroMode("batch")}
+                  className={
+                    "inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition " +
+                    (heroMode === "batch"
+                      ? "bg-primary text-white shadow-sm"
+                      : "text-slate-300 hover:text-white")
+                  }
+                >
+                  <span>Hàng loạt (Xây kênh)</span>
+                  <span className="rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-bold">
+                    2–15
+                  </span>
+                </button>
               </div>
-              <button
-                type="submit"
-                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-white shadow-md transition hover:bg-primary-hover active:scale-[0.98]"
-              >
-                <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M8 5v14l11-7z" />
-                </svg>
-                Lồng tiếng ngay
-              </button>
-              <Link
-                to="/studio/new"
-                className="inline-flex shrink-0 items-center justify-center rounded-xl border border-white/20 bg-white/5 px-4 py-3 text-sm font-medium text-white transition hover:bg-white/10"
-              >
-                Tải tệp lên
-              </Link>
-            </form>
+            </div>
+
+            {heroMode === "single" ? (
+              <div className="max-w-3xl">
+                <h1 className="mt-3 text-2xl font-extrabold tracking-tight sm:text-3xl">
+                  Dịch & lồng tiếng video chỉ trong 1 bước
+                </h1>
+                <p className="mt-2 text-sm leading-relaxed text-slate-300">
+                  Dán đường dẫn YouTube, TikTok hoặc Bilibili để tự động áp dụng Preset Công nghệ Trung → Việt (giọng nam đồng nhất, chuẩn phát sóng -14 LUFS, tự động hạ nhạc nền).
+                </p>
+
+                <form
+                  onSubmit={handleQuickStart}
+                  className="mt-5 flex flex-col gap-2.5 sm:flex-row sm:items-center"
+                >
+                  <div className="relative flex-1">
+                    <input
+                      type="url"
+                      value={quickUrl}
+                      onChange={(e) => setQuickUrl(e.target.value)}
+                      placeholder="Dán link YouTube (vd. https://www.youtube.com/watch?v=...)"
+                      className="w-full rounded-xl border border-white/15 bg-white/10 px-4 py-3 text-sm text-white placeholder:text-slate-400 outline-none backdrop-blur transition focus:border-orange-400 focus:bg-white/15 focus:ring-4 focus:ring-orange-500/20"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-white shadow-md transition hover:bg-primary-hover active:scale-[0.98]"
+                  >
+                    <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M8 5v14l11-7z" />
+                    </svg>
+                    Lồng tiếng ngay
+                  </button>
+                  <Link
+                    to="/studio/new"
+                    className="inline-flex shrink-0 items-center justify-center rounded-xl border border-white/20 bg-white/5 px-4 py-3 text-sm font-medium text-white transition hover:bg-white/10"
+                  >
+                    Tải tệp lên
+                  </Link>
+                </form>
+              </div>
+            ) : (
+              <form onSubmit={handleBatchSubmit} className="mt-4 space-y-4">
+                <div>
+                  <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
+                    Khởi tạo hàng loạt để xây kênh tự động
+                  </h1>
+                  <p className="mt-1.5 text-sm leading-relaxed text-slate-300">
+                    Dán 2–15 đường dẫn YouTube/TikTok/Bilibili (mỗi dòng 1 link). Toàn bộ hàng đợi sẽ chạy song song theo cùng giọng đọc, hiệu ứng phụ đề và chuẩn âm thanh phát sóng.
+                  </p>
+                </div>
+
+                <div className="grid gap-4 lg:grid-cols-12">
+                  {/* URL List Textarea */}
+                  <div className="lg:col-span-7">
+                    <div className="mb-1.5 flex items-center justify-between text-xs">
+                      <label htmlFor="batch-urls-input" className="font-semibold text-slate-200">
+                        Danh sách đường dẫn video (1 link / dòng)
+                      </label>
+                      <span
+                        className={
+                          "rounded-full px-2 py-0.5 font-mono text-[11px] font-bold " +
+                          (batchTooMany
+                            ? "bg-rose-500/20 text-rose-200 ring-1 ring-rose-400/40"
+                            : parsedBatchUrls.length > 0
+                              ? "bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-400/30"
+                              : "bg-white/10 text-slate-300")
+                        }
+                      >
+                        {parsedBatchUrls.length} / 15 video
+                      </span>
+                    </div>
+                    <textarea
+                      id="batch-urls-input"
+                      rows={5}
+                      value={batchText}
+                      onChange={(e) => {
+                        setBatchText(e.target.value);
+                        setBatchError(null);
+                      }}
+                      placeholder={
+                        "https://www.youtube.com/watch?v=video_1\nhttps://www.youtube.com/watch?v=video_2\nhttps://www.youtube.com/watch?v=video_3"
+                      }
+                      className="w-full rounded-xl border border-white/15 bg-slate-950/60 px-3.5 py-2.5 font-mono text-xs leading-relaxed text-white placeholder:text-slate-500 outline-none transition focus:border-orange-400 focus:ring-4 focus:ring-orange-500/20"
+                    />
+                  </div>
+
+                  {/* Preset & Subtitle & TikTok Controls */}
+                  <div className="flex flex-col justify-between gap-3 rounded-2xl border border-white/10 bg-white/5 p-4 backdrop-blur lg:col-span-5">
+                    <div className="space-y-3">
+                      <div>
+                        <label
+                          htmlFor="batch-channel-preset"
+                          className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-300"
+                        >
+                          Bộ cấu hình kênh nhanh
+                        </label>
+                        <select
+                          id="batch-channel-preset"
+                          value={batchPresetId}
+                          onChange={(e) => setBatchPresetId(e.target.value as BatchChannelPresetId)}
+                          className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-xs font-medium text-white outline-none focus:border-orange-400"
+                        >
+                          {BATCH_CHANNEL_PRESETS.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="batch-subtitle-preset"
+                          className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-300"
+                        >
+                          Hiệu ứng phụ đề động
+                        </label>
+                        <select
+                          id="batch-subtitle-preset"
+                          value={batchSubtitle}
+                          onChange={(e) => setBatchSubtitle(e.target.value as BatchSubtitleOption)}
+                          className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-xs font-medium text-white outline-none focus:border-orange-400"
+                        >
+                          {BATCH_SUBTITLE_CHOICES.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <label className="flex cursor-pointer items-center gap-2.5 pt-0.5 text-xs font-medium text-slate-200">
+                        <input
+                          type="checkbox"
+                          checked={batchAutoTikTok}
+                          onChange={(e) => setBatchAutoTikTok(e.target.checked)}
+                          className="h-4 w-4 rounded border-white/30 accent-primary"
+                        />
+                        <span>Tự động đẩy TikTok 9:16 sau khi xong</span>
+                      </label>
+                      {batchAutoTikTok && (
+                        <select
+                          value={batchTikTokMode}
+                          onChange={(e) => setBatchTikTokMode(e.target.value as "direct" | "inbox")}
+                          className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-1.5 text-xs font-medium text-white outline-none focus:border-orange-400"
+                        >
+                          <option value="direct">Đăng thẳng lên kênh (0 chạm)</option>
+                          <option value="inbox">Đẩy vào Hộp thư / Nháp (dễ gắn giỏ hàng)</option>
+                        </select>
+                      )}
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={createBatch.isPending || parsedBatchUrls.length === 0 || batchTooMany}
+                      className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white shadow-md transition hover:bg-primary-hover active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45"
+                    >
+                      {createBatch.isPending && <Spinner className="h-4 w-4" />}
+                      {createBatch.isPending
+                        ? "Đang khởi tạo hàng đợi..."
+                        : `Khởi tạo hàng loạt (${parsedBatchUrls.length} video)`}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Live Feedback for Batch Submission */}
+                {batchError && (
+                  <div className="rounded-xl border border-rose-400/40 bg-rose-500/15 px-4 py-2.5 text-xs font-medium text-rose-100">
+                    {batchError}
+                  </div>
+                )}
+
+                {batchResult && (
+                  <div className="space-y-2 rounded-xl border border-emerald-400/30 bg-emerald-500/10 p-3.5 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-emerald-200">
+                        ✓ Đã khởi tạo thành công {batchResult.created.length} tác vụ vào hàng đợi
+                      </span>
+                      {batchResult.errors.length > 0 && (
+                        <span className="rounded-full bg-amber-500/20 px-2 py-0.5 font-semibold text-amber-200">
+                          {batchResult.errors.length} link lỗi
+                        </span>
+                      )}
+                    </div>
+
+                    {batchResult.created.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {batchResult.created.map((job, idx) => (
+                          <Link
+                            key={job.id}
+                            to={`/studio/jobs/${job.id}`}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-medium text-white transition hover:bg-white/20"
+                          >
+                            <span className="text-emerald-300">#{idx + 1}</span>
+                            <span className="max-w-[200px] truncate">{job.filename}</span>
+                          </Link>
+                        ))}
+                      </div>
+                    )}
+
+                    {batchResult.errors.length > 0 && (
+                      <ul className="mt-2 space-y-1 border-t border-white/10 pt-2 text-[11px] text-amber-200">
+                        {batchResult.errors.map((item, idx) => (
+                          <li key={idx} className="truncate">
+                            • <span className="font-mono">{item.url}</span>: {item.error}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
+              </form>
+            )}
           </div>
         </section>
 
@@ -156,8 +551,16 @@ export default function Studio() {
             },
           ].map((stat) => (
             <div key={stat.label} className="card flex items-center gap-3.5 p-4">
-              <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${stat.accent}`}>
-                <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+              <span
+                className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${stat.accent}`}
+              >
+                <svg
+                  className="h-5 w-5"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                >
                   <path strokeLinecap="round" strokeLinejoin="round" d={stat.icon} />
                 </svg>
               </span>
@@ -207,14 +610,18 @@ export default function Studio() {
               stroke="currentColor"
               strokeWidth="2"
             >
-              <path strokeLinecap="round" strokeLinejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z" />
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z"
+              />
             </svg>
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Tìm tên video..."
-              className="input pl-9 py-2"
+              className="input py-2 pl-9"
             />
           </div>
         </div>
@@ -232,8 +639,18 @@ export default function Studio() {
         {!isLoading && visible.length === 0 && (
           <div className="card flex flex-col items-center justify-center py-14 text-center">
             <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-primary-soft text-primary">
-              <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                <path strokeLinecap="round" strokeLinejoin="round" d="m15.75 10.5 4.72-4.72a.75.75 0 0 1 1.28.53v11.38a.75.75 0 0 1-1.28.53l-4.72-4.72M4.5 18.75h9a2.25 2.25 0 0 0 2.25-2.25v-9a2.25 2.25 0 0 0-2.25-2.25h-9A2.25 2.25 0 0 0 2.25 7.5v9a2.25 2.25 0 0 0 2.25 2.25Z" />
+              <svg
+                className="h-6 w-6"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="m15.75 10.5 4.72-4.72a.75.75 0 0 1 1.28.53v11.38a.75.75 0 0 1-1.28.53l-4.72-4.72M4.5 18.75h9a2.25 2.25 0 0 0 2.25-2.25v-9a2.25 2.25 0 0 0-2.25-2.25h-9A2.25 2.25 0 0 0 2.25 7.5v9a2.25 2.25 0 0 0 2.25 2.25Z"
+                />
               </svg>
             </div>
             <h3 className="text-base font-bold text-ink">

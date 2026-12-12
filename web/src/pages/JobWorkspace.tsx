@@ -4,9 +4,10 @@ import { Link, useParams } from "react-router-dom";
 
 import NavBar from "../components/AppNavigation";
 import StageProgress from "../components/JobProgress";
+import QualityScorecard from "../components/QualityScorecard";
 import Spinner from "../components/Spinner";
 import { api, ApiError, fileUrl } from "../lib/api_client";
-import type { JobFilesOut, JobOut } from "../lib/api_models";
+import type { JobFilesOut, JobOut, QualityReportOut } from "../lib/api_models";
 import { STATUS_LABELS } from "../lib/job_options";
 
 type SaveFileHandle = {
@@ -30,6 +31,45 @@ export default function JobDetail() {
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [emailMessage, setEmailMessage] = useState<string | null>(null);
+  const [tiktokCaption, setTiktokCaption] = useState("");
+  const [tiktokMode, setTiktokMode] = useState<"inbox" | "direct">("direct");
+  const [tiktokPrivacy, setTiktokPrivacy] = useState<"SELF_ONLY" | "PUBLIC_TO_EVERYONE">("SELF_ONLY");
+  const [tiktokVertical, setTiktokVertical] = useState(true);
+  const [tiktokResult, setTiktokResult] = useState<string | null>(null);
+
+  const { data: tiktokStatus } = useQuery({
+    queryKey: ["tiktok-status"],
+    queryFn: () =>
+      api.get<{ configured: boolean; connected: boolean; display_name: string | null }>(
+        "/api/tiktok/status"
+      ),
+  });
+
+  const generateCaption = useMutation({
+    mutationFn: () => api.post<{ caption: string }>(`/api/tiktok/jobs/${id}/caption`, {}),
+    onSuccess: (res) => setTiktokCaption(res.caption),
+    onError: (err) =>
+      setTiktokResult(err instanceof ApiError ? err.message : "Không tạo được caption AI."),
+  });
+
+  const publishTikTok = useMutation({
+    mutationFn: () =>
+      api.post<{ publish_id: string; mode: string; privacy_level: string }>(
+        `/api/tiktok/jobs/${id}/publish`,
+        {
+          title: tiktokCaption,
+          mode: tiktokMode,
+          privacy_level: tiktokPrivacy,
+          convert_vertical: tiktokVertical,
+        }
+      ),
+    onSuccess: (res) =>
+      setTiktokResult(
+        `Đã đẩy lên TikTok thành công! (Chế độ: ${res.mode === "inbox" ? "Hộp thư / Nháp" : res.privacy_level}, ID: ${res.publish_id})`
+      ),
+    onError: (err) =>
+      setTiktokResult(err instanceof ApiError ? err.message : "Đăng lên TikTok thất bại."),
+  });
 
   const sendEmail = useMutation({
     mutationFn: () => api.post<{ sent_to: string }>(`/api/jobs/${id}/send-email`, {}),
@@ -51,6 +91,13 @@ export default function JobDetail() {
     queryKey: ["job-files", id, job?.status],
     queryFn: () => api.get<JobFilesOut>(`/api/jobs/${id}/files`),
     enabled: job?.status === "done",
+  });
+
+  const { data: qualityReport } = useQuery({
+    queryKey: ["job-quality", id, job?.status],
+    queryFn: () => api.get<QualityReportOut>(`/api/jobs/${id}/quality`),
+    enabled: job?.status === "done",
+    retry: false,
   });
 
   if (!job) {
@@ -215,10 +262,109 @@ export default function JobDetail() {
                   </Link>
                 </div>
               )}
+
+              {qualityReport?.available && <QualityScorecard report={qualityReport} />}
             </div>
 
-            {/* Right: Subtitle Groups & Quick Export */}
+            {/* Right: TikTok Publish + Subtitle Groups */}
             <aside className="space-y-4 lg:col-span-4">
+              <div className="card">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-sm font-bold text-ink">Đăng lên TikTok</h2>
+                  <span
+                    className={
+                      "rounded-full px-2 py-0.5 text-[11px] font-semibold " +
+                      (tiktokStatus?.connected
+                        ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200"
+                        : "bg-slate-100 text-slate-600")
+                    }
+                  >
+                    {tiktokStatus?.connected ? tiktokStatus.display_name || "Đã kết nối" : "Chưa kết nối"}
+                  </span>
+                </div>
+
+                {!tiktokStatus?.connected ? (
+                  <div className="mt-3 rounded-xl border border-line bg-slate-50 p-3 text-xs text-ink-soft">
+                    <p>Kết nối tài khoản TikTok để đẩy video tự động vào Nháp hoặc Đăng trực tiếp.</p>
+                    <Link to="/admin" className="btn-primary mt-2.5 w-full py-2 text-xs">
+                      Đi tới Cài đặt kết nối TikTok
+                    </Link>
+                  </div>
+                ) : (
+                  <div className="mt-3 space-y-3">
+                    <div>
+                      <div className="mb-1 flex items-center justify-between">
+                        <label className="text-xs font-semibold text-ink-soft">Caption & Hashtag</label>
+                        <button
+                          type="button"
+                          disabled={generateCaption.isPending}
+                          onClick={() => generateCaption.mutate()}
+                          className="text-xs font-semibold text-primary hover:underline disabled:opacity-50"
+                        >
+                          {generateCaption.isPending ? "Đang viết..." : "✨ AI tự viết"}
+                        </button>
+                      </div>
+                      <textarea
+                        rows={3}
+                        value={tiktokCaption}
+                        onChange={(e) => setTiktokCaption(e.target.value)}
+                        placeholder="Để trống AI sẽ tự tạo caption + hashtag từ phụ đề tiếng Việt..."
+                        className="input text-xs"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <select
+                        value={tiktokMode}
+                        onChange={(e) => setTiktokMode(e.target.value as "inbox" | "direct")}
+                        className="input py-2 text-xs"
+                      >
+                        <option value="inbox">Gửi vào Nháp (Inbox)</option>
+                        <option value="direct">Đăng trực tiếp</option>
+                      </select>
+                      {tiktokMode === "direct" && (
+                        <select
+                          value={tiktokPrivacy}
+                          onChange={(e) =>
+                            setTiktokPrivacy(e.target.value as "SELF_ONLY" | "PUBLIC_TO_EVERYONE")
+                          }
+                          className="input py-2 text-xs"
+                        >
+                          <option value="SELF_ONLY">Riêng tư (Sandbox)</option>
+                          <option value="PUBLIC_TO_EVERYONE">Công khai</option>
+                        </select>
+                      )}
+                    </div>
+
+                    <label className="flex cursor-pointer items-center gap-2 text-xs text-ink">
+                      <input
+                        type="checkbox"
+                        checked={tiktokVertical}
+                        onChange={(e) => setTiktokVertical(e.target.checked)}
+                        className="h-4 w-4 rounded border-line text-primary focus:ring-primary"
+                      />
+                      <span>Chuyển sang khung dọc 9:16 (nền mờ cho TikTok)</span>
+                    </label>
+
+                    <button
+                      type="button"
+                      disabled={publishTikTok.isPending || !resultVideo}
+                      onClick={() => publishTikTok.mutate()}
+                      className="btn-primary w-full py-2.5 text-xs"
+                    >
+                      {publishTikTok.isPending && <Spinner className="h-3.5 w-3.5" />}
+                      {publishTikTok.isPending ? "Đang tải lên TikTok..." : "Đăng lên TikTok ngay"}
+                    </button>
+
+                    {tiktokResult && (
+                      <p className="rounded-xl bg-slate-50 p-2.5 text-xs leading-relaxed text-ink">
+                        {tiktokResult}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+
               <div className="card">
                 <h2 className="text-sm font-bold text-ink">Phụ đề & Tệp xuất</h2>
                 <p className="mt-0.5 text-xs text-ink-soft">
