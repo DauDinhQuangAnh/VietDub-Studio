@@ -203,6 +203,10 @@ class SubtitleStyle:
     background_opacity: float = 0.5  # 0..1, chi dung cho mau nen sau chu
     animation: str = "classic"
     highlight_color: str = "#FACC15"
+    box_width_pct: float = 84.0  # % chieu ngang hop phu de (40..96)
+    font_weight: str = "auto"  # "auto" | "normal" | "bold"
+    italic: bool = False
+    uppercase: bool = False
     play_res_x: int = 1920
     play_res_y: int = 1080
 
@@ -470,6 +474,18 @@ def _build_ass_header(style: SubtitleStyle, animation: str) -> str:
         margin_l = max(40, round(style.play_res_x * 0.06))
         margin_r = margin_l
 
+    if style.font_weight == "bold":
+        bold = -1
+    elif style.font_weight == "normal":
+        bold = 0
+    italic_flag = -1 if style.italic else 0
+
+    clamped_width_pct = min(96.0, max(40.0, float(style.box_width_pct)))
+    if abs(clamped_width_pct - 84.0) > 0.5:
+        side_margin = max(20, round(style.play_res_x * (1.0 - clamped_width_pct / 100.0) / 2.0))
+        margin_l = side_margin
+        margin_r = side_margin
+
     return (
         "[Script Info]\n"
         "ScriptType: v4.00+\n"
@@ -482,7 +498,7 @@ def _build_ass_header(style: SubtitleStyle, animation: str) -> str:
         "Alignment, MarginL, MarginR, MarginV, Encoding\n"
         f"Style: Default,{style.font},{style.font_size},{primary},{secondary},"
         f"{outline_color},{back_color},"
-        f"{bold},0,0,0,100,100,{spacing:g},0,{border_style},{outline:g},{shadow:g},"
+        f"{bold},{italic_flag},0,0,100,100,{spacing:g},0,{border_style},{outline:g},{shadow:g},"
         f"2,{margin_l},{margin_r},{margin_v},1\n\n"
         "[Events]\n"
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"
@@ -498,14 +514,23 @@ def _render_segment_events(
 ) -> list[str]:
     start_ts = _format_ass_timestamp(seg.start)
     end_ts = _format_ass_timestamp(seg.end)
+    width_ratio = min(96.0, max(40.0, float(style.box_width_pct))) / 84.0
+    label_text = _label(seg).upper() if style.uppercase else _label(seg)
 
     if animation == "classic":
+        if abs(width_ratio - 1.0) > 0.05:
+            classic_body = _wrap_ass_lines(
+                _single_line_text(label_text),
+                max_line_chars=max(16, round(46 * width_ratio)),
+            )
+        else:
+            classic_body = label_text
         return [
             f"Dialogue: 0,{start_ts},{end_ts},Default,,0,0,0,,"
-            f"{{\\an5\\pos({pos_x},{pos_y})}}{_label(seg)}"
+            f"{{\\an5\\pos({pos_x},{pos_y})}}{classic_body}"
         ]
 
-    clean_text = _sanitize_ass_text(_single_line_text(_label(seg)))
+    clean_text = _sanitize_ass_text(_single_line_text(label_text))
     duration_cs = max(1, int(round((seg.end - seg.start) * 100)))
     primary_bgr = _hex_to_ass_bgr(style.text_color)
     highlight_bgr = _hex_to_ass_bgr(style.highlight_color)
@@ -517,7 +542,9 @@ def _render_segment_events(
                 f"Dialogue: 0,{start_ts},{end_ts},Default,,0,0,0,,{{\\an5\\pos({pos_x},{pos_y})}}"
             ]
         words_only = [word for word, _ in timed_words]
-        split_idx = _balanced_two_line_split_index(words_only, max_line_chars=44)
+        split_idx = _balanced_two_line_split_index(
+            words_only, max_line_chars=max(16, round(44 * width_ratio))
+        )
         tokens = [f"{{\\kf{cs}}}{word}" for word, cs in timed_words]
         if split_idx is not None:
             body = f"{' '.join(tokens[:split_idx])}\\N{' '.join(tokens[split_idx:])}"
@@ -574,12 +601,12 @@ def _render_segment_events(
         return [f"Dialogue: 0,{start_ts},{end_ts},Default,,0,0,0,,{move_tag}{body}"]
 
     if animation == "cinema_fade":
-        body = _wrap_ass_lines(clean_text, max_line_chars=48)
+        body = _wrap_ass_lines(clean_text, max_line_chars=max(18, round(48 * width_ratio)))
         fade_tag = f"{{\\an5\\pos({pos_x},{pos_y})\\fad(200,160)}}"
         return [f"Dialogue: 0,{start_ts},{end_ts},Default,,0,0,0,,{fade_tag}{body}"]
 
     # neon_glow
-    body = _wrap_ass_lines(clean_text, max_line_chars=46)
+    body = _wrap_ass_lines(clean_text, max_line_chars=max(18, round(46 * width_ratio)))
     glow_tag = f"{{\\an5\\pos({pos_x},{pos_y})\\3c{highlight_bgr}\\bord3\\blur4\\fad(100,80)}}"
     return [f"Dialogue: 0,{start_ts},{end_ts},Default,,0,0,0,,{glow_tag}{body}"]
 

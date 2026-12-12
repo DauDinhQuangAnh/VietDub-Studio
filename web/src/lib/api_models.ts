@@ -146,6 +146,10 @@ export interface SubtitleStyleConfig {
   background_opacity?: number;
   animation?: SubtitleAnimationId;
   highlight_color?: string;
+  box_width_pct?: number;
+  font_weight?: "auto" | "normal" | "bold";
+  italic?: boolean;
+  uppercase?: boolean;
 }
 
 // Schema options giu NGUYEN dict cua wizard cu (job_config.json) + bo sung
@@ -224,7 +228,7 @@ export function defaultOptions(): JobOptions {
     subtitle: {
       burn_in: false,
       style: {
-        font: "Arial",
+        font: "Be Vietnam Pro",
         font_size: 48,
         text_color: "#FFFFFF",
         background_color: "#000000",
@@ -234,6 +238,10 @@ export function defaultOptions(): JobOptions {
         opaque_box: false,
         animation: "classic",
         highlight_color: "#FACC15",
+        box_width_pct: 84,
+        font_weight: "auto",
+        italic: false,
+        uppercase: false,
       },
     },
     audio: {

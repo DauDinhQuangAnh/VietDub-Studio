@@ -5,6 +5,7 @@ import type {
   SubtitleAnimationPreset,
   SubtitleStyleConfig,
 } from "../lib/api_models";
+import { FONT_CHOICES } from "../lib/job_options";
 import {
   findAnimationPreset,
   HIGHLIGHT_SWATCHES,
@@ -141,7 +142,25 @@ export default function SubtitlePlayground({
   const [tick, setTick] = useState(0);
   const [replayNonce, setReplayNonce] = useState(0);
   const [dragging, setDragging] = useState(false);
+  const [resizingSide, setResizingSide] = useState<"left" | "right" | null>(null);
   const stageRef = useRef<HTMLDivElement>(null);
+
+  const boxWidthPct = Math.min(96, Math.max(40, Math.round(style.box_width_pct ?? 84)));
+  const minSafeX = Math.min(50, Math.round(boxWidthPct / 2 + 2));
+  const maxSafeX = Math.max(50, Math.round(100 - boxWidthPct / 2 - 2));
+  const clampedPosX = Math.min(maxSafeX, Math.max(minSafeX, Math.round(style.position_x)));
+  const clampedPosY = Math.min(94, Math.max(8, Math.round(style.position_y)));
+
+  const resolveWeight = (presetDefault: number) => {
+    if (style.font_weight === "bold") return 800;
+    if (style.font_weight === "normal") return 400;
+    return presetDefault;
+  };
+  const sharedTextStyle = {
+    fontFamily: `"${style.font}", "Be Vietnam Pro", sans-serif`,
+    fontStyle: style.italic ? ("italic" as const) : ("normal" as const),
+    textTransform: style.uppercase ? ("uppercase" as const) : undefined,
+  };
 
   const effectiveText = (sampleText?.trim() || DEFAULT_SAMPLE_LINES[0]).replace(/\s+/g, " ");
   const words = useMemo(() => effectiveText.split(" ").filter(Boolean), [effectiveText]);
@@ -191,9 +210,23 @@ export default function SubtitlePlayground({
   const moveSubtitleTo = (clientX: number, clientY: number) => {
     const rect = stageRef.current?.getBoundingClientRect();
     if (!rect) return;
-    const x = Math.min(95, Math.max(5, ((clientX - rect.left) / rect.width) * 100));
-    const y = Math.min(95, Math.max(8, ((clientY - rect.top) / rect.height) * 100));
+    const rawX = ((clientX - rect.left) / rect.width) * 100;
+    const rawY = ((clientY - rect.top) / rect.height) * 100;
+    const x = Math.min(maxSafeX, Math.max(minSafeX, rawX));
+    const y = Math.min(94, Math.max(8, rawY));
     onChange({ position_x: Math.round(x), position_y: Math.round(y) });
+  };
+
+  const resizeBoxFromPointer = (clientX: number) => {
+    const rect = stageRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const pointerPct = ((clientX - rect.left) / rect.width) * 100;
+    const halfSpan = Math.abs(pointerPct - clampedPosX);
+    const nextWidth = Math.min(96, Math.max(40, Math.round(halfSpan * 2)));
+    const nextMinX = Math.min(50, Math.round(nextWidth / 2 + 2));
+    const nextMaxX = Math.max(50, Math.round(100 - nextWidth / 2 - 2));
+    const nextX = Math.min(nextMaxX, Math.max(nextMinX, Math.round(style.position_x)));
+    onChange({ box_width_pct: nextWidth, position_x: nextX });
   };
 
   const activeWordIndex = words.length > 0 ? tick % words.length : 0;
@@ -209,9 +242,9 @@ export default function SubtitlePlayground({
         <span
           className="inline-flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 leading-snug"
           style={{
-            fontFamily: style.font,
+            ...sharedTextStyle,
             fontSize: previewFontSize,
-            fontWeight: 800,
+            fontWeight: resolveWeight(800),
           }}
         >
           {words.map((word, idx) => {
@@ -246,9 +279,10 @@ export default function SubtitlePlayground({
           key={`hormozi-${activeChunkIndex}-${replayNonce}`}
           className="anim-hormozi-chunk inline-flex flex-wrap items-center justify-center gap-x-2 gap-y-1 uppercase tracking-wide"
           style={{
-            fontFamily: style.font,
+            ...sharedTextStyle,
+            textTransform: "uppercase",
             fontSize: Math.round(previewFontSize * 1.18),
-            fontWeight: 900,
+            fontWeight: resolveWeight(900),
             lineHeight: 1.15,
           }}
         >
@@ -278,9 +312,9 @@ export default function SubtitlePlayground({
           key={`tech-${tick}-${replayNonce}`}
           className="anim-typewriter-tech inline-flex items-center gap-2 rounded-lg border border-white/15 bg-slate-950/75 px-3 py-1.5 backdrop-blur-sm"
           style={{
-            fontFamily: style.font,
+            ...sharedTextStyle,
             fontSize: previewFontSize,
-            fontWeight: 700,
+            fontWeight: resolveWeight(700),
             color: style.text_color,
             boxShadow: `0 6px 20px rgba(0,0,0,0.45)`,
           }}
@@ -300,9 +334,9 @@ export default function SubtitlePlayground({
           key={`cinema-${replayNonce}`}
           className="anim-cinema-fade inline-block rounded-md px-3.5 py-1.5 leading-snug"
           style={{
-            fontFamily: style.font,
+            ...sharedTextStyle,
             fontSize: Math.max(13, previewFontSize - 1),
-            fontWeight: 500,
+            fontWeight: resolveWeight(500),
             color: style.text_color,
             backgroundColor: "rgba(9, 13, 24, 0.72)",
             letterSpacing: "0.015em",
@@ -320,9 +354,9 @@ export default function SubtitlePlayground({
           key={`neon-${replayNonce}`}
           className="anim-neon-glow inline-block leading-snug"
           style={{
-            fontFamily: style.font,
+            ...sharedTextStyle,
             fontSize: previewFontSize,
-            fontWeight: 800,
+            fontWeight: resolveWeight(800),
             color: style.text_color,
             textShadow: `0 0 4px #000, 0 0 8px ${activeHighlight}, 0 0 18px ${activeHighlight}, 0 0 28px ${activeHighlight}88`,
           }}
@@ -336,9 +370,9 @@ export default function SubtitlePlayground({
       <span
         className="inline-block leading-snug"
         style={{
-          fontFamily: style.font,
+          ...sharedTextStyle,
           fontSize: previewFontSize,
-          fontWeight: 600,
+          fontWeight: resolveWeight(600),
           color: style.text_color,
           textShadow: "0 0 2px #000, 0 2px 4px #000",
           backgroundColor: style.opaque_box ? style.background_color : "transparent",
@@ -557,10 +591,20 @@ export default function SubtitlePlayground({
           <div
             ref={stageRef}
             onPointerMove={(e) => {
-              if (dragging) moveSubtitleTo(e.clientX, e.clientY);
+              if (resizingSide) {
+                resizeBoxFromPointer(e.clientX);
+              } else if (dragging) {
+                moveSubtitleTo(e.clientX, e.clientY);
+              }
             }}
-            onPointerUp={() => setDragging(false)}
-            onPointerLeave={() => setDragging(false)}
+            onPointerUp={() => {
+              setDragging(false);
+              setResizingSide(null);
+            }}
+            onPointerLeave={() => {
+              setDragging(false);
+              setResizingSide(null);
+            }}
             className={
               "relative touch-none select-none overflow-hidden rounded-xl border border-slate-700/80 bg-gradient-to-br from-slate-800 via-slate-900 to-black shadow-2xl transition-all duration-200 " +
               (aspect === "16:9"
@@ -596,11 +640,11 @@ export default function SubtitlePlayground({
               </>
             )}
 
-            {/* Draggable Animated Subtitle Node */}
+            {/* Draggable & Horizontally Resizable Animated Subtitle Node */}
             <div
               role="button"
               tabIndex={0}
-              aria-label="Kéo để thay đổi vị trí phụ đề trên khung hình"
+              aria-label="Kéo để thay đổi vị trí hoặc kéo mép trái/phải để chỉnh chiều ngang phụ đề"
               onPointerDown={(e) => {
                 e.currentTarget.setPointerCapture(e.pointerId);
                 setDragging(true);
@@ -609,35 +653,199 @@ export default function SubtitlePlayground({
               onKeyDown={(e) => {
                 if (e.key === "ArrowUp") {
                   e.preventDefault();
-                  onChange({ position_y: Math.max(8, Math.round(style.position_y - 2)) });
+                  onChange({ position_y: Math.max(8, Math.round(clampedPosY - 2)) });
                 } else if (e.key === "ArrowDown") {
                   e.preventDefault();
-                  onChange({ position_y: Math.min(95, Math.round(style.position_y + 2)) });
+                  onChange({ position_y: Math.min(94, Math.round(clampedPosY + 2)) });
                 } else if (e.key === "ArrowLeft") {
                   e.preventDefault();
-                  onChange({ position_x: Math.max(5, Math.round(style.position_x - 2)) });
+                  onChange({ position_x: Math.max(minSafeX, Math.round(clampedPosX - 2)) });
                 } else if (e.key === "ArrowRight") {
                   e.preventDefault();
-                  onChange({ position_x: Math.min(95, Math.round(style.position_x + 2)) });
+                  onChange({ position_x: Math.min(maxSafeX, Math.round(clampedPosX + 2)) });
                 }
               }}
-              className="absolute max-w-[90%] cursor-grab rounded-lg px-2 py-1 text-center focus:outline-none focus:ring-2 focus:ring-primary active:cursor-grabbing"
+              className="group absolute cursor-grab rounded-lg border border-primary/50 px-3 py-1.5 text-center transition-colors hover:border-primary focus:outline-none focus:ring-2 focus:ring-primary active:cursor-grabbing"
               style={{
-                left: `${style.position_x}%`,
-                top: `${style.position_y}%`,
+                left: `${clampedPosX}%`,
+                top: `${clampedPosY}%`,
+                width: `${boxWidthPct}%`,
                 transform: "translate(-50%, -50%)",
               }}
             >
+              {/* Left horizontal resize handle */}
+              <span
+                title="Kéo để chỉnh chiều ngang hộp chữ"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  setResizingSide("left");
+                }}
+                onPointerUp={(e) => {
+                  e.stopPropagation();
+                  setResizingSide(null);
+                }}
+                className="absolute -left-1.5 top-1/2 h-7 w-2.5 -translate-y-1/2 cursor-ew-resize rounded-full border border-white/70 bg-primary shadow"
+              />
+              {/* Right horizontal resize handle */}
+              <span
+                title="Kéo để chỉnh chiều ngang hộp chữ"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  setResizingSide("right");
+                }}
+                onPointerUp={(e) => {
+                  e.stopPropagation();
+                  setResizingSide(null);
+                }}
+                className="absolute -right-1.5 top-1/2 h-7 w-2.5 -translate-y-1/2 cursor-ew-resize rounded-full border border-white/70 bg-primary shadow"
+              />
               {renderAnimatedText()}
             </div>
           </div>
         </div>
 
+        {/* Direct Typography & Horizontal Width Quick Controls Bar */}
+        <div className="grid gap-3 border-t border-slate-800 bg-slate-900/90 px-4 py-3 text-xs text-slate-200 sm:grid-cols-2 lg:grid-cols-4">
+          <div>
+            <label className="mb-1 block text-[11px] font-semibold text-slate-300">
+              Phông & Kiểu chữ
+            </label>
+            <div className="flex items-center gap-1.5">
+              <select
+                value={style.font}
+                onChange={(e) => onChange({ font: e.target.value })}
+                className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-white focus:border-primary focus:outline-none"
+                style={{ fontFamily: `"${style.font}", sans-serif` }}
+              >
+                {FONT_CHOICES.map((f) => (
+                  <option key={f} value={f} style={{ fontFamily: `"${f}", sans-serif` }}>
+                    {f}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                title="Chữ đậm (Bold)"
+                onClick={() =>
+                  onChange({
+                    font_weight: style.font_weight === "bold" ? "normal" : "bold",
+                  })
+                }
+                className={
+                  "rounded-lg border px-2 py-1.5 text-xs font-black transition " +
+                  (style.font_weight === "bold"
+                    ? "border-primary bg-primary text-white"
+                    : "border-slate-700 bg-slate-800 text-slate-300 hover:text-white")
+                }
+              >
+                B
+              </button>
+              <button
+                type="button"
+                title="Chữ nghiêng (Italic)"
+                onClick={() => onChange({ italic: !style.italic })}
+                className={
+                  "rounded-lg border px-2 py-1.5 text-xs italic transition " +
+                  (style.italic
+                    ? "border-primary bg-primary text-white"
+                    : "border-slate-700 bg-slate-800 text-slate-300 hover:text-white")
+                }
+              >
+                I
+              </button>
+              <button
+                type="button"
+                title="Viết IN HOA"
+                onClick={() => onChange({ uppercase: !style.uppercase })}
+                className={
+                  "rounded-lg border px-1.5 py-1.5 text-[11px] font-bold transition " +
+                  (style.uppercase
+                    ? "border-primary bg-primary text-white"
+                    : "border-slate-700 bg-slate-800 text-slate-300 hover:text-white")
+                }
+              >
+                AA
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1 flex items-center justify-between text-[11px] font-semibold text-slate-300">
+              <span>Chiều ngang hộp chữ</span>
+              <span className="font-mono text-primary">{boxWidthPct}%</span>
+            </label>
+            <input
+              type="range"
+              min={40}
+              max={96}
+              value={boxWidthPct}
+              onChange={(e) => {
+                const nextW = Number(e.target.value);
+                const nextMin = Math.min(50, Math.round(nextW / 2 + 2));
+                const nextMax = Math.max(50, Math.round(100 - nextW / 2 - 2));
+                onChange({
+                  box_width_pct: nextW,
+                  position_x: Math.min(nextMax, Math.max(nextMin, Math.round(style.position_x))),
+                });
+              }}
+              className="mt-1.5 w-full accent-primary"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 flex items-center justify-between text-[11px] font-semibold text-slate-300">
+              <span>Vị trí ngang (X)</span>
+              <span className="font-mono text-slate-300">{clampedPosX}%</span>
+            </label>
+            <input
+              type="range"
+              min={minSafeX}
+              max={maxSafeX}
+              value={clampedPosX}
+              onChange={(e) => onChange({ position_x: Number(e.target.value) })}
+              className="mt-1.5 w-full accent-primary"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 flex items-center justify-between text-[11px] font-semibold text-slate-300">
+              <span>Cỡ chữ · Dọc (Y)</span>
+              <span className="font-mono text-slate-300">
+                {style.font_size}px · {clampedPosY}%
+              </span>
+            </label>
+            <div className="mt-1.5 flex items-center gap-2">
+              <input
+                type="range"
+                min={24}
+                max={96}
+                value={style.font_size}
+                title="Cỡ chữ"
+                onChange={(e) => onChange({ font_size: Number(e.target.value) })}
+                className="w-1/2 accent-primary"
+              />
+              <input
+                type="range"
+                min={10}
+                max={94}
+                value={clampedPosY}
+                title="Vị trí dọc Y"
+                onChange={(e) => onChange({ position_y: Number(e.target.value) })}
+                className="w-1/2 accent-primary"
+              />
+            </div>
+          </div>
+        </div>
+
         {/* Stage Footer Hint */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 bg-slate-900/70 px-4 py-2 text-[11px] text-slate-400">
-          <span>Kéo thả dòng phụ đề (hoặc dùng phím mũi tên) để căn vị trí chính xác.</span>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 bg-slate-950/80 px-4 py-2 text-[11px] text-slate-400">
+          <span>
+            Kéo giữa hộp để di chuyển, kéo 2 thanh cam ở mép trái/phải để chỉnh chiều ngang hộp chữ.
+          </span>
           <span className="font-mono text-slate-300">
-            {style.font} · {style.font_size}px
+            {style.font} · {style.font_size}px · Ngang {boxWidthPct}%
           </span>
         </div>
       </div>
