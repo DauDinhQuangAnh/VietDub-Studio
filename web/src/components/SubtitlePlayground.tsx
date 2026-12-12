@@ -52,13 +52,19 @@ function splitIntoChunks(words: string[], chunkSize: number): string[][] {
 function MiniPresetPreview({
   preset,
   accent,
+  font,
 }: {
   preset: SubtitleAnimationPreset;
   accent: string;
+  font: string;
 }) {
+  const fontFamily = `"${font}", "Be Vietnam Pro", sans-serif`;
   if (preset.id === "karaoke_pop") {
     return (
-      <div className="flex h-11 items-center justify-center rounded-lg bg-slate-950 px-2 text-xs font-extrabold tracking-tight">
+      <div
+        className="flex h-11 items-center justify-center rounded-lg bg-slate-950 px-2 text-xs font-extrabold leading-relaxed tracking-tight"
+        style={{ fontFamily }}
+      >
         <span className="text-white">Tăng </span>
         <span
           className="mx-1 rounded px-1 py-0.5 text-slate-950"
@@ -72,23 +78,31 @@ function MiniPresetPreview({
   }
   if (preset.id === "hormozi_bold") {
     return (
-      <div className="flex h-11 items-center justify-center rounded-lg bg-slate-950 px-2 text-xs font-black uppercase tracking-wide">
+      <div
+        className="flex h-11 items-center justify-center rounded-lg bg-slate-950 px-2 text-xs font-black uppercase leading-relaxed tracking-wide"
+        style={{ fontFamily }}
+      >
         <span
           className="text-white"
-          style={{ textShadow: "0 2px 0 #000, 1px 1px 0 #000, -1px -1px 0 #000" }}
+          style={{
+            WebkitTextStroke: "2px #000",
+            paintOrder: "stroke fill",
+            textShadow: "0 2px 0 #000",
+          }}
         >
-          CHIP{" "}
-          <span style={{ color: accent }}>ASIC</span>{" "}
-          SIÊU TỐC
+          CHIP <span style={{ color: accent }}>ASIC</span> SIÊU TỐC
         </span>
       </div>
     );
   }
   if (preset.id === "typewriter_tech") {
     return (
-      <div className="flex h-11 items-center justify-center rounded-lg bg-slate-950 px-2 text-xs font-semibold text-white">
+      <div
+        className="flex h-11 items-center justify-center rounded-lg bg-slate-950 px-2 text-xs font-semibold leading-relaxed text-white"
+        style={{ fontFamily }}
+      >
         <span
-          className="mr-1.5 inline-block h-3.5 w-1 rounded-full"
+          className="mr-1.5 inline-block h-3.5 w-1 shrink-0 rounded-full"
           style={{ backgroundColor: accent }}
         />
         <span>Công nghệ AI mới</span>
@@ -97,8 +111,11 @@ function MiniPresetPreview({
   }
   if (preset.id === "cinema_fade") {
     return (
-      <div className="flex h-11 items-center justify-center rounded-lg bg-slate-950 px-2">
-        <span className="rounded bg-black/70 px-2.5 py-1 text-[11px] font-medium tracking-wide text-slate-100 ring-1 ring-white/15">
+      <div
+        className="flex h-11 items-center justify-center rounded-lg bg-slate-950 px-2"
+        style={{ fontFamily }}
+      >
+        <span className="rounded bg-black/70 px-2.5 py-1 text-[11px] font-medium leading-relaxed tracking-wide text-slate-100 ring-1 ring-white/15">
           Tài liệu chuẩn điện ảnh
         </span>
       </div>
@@ -106,19 +123,27 @@ function MiniPresetPreview({
   }
   if (preset.id === "neon_glow") {
     return (
-      <div className="flex h-11 items-center justify-center rounded-lg bg-slate-950 px-2 text-xs font-bold text-white">
+      <div
+        className="flex h-11 items-center justify-center rounded-lg bg-slate-950 px-2 text-xs font-bold leading-relaxed text-white"
+        style={{ fontFamily }}
+      >
         <span
           style={{
+            WebkitTextStroke: "1.5px #000",
+            paintOrder: "stroke fill",
             textShadow: `0 0 6px ${accent}, 0 0 14px ${accent}`,
           }}
         >
-          Neon Broadcast
+          Phụ đề Neon
         </span>
       </div>
     );
   }
   return (
-    <div className="flex h-11 items-center justify-center rounded-lg bg-slate-950 px-2 text-xs font-semibold text-white">
+    <div
+      className="flex h-11 items-center justify-center rounded-lg bg-slate-950 px-2 text-xs font-semibold leading-relaxed text-white"
+      style={{ fontFamily }}
+    >
       <span style={{ textShadow: "0 1px 3px #000" }}>Phụ đề chuẩn nét</span>
     </div>
   );
@@ -157,9 +182,12 @@ export default function SubtitlePlayground({
     return presetDefault;
   };
   const sharedTextStyle = {
-    fontFamily: `"${style.font}", "Be Vietnam Pro", sans-serif`,
+    fontFamily: `"${style.font}", "Be Vietnam Pro", "Noto Sans", sans-serif`,
     fontStyle: style.italic ? ("italic" as const) : ("normal" as const),
     textTransform: style.uppercase ? ("uppercase" as const) : undefined,
+    fontKerning: "normal" as const,
+    textRendering: "optimizeLegibility" as const,
+    overflowWrap: "break-word" as const,
   };
 
   const effectiveText = (sampleText?.trim() || DEFAULT_SAMPLE_LINES[0]).replace(/\s+/g, " ");
@@ -240,11 +268,12 @@ export default function SubtitlePlayground({
     if (activeAnimation === "karaoke_pop") {
       return (
         <span
-          className="inline-flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 leading-snug"
+          className="inline-flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1"
           style={{
             ...sharedTextStyle,
             fontSize: previewFontSize,
             fontWeight: resolveWeight(800),
+            lineHeight: 1.4,
           }}
         >
           {words.map((word, idx) => {
@@ -259,9 +288,11 @@ export default function SubtitlePlayground({
                 }
                 style={{
                   color: isActive || isPast ? activeHighlight : style.text_color,
+                  WebkitTextStroke: "2.5px #000000",
+                  paintOrder: "stroke fill",
                   textShadow: isActive
                     ? `0 2px 10px rgba(0,0,0,0.95), 0 0 12px ${activeHighlight}55`
-                    : "0 2px 4px rgba(0,0,0,0.95), 0 0 2px #000",
+                    : "0 2px 4px rgba(0,0,0,0.95)",
                 }}
               >
                 {word}
@@ -277,13 +308,13 @@ export default function SubtitlePlayground({
       return (
         <span
           key={`hormozi-${activeChunkIndex}-${replayNonce}`}
-          className="anim-hormozi-chunk inline-flex flex-wrap items-center justify-center gap-x-2 gap-y-1 uppercase tracking-wide"
+          className="anim-hormozi-chunk inline-flex flex-wrap items-center justify-center gap-x-2 gap-y-1.5 uppercase tracking-wide"
           style={{
             ...sharedTextStyle,
             textTransform: "uppercase",
-            fontSize: Math.round(previewFontSize * 1.18),
+            fontSize: Math.round(previewFontSize * 1.15),
             fontWeight: resolveWeight(900),
-            lineHeight: 1.15,
+            lineHeight: 1.36,
           }}
         >
           {chunk.map((word, idx) => {
@@ -294,7 +325,8 @@ export default function SubtitlePlayground({
                 key={`${idx}-${word}`}
                 style={{
                   color: isAccent ? activeHighlight : style.text_color,
-                  WebkitTextStroke: "1.2px #000000",
+                  WebkitTextStroke: "3px #000000",
+                  paintOrder: "stroke fill",
                   textShadow: "0 3px 0 #000, 0 5px 12px rgba(0,0,0,0.9)",
                 }}
               >
@@ -310,17 +342,18 @@ export default function SubtitlePlayground({
       return (
         <span
           key={`tech-${tick}-${replayNonce}`}
-          className="anim-typewriter-tech inline-flex items-center gap-2 rounded-lg border border-white/15 bg-slate-950/75 px-3 py-1.5 backdrop-blur-sm"
+          className="anim-typewriter-tech inline-flex max-w-full items-stretch gap-2.5 rounded-lg border border-white/15 bg-slate-950/80 px-3.5 py-2 text-left backdrop-blur-sm"
           style={{
             ...sharedTextStyle,
             fontSize: previewFontSize,
             fontWeight: resolveWeight(700),
+            lineHeight: 1.4,
             color: style.text_color,
             boxShadow: `0 6px 20px rgba(0,0,0,0.45)`,
           }}
         >
           <span
-            className="h-4 w-1 shrink-0 rounded-full"
+            className="w-1 shrink-0 rounded-full"
             style={{ backgroundColor: activeHighlight }}
           />
           <span style={{ textShadow: "0 1px 2px rgba(0,0,0,0.8)" }}>{effectiveText}</span>
@@ -332,11 +365,12 @@ export default function SubtitlePlayground({
       return (
         <span
           key={`cinema-${replayNonce}`}
-          className="anim-cinema-fade inline-block rounded-md px-3.5 py-1.5 leading-snug"
+          className="anim-cinema-fade inline-block rounded-md px-3.5 py-2"
           style={{
             ...sharedTextStyle,
             fontSize: Math.max(13, previewFontSize - 1),
             fontWeight: resolveWeight(500),
+            lineHeight: 1.44,
             color: style.text_color,
             backgroundColor: "rgba(9, 13, 24, 0.72)",
             letterSpacing: "0.015em",
@@ -352,13 +386,16 @@ export default function SubtitlePlayground({
       return (
         <span
           key={`neon-${replayNonce}`}
-          className="anim-neon-glow inline-block leading-snug"
+          className="anim-neon-glow inline-block"
           style={{
             ...sharedTextStyle,
             fontSize: previewFontSize,
             fontWeight: resolveWeight(800),
+            lineHeight: 1.4,
             color: style.text_color,
-            textShadow: `0 0 4px #000, 0 0 8px ${activeHighlight}, 0 0 18px ${activeHighlight}, 0 0 28px ${activeHighlight}88`,
+            WebkitTextStroke: "2px #000000",
+            paintOrder: "stroke fill",
+            textShadow: `0 0 8px ${activeHighlight}, 0 0 18px ${activeHighlight}, 0 0 28px ${activeHighlight}88`,
           }}
         >
           {effectiveText}
@@ -368,15 +405,18 @@ export default function SubtitlePlayground({
 
     return (
       <span
-        className="inline-block leading-snug"
+        className="inline-block"
         style={{
           ...sharedTextStyle,
           fontSize: previewFontSize,
           fontWeight: resolveWeight(600),
+          lineHeight: 1.4,
           color: style.text_color,
-          textShadow: "0 0 2px #000, 0 2px 4px #000",
+          WebkitTextStroke: "2px #000000",
+          paintOrder: "stroke fill",
+          textShadow: "0 2px 4px rgba(0,0,0,0.9)",
           backgroundColor: style.opaque_box ? style.background_color : "transparent",
-          padding: style.opaque_box ? "4px 12px" : 0,
+          padding: style.opaque_box ? "6px 14px" : 0,
           borderRadius: 6,
         }}
       >
@@ -421,6 +461,7 @@ export default function SubtitlePlayground({
                 <MiniPresetPreview
                   preset={preset}
                   accent={selected ? activeHighlight : preset.default_highlight}
+                  font={style.font}
                 />
                 <div className="flex items-center justify-between gap-1.5">
                   <span className="text-xs font-bold text-ink">{preset.name}</span>

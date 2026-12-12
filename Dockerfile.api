@@ -33,6 +33,29 @@ RUN pip install --no-cache-dir \
     "yt-dlp>=2025.1.26" \
     "requests>=2.27,<3"
 
+# Install Vietnamese-complete fonts so FFmpeg/libass hardsub matches Web Studio 1:1
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    fontconfig \
+    fonts-noto-core \
+    fonts-roboto \
+    fonts-liberation2 \
+    ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /usr/share/fonts/truetype/vietdub && cd /usr/share/fonts/truetype/vietdub \
+    && curl -fsSL -O https://raw.githubusercontent.com/google/fonts/main/ofl/bevietnampro/BeVietnamPro-Regular.ttf \
+    && curl -fsSL -O https://raw.githubusercontent.com/google/fonts/main/ofl/bevietnampro/BeVietnamPro-Bold.ttf \
+    && curl -fsSL -O https://raw.githubusercontent.com/google/fonts/main/ofl/bevietnampro/BeVietnamPro-ExtraBold.ttf \
+    && curl -fsSL -O https://raw.githubusercontent.com/google/fonts/main/ofl/bevietnampro/BeVietnamPro-Italic.ttf \
+    && curl -fsSL -O https://raw.githubusercontent.com/google/fonts/main/ofl/bevietnampro/BeVietnamPro-BoldItalic.ttf \
+    && curl -fsSL -o Montserrat.ttf "https://raw.githubusercontent.com/google/fonts/main/ofl/montserrat/Montserrat%5Bwght%5D.ttf" \
+    && curl -fsSL -o Montserrat-Italic.ttf "https://raw.githubusercontent.com/google/fonts/main/ofl/montserrat/Montserrat-Italic%5Bwght%5D.ttf" \
+    && curl -fsSL -o Lexend.ttf "https://raw.githubusercontent.com/google/fonts/main/ofl/lexend/Lexend%5Bwght%5D.ttf" \
+    && curl -fsSL -o Oswald.ttf "https://raw.githubusercontent.com/google/fonts/main/ofl/oswald/Oswald%5Bwght%5D.ttf" \
+    && curl -fsSL -o Lora.ttf "https://raw.githubusercontent.com/google/fonts/main/ofl/lora/Lora%5Bwght%5D.ttf" \
+    && curl -fsSL -o PlayfairDisplay.ttf "https://raw.githubusercontent.com/google/fonts/main/ofl/playfairdisplay/PlayfairDisplay%5Bwght%5D.ttf" \
+    && curl -fsSL -O https://raw.githubusercontent.com/google/fonts/main/ofl/anton/Anton-Regular.ttf \
+    && fc-cache -f
+
 COPY . .
 
 EXPOSE 8000

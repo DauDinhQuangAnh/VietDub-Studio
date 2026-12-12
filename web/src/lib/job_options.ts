@@ -29,14 +29,14 @@ export const RENDER_QUALITY_CHOICES: {
 export const FONT_CHOICES = [
   "Be Vietnam Pro",
   "Montserrat",
+  "Lexend",
   "Oswald",
+  "Anton",
   "Roboto",
-  "Space Grotesk",
+  "Noto Sans",
   "Playfair Display",
   "Lora",
   "Arial",
-  "Segoe UI",
-  "Tahoma",
   "Times New Roman",
 ];
 
