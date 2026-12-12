@@ -1,0 +1,102 @@
+"""Unit tests cho video_splitter (chia video theo ranh gioi cau) va schedule_manager."""
+
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from pipeline.application.schedule_manager import (
+    create_schedule,
+    delete_schedule,
+    list_schedules,
+    run_due_schedules,
+)
+from pipeline.domain.subtitle_types import SubtitleSegment
+from pipeline.infrastructure.video_splitter import (
+    compute_sentence_aligned_splits,
+    slice_segments_for_window,
+)
+
+
+def test_compute_sentence_aligned_splits_snaps_10m_video_to_sentence_boundary():
+    # Video 10p (600s) co ranh gioi cau o 294s & 312s -> chon 294s (gan 300s nhat)
+    segs = [
+        SubtitleSegment(start=0.0, end=150.0, text="Phần mở đầu."),
+        SubtitleSegment(start=150.0, end=294.0, text="Kết thúc ý phần một."),
+        SubtitleSegment(start=294.0, end=312.0, text="Bắt đầu phần hai."),
+        SubtitleSegment(start=312.0, end=600.0, text="Kết thúc video."),
+    ]
+    windows = compute_sentence_aligned_splits(600.0, segs, num_parts=2)
+    assert len(windows) == 2
+    assert windows[0] == (0.0, 294.0)
+    assert windows[1] == (294.0, 600.0)
+
+
+def test_compute_sentence_aligned_splits_by_max_part_seconds():
+    segs = [
+        SubtitleSegment(start=i * 30.0, end=(i + 1) * 30.0, text=f"Câu {i}.") for i in range(20)
+    ]
+    windows = compute_sentence_aligned_splits(600.0, segs, max_part_seconds=300.0)
+    assert len(windows) == 2
+    assert windows[0][1] == 300.0
+    assert windows[1] == (300.0, 600.0)
+
+
+def test_slice_segments_for_window_rezeros_timestamps():
+    segs = [
+        SubtitleSegment(start=0.0, end=10.0, text="Câu 1."),
+        SubtitleSegment(start=294.0, end=305.0, text="Câu mở phần 2."),
+        SubtitleSegment(start=305.0, end=320.0, text="Câu tiếp theo."),
+    ]
+    part2 = slice_segments_for_window(segs, 294.0, 600.0)
+    assert len(part2) == 2
+    assert part2[0].start == 0.0
+    assert part2[0].end == 11.0
+    assert part2[1].start == 11.0
+    assert part2[1].end == 26.0
+
+
+def test_schedule_manager_only_runs_due_items_and_records_lag(tmp_path: Path):
+    qf = tmp_path / "schedule_queue.json"
+    vid1 = tmp_path / "part1.mp4"
+    vid2 = tmp_path / "part2.mp4"
+    vid1.write_bytes(b"fake-mp4-1")
+    vid2.write_bytes(b"fake-mp4-2")
+
+    tz = timezone(timedelta(hours=7))
+    t0 = datetime(2026, 12, 12, 23, 0, 0, tzinfo=tz)
+    item1 = create_schedule(
+        video_path=vid1,
+        scheduled_at=t0,
+        caption="[Phần 1/2] Mẹo đời sống",
+        part_label="Phần 1/2",
+        content_style="lifestyle",
+        queue_file=qf,
+    )
+    item2 = create_schedule(
+        video_path=vid2,
+        scheduled_at=t0 + timedelta(minutes=5),
+        caption="[Phần 2/2] Mẹo đời sống",
+        part_label="Phần 2/2",
+        content_style="lifestyle",
+        queue_file=qf,
+    )
+
+    # Truoc gio: khong chay cai nao
+    assert run_due_schedules(now=t0 - timedelta(seconds=10), dry_run=True, queue_file=qf) == []
+
+    # Dung gio + 2 giay: chi chay Phan 1/2, Phan 2/2 van pending
+    ran1 = run_due_schedules(now=t0 + timedelta(seconds=2), dry_run=True, queue_file=qf)
+    assert len(ran1) == 1
+    assert ran1[0]["id"] == item1["id"]
+    assert ran1[0]["status"] == "done"
+    assert ran1[0]["lag_seconds"] == 2.0
+
+    # Den gio Phan 2/2: chay not Phan 2/2
+    ran2 = run_due_schedules(now=t0 + timedelta(minutes=5, seconds=1), dry_run=True, queue_file=qf)
+    assert len(ran2) == 1
+    assert ran2[0]["id"] == item2["id"]
+    assert ran2[0]["status"] == "done"
+
+    all_items = list_schedules(queue_file=qf)
+    assert all(it["status"] == "done" for it in all_items)
+    assert delete_schedule(item1["id"], queue_file=qf) is True
+    assert len(list_schedules(queue_file=qf)) == 1

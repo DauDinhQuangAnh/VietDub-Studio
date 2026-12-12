@@ -26,7 +26,11 @@ const STATUS_STYLE: Record<string, { badge: string; dot: string }> = {
 };
 
 type HeroMode = "single" | "batch";
-type BatchChannelPresetId = "tech_tiktok_male" | "news_knowledge_male" | "podcast_story";
+type BatchChannelPresetId =
+  | "tech_tiktok_male"
+  | "lifestyle_daily_male"
+  | "news_knowledge_male"
+  | "podcast_story";
 type BatchSubtitleOption = "karaoke_pop" | "hormozi_bold" | "typewriter_tech" | "neon_glow" | "none";
 
 const BATCH_CHANNEL_PRESETS: {
@@ -44,6 +48,14 @@ const BATCH_CHANNEL_PRESETS: {
     voice: "vi-preset:tiktok_review",
     domains: ["it", "hardware"],
     glossary: "英伟达 = NVIDIA\n微软 = Microsoft\n大模型 = mô hình ngôn ngữ lớn",
+  },
+  {
+    id: "lifestyle_daily_male",
+    label: "Đời sống & Mẹo hay · Giọng Nam Tự nhiên",
+    sourceLanguage: null,
+    voice: "vi-preset:tiktok_review",
+    domains: ["culinary", "fashion", "education"],
+    glossary: "",
   },
   {
     id: "news_knowledge_male",

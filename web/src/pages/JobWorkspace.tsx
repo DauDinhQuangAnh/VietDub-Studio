@@ -36,6 +36,50 @@ export default function JobDetail() {
   const [tiktokPrivacy, setTiktokPrivacy] = useState<"SELF_ONLY" | "PUBLIC_TO_EVERYONE">("SELF_ONLY");
   const [tiktokVertical, setTiktokVertical] = useState(true);
   const [tiktokResult, setTiktokResult] = useState<string | null>(null);
+  const [schedParts, setSchedParts] = useState<number>(2);
+  const [schedInterval, setSchedInterval] = useState<number>(120);
+  const [schedStyle, setSchedStyle] = useState<string>("lifestyle");
+  const [schedAt, setSchedAt] = useState<string>(() => {
+    const d = new Date(Date.now() + 10 * 60_000);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  });
+  const [schedMsg, setSchedMsg] = useState<string | null>(null);
+
+  const { data: schedules = [], refetch: refetchSchedules } = useQuery({
+    queryKey: ["schedules", id],
+    queryFn: () =>
+      api.get<
+        Array<{
+          id: string;
+          part_label: string;
+          scheduled_at: string;
+          status: string;
+          publish_id?: string | null;
+          tiktok_status?: string | null;
+        }>
+      >(`/api/schedules?job_id=${id}`),
+    refetchInterval: 10000,
+  });
+
+  const createSchedule = useMutation({
+    mutationFn: () =>
+      api.post<{ count: number }>(`/api/schedules/job/${id}`, {
+        first_publish_at: schedAt,
+        num_parts: schedParts,
+        interval_minutes: schedInterval,
+        mode: tiktokMode,
+        privacy_level: tiktokPrivacy,
+        convert_vertical: tiktokVertical,
+        content_style: schedStyle,
+      }),
+    onSuccess: (res) => {
+      setSchedMsg(`Đã chia & lên lịch tự động ${res.count} phần thành công!`);
+      refetchSchedules();
+    },
+    onError: (err) =>
+      setSchedMsg(err instanceof ApiError ? err.message : "Không tạo được lịch đăng."),
+  });
 
   const { data: tiktokStatus } = useQuery({
     queryKey: ["tiktok-status"],
@@ -361,6 +405,98 @@ export default function JobDetail() {
                         {tiktokResult}
                       </p>
                     )}
+
+                    <div className="mt-3 border-t border-line pt-3">
+                      <h3 className="text-xs font-bold text-ink">
+                        Chia phần & Hẹn giờ đăng tự động
+                      </h3>
+                      <p className="mt-0.5 text-[11px] text-ink-soft">
+                        Tự cắt theo đúng ranh giới câu (vd. 10p → 2 phần × 5p) và tự đăng đúng giờ.
+                      </p>
+                      <div className="mt-2 grid grid-cols-2 gap-2">
+                        <select
+                          value={schedParts}
+                          onChange={(e) => setSchedParts(Number(e.target.value))}
+                          className="input py-1.5 text-xs"
+                        >
+                          <option value={1}>Giữ nguyên 1 phần</option>
+                          <option value={2}>Chia 2 phần (Phần 1/2, 2/2)</option>
+                          <option value={3}>Chia 3 phần</option>
+                        </select>
+                        <select
+                          value={schedInterval}
+                          onChange={(e) => setSchedInterval(Number(e.target.value))}
+                          className="input py-1.5 text-xs"
+                        >
+                          <option value={30}>Cách nhau 30 phút</option>
+                          <option value={120}>Cách nhau 2 giờ</option>
+                          <option value={360}>Cách nhau 6 giờ</option>
+                          <option value={1440}>Cách nhau 1 ngày</option>
+                        </select>
+                      </div>
+                      <div className="mt-2 grid grid-cols-2 gap-2">
+                        <input
+                          type="datetime-local"
+                          value={schedAt}
+                          onChange={(e) => setSchedAt(e.target.value)}
+                          className="input py-1.5 text-xs"
+                        />
+                        <select
+                          value={schedStyle}
+                          onChange={(e) => setSchedStyle(e.target.value)}
+                          className="input py-1.5 text-xs"
+                        >
+                          <option value="lifestyle">Chủ đề Đời sống</option>
+                          <option value="info">Thông tin / Kiến thức</option>
+                          <option value="tech">Công nghệ / AI</option>
+                          <option value="general">Đa chủ đề</option>
+                        </select>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={createSchedule.isPending || !resultVideo}
+                        onClick={() => createSchedule.mutate()}
+                        className="btn-ghost mt-2 w-full py-2 text-xs font-semibold"
+                      >
+                        {createSchedule.isPending
+                          ? "Đang chia video & tạo lịch..."
+                          : `Hẹn giờ đăng (${schedParts} phần)`}
+                      </button>
+                      {schedMsg && (
+                        <p className="mt-2 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-[11px] font-medium text-emerald-800">
+                          {schedMsg}
+                        </p>
+                      )}
+                      {schedules.length > 0 && (
+                        <div className="mt-2 space-y-1.5">
+                          {schedules.map((sc) => (
+                            <div
+                              key={sc.id}
+                              className="flex items-center justify-between rounded-lg bg-slate-50 px-2.5 py-1.5 text-[11px]"
+                            >
+                              <span className="font-semibold text-ink">
+                                {sc.part_label || "1 phần"} ·{" "}
+                                {new Date(sc.scheduled_at).toLocaleString("vi-VN", {
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                  day: "2-digit",
+                                  month: "2-digit",
+                                })}
+                              </span>
+                              <span className="rounded-full bg-white px-2 py-0.5 font-semibold text-slate-700 ring-1 ring-line">
+                                {sc.status === "done"
+                                  ? "✓ Đã đăng"
+                                  : sc.status === "running"
+                                    ? "Đang đăng"
+                                    : sc.status === "failed"
+                                      ? "Lỗi"
+                                      : "Chờ đến giờ"}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 )}
               </div>

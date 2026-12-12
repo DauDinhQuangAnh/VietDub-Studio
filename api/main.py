@@ -5,6 +5,7 @@
 Mac dinh dung SQLite trong storage/; Redis/Postgres qua Docker la tuy chon.
 """
 
+import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -19,6 +20,7 @@ from api.routers import (  # noqa: E402
     job_routes,
     media_routes,
     public_download_routes,
+    schedule_routes,
     settings_routes,
     tiktok_routes,
     voice_routes,
@@ -34,10 +36,28 @@ def _run_database_migrations() -> None:
     command.upgrade(config, "head")
 
 
+def _scheduler_loop(stop_event: threading.Event) -> None:
+    from pipeline.application.schedule_manager import run_due_schedules
+
+    while not stop_event.wait(15.0):
+        try:
+            run_due_schedules()
+        except Exception as exc:
+            print(f"[scheduler] Lỗi kiểm tra lịch đăng: {exc}")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     _run_database_migrations()
-    yield
+    stop_event = threading.Event()
+    sched_thread = threading.Thread(
+        target=_scheduler_loop, args=(stop_event,), daemon=True, name="vietdub-scheduler"
+    )
+    sched_thread.start()
+    try:
+        yield
+    finally:
+        stop_event.set()
 
 
 app = FastAPI(title="AI Subtitle Studio API", lifespan=lifespan)
@@ -59,6 +79,7 @@ app.include_router(settings_routes.router, prefix="/api")
 app.include_router(public_download_routes.router, prefix="/api")
 app.include_router(voice_routes.router, prefix="/api")
 app.include_router(tiktok_routes.router, prefix="/api")
+app.include_router(schedule_routes.router, prefix="/api")
 
 
 @app.get("/api/health")

@@ -254,26 +254,68 @@ def get_valid_access_token(config: TikTokConfig | None = None) -> str:
     return str(data["access_token"])
 
 
-def generate_tiktok_caption(subtitle_text: str, fallback_title: str = "") -> str:
-    """Dung Gemini viet san caption + hashtag cong nghe ngan gon cho TikTok
-    (tu dong xoay vong sang GEMINI_BACKUP_API_KEY va model du phong neu 429).
+_STYLE_DESCRIPTIONS: dict[str, tuple[str, str]] = {
+    "general": (
+        "nội dung đa chủ đề (đời sống, kiến thức, tin tức, công nghệ) tại Việt Nam",
+        "#kienthuc #doisong #xuhuong #tiktokvn",
+    ),
+    "lifestyle": (
+        "đời sống, mẹo hay, kỹ năng sống và góc nhìn thú vị tại Việt Nam",
+        "#doisong #meohay #kynangsong #gocnhin #xuhuong",
+    ),
+    "info": (
+        "kiến thức tổng hợp, khám phá, kinh tế và thông tin hữu ích tại Việt Nam",
+        "#kienthuc #thongtin #khampha #hocmoingay #xuhuong",
+    ),
+    "tech": (
+        "công nghệ, AI và đánh giá sản phẩm tại Việt Nam",
+        "#congnghe #AI #reviewcongnghe #xuhuong",
+    ),
+}
+
+
+def generate_tiktok_caption(
+    subtitle_text: str,
+    fallback_title: str = "",
+    content_style: str = "general",
+    part_label: str = "",
+) -> str:
+    """Dung Gemini viet san caption + hashtag tu nhien cho TikTok (ho tro da chu de:
+    doi song, thong tin, kien thuc, cong nghe va gan nhan Phan 1/2, Phan 2/2).
     """
     from pipeline.infrastructure.gemini_translator import (
         iter_gemini_key_model_pairs,
         resolve_gemini_api_keys,
     )
 
+    style_desc, default_tags = _STYLE_DESCRIPTIONS.get(
+        content_style.strip().lower(), _STYLE_DESCRIPTIONS["general"]
+    )
+    prefix = f"[{part_label.strip()}] " if part_label.strip() else ""
+    part_tag = ""
+    if part_label.strip():
+        digits = "".join(ch for ch in part_label.split("/")[0] if ch.isdigit())
+        if digits:
+            part_tag = f" #phan{digits}"
+
     api_keys = resolve_gemini_api_keys()
     if not api_keys or not subtitle_text.strip():
-        base = fallback_title.strip() or "Video công nghệ lồng tiếng AI"
-        return f"{base} #congnghe #AI #reviewcongnghe #VietDubStudio"
+        base = fallback_title.strip() or "Video chia sẻ thú vị"
+        return f"{prefix}{base} {default_tags}{part_tag}".strip()
 
     model = os.environ.get("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)
     snippet = subtitle_text.strip()[:3000]
+    part_hint = (
+        f"Đây là {part_label.strip()} của chuỗi video nhiều phần; hãy mở đầu tự nhiên "
+        f"có nhãn [{part_label.strip()}] và nhắc người xem theo dõi các phần còn lại.\n"
+        if part_label.strip()
+        else ""
+    )
     prompt = (
-        "Bạn là biên tập viên nội dung TikTok chuyên về công nghệ và AI tại Việt Nam.\n"
+        f"Bạn là biên tập viên nội dung TikTok chuyên về {style_desc}.\n"
+        f"{part_hint}"
         "Dựa vào nội dung phụ đề tiếng Việt dưới đây, hãy viết 1 caption TikTok ngắn gọn "
-        "(1-2 câu hook hấp dẫn + 4-6 hashtag tiếng Việt/công nghệ phù hợp, tổng dưới 220 ký tự).\n"
+        "(1-2 câu hook hấp dẫn + 4-6 hashtag tiếng Việt đúng chủ đề, tổng dưới 220 ký tự).\n"
         "Chỉ trả về nội dung caption thuần, không giải thích thêm.\n\n"
         f"Nội dung video:\n{snippet}"
     )
@@ -294,11 +336,13 @@ def generate_tiktok_caption(subtitle_text: str, fallback_title: str = "") -> str
                 payload = json.loads(resp.read().decode("utf-8"))
             caption = payload["candidates"][0]["content"]["parts"][0]["text"].strip()
             if caption:
+                if prefix and part_label.strip().lower() not in caption.lower():
+                    caption = f"{prefix}{caption}"
                 return caption[:2200]
         except Exception:
             continue
-    base = fallback_title.strip() or "Video công nghệ lồng tiếng AI"
-    return f"{base} #congnghe #AI #reviewcongnghe"
+    base = fallback_title.strip() or "Video chia sẻ thú vị"
+    return f"{prefix}{base} {default_tags}{part_tag}".strip()
 
 
 def convert_to_vertical_9x16(input_video: Path, output_video: Path) -> Path:
