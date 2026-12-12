@@ -12,6 +12,9 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
 from api.api_schemas import (
+    BatchCreateJobsIn,
+    BatchCreateJobsOut,
+    BatchJobErrorOut,
     DubJobIn,
     FileOut,
     JobFilesOut,
@@ -25,6 +28,14 @@ from api.api_schemas import (
     VideoOut,
 )
 from api.database import job_repo
+from api.job_helpers import (
+    MAX_BATCH_URLS,
+    QUALITY_REPORT_FILENAME,
+    build_batch_job_options,
+    is_valid_media_url,
+    normalize_batch_urls,
+    read_quality_report,
+)
 from pipeline.domain.subtitle_types import SubtitleSegment
 from pipeline.export.subtitle_export import FORMAT_WRITERS
 from pipeline.infrastructure.media_downloader import analyze_video, sanitize_filename
@@ -37,6 +48,7 @@ router = APIRouter(prefix="/jobs", tags=["jobs"])
 ALLOWED_EXTENSIONS = {"mp4", "mkv", "mov", "wav", "mp3", "m4a"}
 MAX_FILE_SIZE_MB = 500
 _INTERNAL_SUFFIXES = (".source_language.txt",)
+_INTERNAL_FILES = {QUALITY_REPORT_FILENAME}
 _VIDEO_SUFFIXES = {".mp4", ".mkv", ".mov", ".webm"}
 _DOWNLOAD_QUALITIES = {"best", "1080p", "720p", "480p"}
 
@@ -141,6 +153,38 @@ def create_job(
     return JobOut.from_job(_create_job_from_options(parsed, file))
 
 
+@router.post("/batch", response_model=BatchCreateJobsOut)
+def create_batch_jobs(body: BatchCreateJobsIn) -> BatchCreateJobsOut:
+    urls = normalize_batch_urls(body.urls)
+    if not urls:
+        raise HTTPException(
+            status_code=400,
+            detail="Vui lòng nhập ít nhất 1 đường dẫn video hợp lệ.",
+        )
+    if len(urls) > MAX_BATCH_URLS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Tối đa {MAX_BATCH_URLS} đường dẫn video cho mỗi đợt tạo hàng loạt.",
+        )
+
+    created: list[JobOut] = []
+    errors: list[BatchJobErrorOut] = []
+    for url in urls:
+        if not is_valid_media_url(url):
+            errors.append(BatchJobErrorOut(url=url, error="Đường dẫn video không hợp lệ."))
+            continue
+        job_options = build_batch_job_options(body.options, url)
+        try:
+            job = _create_job_from_options(job_options)
+            created.append(JobOut.from_job(job))
+        except HTTPException as exc:
+            errors.append(BatchJobErrorOut(url=url, error=str(exc.detail)))
+        except Exception as exc:
+            errors.append(BatchJobErrorOut(url=url, error=str(exc)))
+
+    return BatchCreateJobsOut(created=created, errors=errors)
+
+
 @router.get("", response_model=list[JobOut])
 def list_jobs() -> list[JobOut]:
     return [JobOut.from_job(j) for j in job_repo().list_all()]
@@ -149,6 +193,12 @@ def list_jobs() -> list[JobOut]:
 @router.get("/{job_id}", response_model=JobOut)
 def get_job(job_id: str) -> JobOut:
     return JobOut.from_job(_get_job(job_id))
+
+
+@router.get("/{job_id}/quality")
+def get_job_quality(job_id: str) -> dict:
+    job = _get_job(job_id)
+    return read_quality_report(Path(job.output_dir))
 
 
 @router.delete("/{job_id}")
@@ -267,7 +317,7 @@ def _group_output_files(job: Job) -> JobFilesOut:
     files = [
         f
         for f in sorted(output_dir.glob("*.*"))
-        if f.is_file() and not f.name.endswith(_INTERNAL_SUFFIXES)
+        if f.is_file() and f.name not in _INTERNAL_FILES and not f.name.endswith(_INTERNAL_SUFFIXES)
     ]
 
     videos = []

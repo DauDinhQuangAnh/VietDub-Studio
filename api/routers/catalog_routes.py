@@ -4,7 +4,7 @@ nghe thu giong (goi edge-tts dong bo, can internet).
 
 from fastapi import APIRouter, HTTPException, Response
 
-from api.api_schemas import VoiceSampleIn
+from api.api_schemas import SubtitleAnimationPresetOut, VoiceSampleIn
 from pipeline.infrastructure.edge_tts import synthesize_sample, voice_catalog
 from pipeline.infrastructure.nllb_translator import (
     NLLB_LANGUAGE_CODES,
@@ -47,3 +47,10 @@ def pronunciation_domains() -> list[dict]:
     from pipeline.application.pronunciation import list_available_domains
 
     return list_available_domains()
+
+
+@router.get("/subtitle-animations", response_model=list[SubtitleAnimationPresetOut])
+def subtitle_animations() -> list[dict[str, str]]:
+    from pipeline.export.subtitle_export import SUBTITLE_ANIMATION_PRESETS
+
+    return SUBTITLE_ANIMATION_PRESETS

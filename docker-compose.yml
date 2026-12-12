@@ -25,7 +25,11 @@ services:
       - EXECUTION_MODE=${EXECUTION_MODE:-CLOUD_FREE_API}
       - GROQ_API_KEY=${GROQ_API_KEY}
       - GEMINI_API_KEY=${GEMINI_API_KEY}
+      - GEMINI_BACKUP_API_KEY=${GEMINI_BACKUP_API_KEY:-}
       - GEMINI_MODEL=${GEMINI_MODEL:-gemini-3-flash-preview}
+      - TIKTOK_CLIENT_KEY=${TIKTOK_CLIENT_KEY:-}
+      - TIKTOK_CLIENT_SECRET=${TIKTOK_CLIENT_SECRET:-}
+      - TIKTOK_REDIRECT_URI=${TIKTOK_REDIRECT_URI:-http://127.0.0.1:5173/api/tiktok/callback}
       - STORAGE_DIR=/app/storage
     volumes:
       - ./storage:/app/storage
@@ -46,7 +50,11 @@ services:
       - EXECUTION_MODE=${EXECUTION_MODE:-CLOUD_FREE_API}
       - GROQ_API_KEY=${GROQ_API_KEY}
       - GEMINI_API_KEY=${GEMINI_API_KEY}
+      - GEMINI_BACKUP_API_KEY=${GEMINI_BACKUP_API_KEY:-}
       - GEMINI_MODEL=${GEMINI_MODEL:-gemini-3-flash-preview}
+      - TIKTOK_CLIENT_KEY=${TIKTOK_CLIENT_KEY:-}
+      - TIKTOK_CLIENT_SECRET=${TIKTOK_CLIENT_SECRET:-}
+      - TIKTOK_REDIRECT_URI=${TIKTOK_REDIRECT_URI:-http://127.0.0.1:5173/api/tiktok/callback}
       - STORAGE_DIR=/app/storage
     volumes:
       - ./storage:/app/storage

@@ -2,8 +2,9 @@
 truong nay."""
 
 from datetime import datetime
+from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from worker.db.database_models import CustomVoice, Job
 from worker.jobs.job_progress import stage_progress
@@ -119,3 +120,59 @@ class VoiceSampleIn(BaseModel):
     voice: str
     rate_percent: int = 0
     pitch_hz: int = 0
+
+
+class SubtitleAnimationPresetOut(BaseModel):
+    id: str
+    name: str
+    badge: str
+    description: str
+    recommended_for: str
+    default_highlight: str
+    preview_class: str
+
+
+class QualityCheckItemOut(BaseModel):
+    name: str
+    label: str | None = None
+    passed: bool
+    value: str | int | float
+    target: str
+
+
+class QualityMetricsOut(BaseModel):
+    avg_tempo: float
+    fill_ratio_pct: float
+    max_start_lead_sec: float
+    overlap_pct: float
+    overflow_count: int
+    broken_endings: int
+    pron_false_positives: int
+    mean_volume_db: float | None = None
+    max_volume_db: float | None = None
+    tts_engine: str
+
+
+class QualityReportOut(BaseModel):
+    available: bool
+    schema_version: int | None = None
+    overall_score: int | None = None
+    grade: str | None = None
+    passed: bool | None = None
+    metrics: QualityMetricsOut | None = None
+    checks: list[QualityCheckItemOut] | None = None
+
+
+class BatchCreateJobsIn(BaseModel):
+    urls: list[str]
+    options: dict[str, Any] = Field(default_factory=dict)
+
+
+class BatchJobErrorOut(BaseModel):
+    url: str
+    error: str
+
+
+class BatchCreateJobsOut(BaseModel):
+    created: list[JobOut]
+    errors: list[BatchJobErrorOut]

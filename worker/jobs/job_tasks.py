@@ -11,6 +11,7 @@ translate_job/dub_job (Editor) van giu tham so roi don gian.
 
 import json
 from contextlib import suppress
+from dataclasses import fields as dataclass_fields
 from pathlib import Path
 
 from pipeline.application.dubbing_workflow import DubRenderOptions, dub_and_export
@@ -40,6 +41,15 @@ def _resolve_custom_voice_ref_audio(custom_voice_id: str | None) -> Path | None:
     return Path(voice.ref_audio_path) if voice else None
 
 
+def _build_subtitle_style(raw_style: object) -> SubtitleStyle:
+    """Loc cac key hop le cua SubtitleStyle de key thua/cu tu UI khong gay TypeError."""
+    if not isinstance(raw_style, dict):
+        return SubtitleStyle()
+    allowed_fields = {f.name for f in dataclass_fields(SubtitleStyle)}
+    filtered = {k: v for k, v in raw_style.items() if k in allowed_fields and v is not None}
+    return SubtitleStyle(**filtered)
+
+
 def _build_dub_options(options: dict) -> DubRenderOptions:
     dubbing = options.get("dubbing") or {}
     audio = options.get("audio") or {}
@@ -47,6 +57,8 @@ def _build_dub_options(options: dict) -> DubRenderOptions:
     output = options.get("output") or {}
     translation = options.get("translation") or {}
     target_language = dubbing.get("target_language", "vi")
+    raw_mastering = audio.get("broadcast_mastering")
+    broadcast_mastering = True if raw_mastering is None else bool(raw_mastering)
     return DubRenderOptions(
         voice=dubbing.get("voice"),
         rate_percent=int(dubbing.get("rate_percent", 0)),
@@ -56,7 +68,7 @@ def _build_dub_options(options: dict) -> DubRenderOptions:
         ducking=bool(audio.get("ducking", False)),
         output_format=output.get("format", "mp4"),
         burn_subtitles=bool(subtitle.get("burn_in", False)),
-        subtitle_style=SubtitleStyle(**(subtitle.get("style") or {})),
+        subtitle_style=_build_subtitle_style(subtitle.get("style")),
         render_quality=output.get("quality", "balanced"),
         pronunciation=resolve_pronunciation_glossary(
             target_language,
@@ -64,6 +76,7 @@ def _build_dub_options(options: dict) -> DubRenderOptions:
             translation.get("pronunciation_domains"),
         ),
         custom_voice_ref_audio=_resolve_custom_voice_ref_audio(dubbing.get("custom_voice_id")),
+        broadcast_mastering=broadcast_mastering,
     )
 
 
@@ -168,7 +181,7 @@ def process_video_job(job_id: str, options: dict | None = None) -> None:
                 )
 
                 on_stage("dub")
-                dub_and_export(
+                dubbed_video = dub_and_export(
                     segments=translated,
                     target_language=dubbing["target_language"],
                     source_video=input_path,
@@ -177,6 +190,25 @@ def process_video_job(job_id: str, options: dict | None = None) -> None:
                     stem=stem,
                     options=_build_dub_options(options),
                 )
+
+                tiktok_cfg = options.get("tiktok") or {}
+                if tiktok_cfg.get("auto_publish"):
+                    from pipeline.infrastructure.tiktok_publisher import (
+                        generate_tiktok_caption,
+                        publish_video_to_tiktok,
+                    )
+
+                    caption = (tiktok_cfg.get("title") or "").strip()
+                    if not caption:
+                        sub_txt = "\n".join(s.text for s in translated)
+                        caption = generate_tiktok_caption(sub_txt, fallback_title=stem)
+                    publish_video_to_tiktok(
+                        video_path=dubbed_video,
+                        title=caption,
+                        mode=tiktok_cfg.get("mode", "direct"),
+                        privacy_level=tiktok_cfg.get("privacy_level", "SELF_ONLY"),
+                        convert_vertical=bool(tiktok_cfg.get("convert_vertical", False)),
+                    )
             except Exception as exc:
                 # KHONG lam FAILED ca job - transcribe da thanh cong, phu de
                 # goc van dung duoc (vd. ngon ngu nguon hiem NLLB chua ho

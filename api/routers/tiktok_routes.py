@@ -1,0 +1,140 @@
+"""API routes ket noi OAuth 2.0 TikTok va dang video da long tieng len TikTok."""
+
+from __future__ import annotations
+
+import urllib.parse
+from pathlib import Path
+
+from fastapi import APIRouter, HTTPException, Query
+from fastapi.responses import RedirectResponse
+from pydantic import BaseModel
+
+from api.database import job_repo
+from pipeline.infrastructure.tiktok_publisher import (
+    build_auth_url,
+    disconnect_tiktok,
+    exchange_code_for_token,
+    fetch_publish_status,
+    generate_tiktok_caption,
+    get_connection_status,
+    publish_video_to_tiktok,
+)
+
+router = APIRouter(prefix="/tiktok", tags=["tiktok"])
+
+
+class TikTokPublishIn(BaseModel):
+    title: str = ""
+    mode: str = "direct"  # "direct" | "inbox"
+    privacy_level: str = "SELF_ONLY"
+    convert_vertical: bool = False
+
+
+def _find_job_dubbed_video(job_id: str) -> tuple[Path, str]:
+    job = job_repo().get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Không tìm thấy tác vụ.")
+    out_dir = Path(job.output_dir)
+    if not out_dir.exists():
+        raise HTTPException(status_code=404, detail="Tác vụ chưa có thư mục đầu ra.")
+
+    videos = sorted(
+        [p for p in out_dir.glob("*.dubbed.mp4") if p.is_file()],
+        key=lambda p: p.stat().st_size,
+        reverse=True,
+    )
+    if not videos:
+        videos = sorted(
+            [p for p in out_dir.glob("*.mp4") if p.is_file()],
+            key=lambda p: p.stat().st_size,
+            reverse=True,
+        )
+    if not videos:
+        raise HTTPException(status_code=400, detail="Chưa có video MP4 kết quả để đăng lên TikTok.")
+    return videos[0], Path(job.input_path).stem
+
+
+def _read_job_subtitle_text(job_id: str) -> tuple[str, str]:
+    job = job_repo().get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Không tìm thấy tác vụ.")
+    out_dir = Path(job.output_dir)
+    stem = Path(job.input_path).stem
+    for candidate in [out_dir / f"{stem}.vi.txt", out_dir / f"{stem}.txt"]:
+        if candidate.exists():
+            return candidate.read_text(encoding="utf-8"), stem
+    return "", stem
+
+
+@router.get("/status")
+def tiktok_status() -> dict:
+    return get_connection_status()
+
+
+@router.get("/auth-url")
+def tiktok_auth_url() -> dict:
+    try:
+        return {"url": build_auth_url()}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/callback")
+def tiktok_callback(
+    code: str | None = Query(default=None),
+    state: str | None = Query(default=None),
+    error: str | None = Query(default=None),
+    error_description: str | None = Query(default=None),
+) -> RedirectResponse:
+    if error:
+        msg = urllib.parse.quote(error_description or error)
+        return RedirectResponse(url=f"/admin?tiktok_error={msg}")
+    if not code or not state:
+        msg = urllib.parse.quote("Thiếu mã xác thực code/state từ TikTok.")
+        return RedirectResponse(url=f"/admin?tiktok_error={msg}")
+    try:
+        exchange_code_for_token(code=code, state=state)
+        return RedirectResponse(url="/admin?tiktok=connected")
+    except Exception as exc:
+        msg = urllib.parse.quote(str(exc))
+        return RedirectResponse(url=f"/admin?tiktok_error={msg}")
+
+
+@router.post("/disconnect")
+def tiktok_disconnect() -> dict:
+    disconnect_tiktok()
+    return {"connected": False}
+
+
+@router.post("/jobs/{job_id}/caption")
+def tiktok_generate_caption(job_id: str) -> dict:
+    text, stem = _read_job_subtitle_text(job_id)
+    caption = generate_tiktok_caption(text, fallback_title=stem)
+    return {"caption": caption}
+
+
+@router.post("/jobs/{job_id}/publish")
+def tiktok_publish_job(job_id: str, body: TikTokPublishIn) -> dict:
+    video_path, stem = _find_job_dubbed_video(job_id)
+    title = body.title.strip()
+    if not title:
+        sub_text, _ = _read_job_subtitle_text(job_id)
+        title = generate_tiktok_caption(sub_text, fallback_title=stem)
+    try:
+        return publish_video_to_tiktok(
+            video_path=video_path,
+            title=title,
+            mode=body.mode,
+            privacy_level=body.privacy_level,
+            convert_vertical=body.convert_vertical,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/publish-status/{publish_id}")
+def tiktok_publish_status(publish_id: str) -> dict:
+    try:
+        return fetch_publish_status(publish_id)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc

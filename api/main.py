@@ -20,6 +20,7 @@ from api.routers import (  # noqa: E402
     media_routes,
     public_download_routes,
     settings_routes,
+    tiktok_routes,
     voice_routes,
 )
 
@@ -57,6 +58,7 @@ app.include_router(catalog_routes.router, prefix="/api")
 app.include_router(settings_routes.router, prefix="/api")
 app.include_router(public_download_routes.router, prefix="/api")
 app.include_router(voice_routes.router, prefix="/api")
+app.include_router(tiktok_routes.router, prefix="/api")
 
 
 @app.get("/api/health")
