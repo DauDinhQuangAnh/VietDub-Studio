@@ -32,13 +32,13 @@ export default function JobDetail() {
   const [isSaving, setIsSaving] = useState(false);
   const [emailMessage, setEmailMessage] = useState<string | null>(null);
   const [tiktokCaption, setTiktokCaption] = useState("");
-  const [tiktokMode, setTiktokMode] = useState<"inbox" | "direct">("direct");
+  const [tiktokMode, setTiktokMode] = useState<"inbox" | "direct">("inbox");
   const [tiktokPrivacy, setTiktokPrivacy] = useState<"SELF_ONLY" | "PUBLIC_TO_EVERYONE">("SELF_ONLY");
   const [tiktokVertical, setTiktokVertical] = useState(true);
   const [tiktokResult, setTiktokResult] = useState<string | null>(null);
-  const [schedParts, setSchedParts] = useState<number>(2);
-  const [schedInterval, setSchedInterval] = useState<number>(120);
-  const [schedStyle, setSchedStyle] = useState<string>("lifestyle");
+  const [schedParts, setSchedParts] = useState<number>(3);
+  const [schedInterval, setSchedInterval] = useState<number>(5);
+  const [schedStyle, setSchedStyle] = useState<string>("tech");
   const [schedAt, setSchedAt] = useState<string>(() => {
     const d = new Date(Date.now() + 10 * 60_000);
     const pad = (n: number) => String(n).padStart(2, "0");
@@ -65,7 +65,7 @@ export default function JobDetail() {
   const createSchedule = useMutation({
     mutationFn: () =>
       api.post<{ count: number }>(`/api/schedules/job/${id}`, {
-        first_publish_at: schedAt,
+        first_publish_at: new Date(schedAt).toISOString(),
         num_parts: schedParts,
         interval_minutes: schedInterval,
         mode: tiktokMode,
@@ -428,6 +428,8 @@ export default function JobDetail() {
                           onChange={(e) => setSchedInterval(Number(e.target.value))}
                           className="input py-1.5 text-xs"
                         >
+                          <option value={5}>Cách nhau 5 phút (Test nhanh)</option>
+                          <option value={15}>Cách nhau 15 phút</option>
                           <option value={30}>Cách nhau 30 phút</option>
                           <option value={120}>Cách nhau 2 giờ</option>
                           <option value={360}>Cách nhau 6 giờ</option>
