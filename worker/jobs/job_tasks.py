@@ -119,6 +119,14 @@ def _cleanup_downloaded_input(job: Job) -> None:
                 path.unlink()
 
 
+class _JobCancelledError(RuntimeError):
+    """Raised internally when a running job has been cancelled or deleted."""
+
+
+def _is_job_cancelled(job_dir: Path) -> bool:
+    return not job_dir.exists() or (job_dir / ".cancelled").exists()
+
+
 @celery_app.task(name="worker.jobs.job_tasks.process_video_job")
 def process_video_job(job_id: str, options: dict | None = None) -> None:
     """Chay het flow trong 1 job: transcribe -> (dich -> long tieng -> render
@@ -132,6 +140,8 @@ def process_video_job(job_id: str, options: dict | None = None) -> None:
         return
 
     job_dir = Path(job.output_dir).parent
+    if _is_job_cancelled(job_dir):
+        return
     job_started_at = time.monotonic()
     stage_state = {"name": "starting", "started_at": job_started_at}
 
@@ -143,7 +153,12 @@ def process_video_job(job_id: str, options: dict | None = None) -> None:
         level="info",
     )
 
+    def _guard_cancelled() -> None:
+        if _is_job_cancelled(job_dir):
+            raise _JobCancelledError("Tác vụ đã bị hủy hoặc xóa.")
+
     def on_stage(name: str) -> None:
+        _guard_cancelled()
         now_m = time.monotonic()
         prev_name = stage_state["name"]
         if prev_name and prev_name != name:
@@ -185,10 +200,16 @@ def process_video_job(job_id: str, options: dict | None = None) -> None:
 
             execution_mode = options.get("execution_mode") or config.execution_mode
             forced_language = source.get("source_language")
+            device_desc = (
+                f" · Thiết bị: {config.device.upper()}"
+                if execution_mode != "CLOUD_FREE_API"
+                else ""
+            )
+            src_lang_label = forced_language or "Tự nhận diện"
             append_job_log(
                 job_dir,
                 stage_state["name"],
-                f"Chế độ: {execution_mode} · Ngôn ngữ nguồn: {forced_language or 'Tự nhận diện'}",
+                f"Chế độ: {execution_mode}{device_desc} · Ngôn ngữ nguồn: {src_lang_label}",
             )
 
             if execution_mode == "CLOUD_FREE_API":
@@ -276,7 +297,9 @@ def process_video_job(job_id: str, options: dict | None = None) -> None:
                         out_dir=out_dir,
                         stem=stem,
                         options=dub_opts,
+                        cancel_check=lambda: _is_job_cancelled(job_dir),
                     )
+                    _guard_cancelled()
                     if dubbed_video.is_file():
                         out_mb = dubbed_video.stat().st_size / (1024 * 1024)
                         append_job_log(
@@ -311,7 +334,10 @@ def process_video_job(job_id: str, options: dict | None = None) -> None:
                             "Đã đẩy video lên TikTok thành công!",
                             level="success",
                         )
+                except _JobCancelledError:
+                    raise
                 except Exception as exc:
+                    _guard_cancelled()
                     append_job_log(
                         job_dir,
                         stage_state["name"],
@@ -343,6 +369,15 @@ def process_video_job(job_id: str, options: dict | None = None) -> None:
             )
             repo.update_status(job_id, status=JobStatus.DONE, stage="done")
             finalize_active_version(job_dir, out_dir, status="done")
+    except _JobCancelledError:
+        if job_dir.exists():
+            append_job_log(
+                job_dir,
+                stage_state["name"],
+                "Đã dừng tác vụ theo yêu cầu hủy.",
+                level="warn",
+            )
+        return
     except Exception as exc:
         append_job_log(
             job_dir,

@@ -164,13 +164,20 @@ export default function JobDetail() {
       setEmailMessage(err instanceof ApiError ? err.message : "Gửi thư điện tử thất bại."),
   });
 
-  const { data: job } = useQuery({
+  const { data: job, refetch: refetchJob } = useQuery({
     queryKey: ["job", id],
     queryFn: () => api.get<JobOut>(`/api/jobs/${id}`),
     refetchInterval: (query) =>
       query.state.data?.status === "queued" || query.state.data?.status === "running"
         ? 3000
         : false,
+  });
+
+  const cancelJobMutation = useMutation({
+    mutationFn: () => api.post<JobOut>(`/api/jobs/${id}/cancel`, {}),
+    onSuccess: () => {
+      void refetchJob();
+    },
   });
 
   const activeVersion = job?.current_version ?? 1;
@@ -296,6 +303,16 @@ export default function JobDetail() {
             </div>
           </div>
           <div className="flex shrink-0 flex-wrap gap-2">
+            {isJobBusy && (
+              <button
+                type="button"
+                disabled={cancelJobMutation.isPending}
+                onClick={() => cancelJobMutation.mutate()}
+                className="rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50"
+              >
+                {cancelJobMutation.isPending ? "Đang hủy..." : "🛑 Hủy tác vụ"}
+              </button>
+            )}
             <Link
               to={`/studio/new?fromJob=${encodeURIComponent(id)}&version=${viewingVersion}`}
               aria-disabled={isJobBusy}

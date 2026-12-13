@@ -55,6 +55,7 @@ from pipeline.export.subtitle_export import FORMAT_WRITERS
 from pipeline.infrastructure.media_downloader import analyze_video, sanitize_filename
 from worker.config import AppConfig
 from worker.db.database_models import Job, JobStatus
+from worker.jobs.celery_app import celery_app
 from worker.jobs.job_tasks import dub_job, process_video_job, translate_job
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
@@ -65,6 +66,32 @@ _INTERNAL_SUFFIXES = (".source_language.txt",)
 _INTERNAL_FILES = {QUALITY_REPORT_FILENAME}
 _VIDEO_SUFFIXES = {".mp4", ".mkv", ".mov", ".webm"}
 _DOWNLOAD_QUALITIES = {"best", "1080p", "720p", "480p"}
+_ACTIVE_TASK_FILE = "active_task_id.txt"
+_CANCEL_MARKER_FILE = ".cancelled"
+
+
+def _dispatch_video_job(job_dir: Path, job_id: str, options: dict) -> None:
+    with suppress(OSError):
+        (job_dir / _CANCEL_MARKER_FILE).unlink(missing_ok=True)
+    async_result = process_video_job.delay(job_id, options)
+    task_id = getattr(async_result, "id", None)
+    if task_id and job_dir.exists():
+        with suppress(OSError):
+            (job_dir / _ACTIVE_TASK_FILE).write_text(str(task_id), encoding="utf-8")
+
+
+def _revoke_active_job_task(job_dir: Path) -> None:
+    if job_dir.exists():
+        with suppress(OSError):
+            (job_dir / _CANCEL_MARKER_FILE).write_text("1", encoding="utf-8")
+    task_file = job_dir / _ACTIVE_TASK_FILE
+    task_id = ""
+    if task_file.is_file():
+        with suppress(OSError):
+            task_id = task_file.read_text(encoding="utf-8").strip()
+    if task_id:
+        with suppress(Exception):
+            celery_app.control.revoke(task_id, terminate=True, signal="SIGTERM")
 
 
 def _write_job_config(job_dir: Path, options: dict) -> None:
@@ -129,7 +156,7 @@ def _create_job_from_options(options: dict, upload: UploadFile | None = None) ->
         output_dir=job_dir / "output",
         job_id=job_id,
     )
-    process_video_job.delay(job.id, options)
+    _dispatch_video_job(job_dir, job.id, options)
     return job
 
 
@@ -349,7 +376,7 @@ def _start_new_version_in_place(job: Job, edited_options: dict) -> JobOut:
         new_options=options,
     )
     job_repo().update_status(job.id, status=JobStatus.QUEUED, stage=None, error_message=None)
-    process_video_job.delay(job.id, updated_options)
+    _dispatch_video_job(job_dir, job.id, updated_options)
     refreshed = _get_job(job.id)
     return JobOut.from_job(refreshed)
 
@@ -361,10 +388,28 @@ def recreate_job_with_config(job_id: str, body: RecreateJobIn) -> JobOut:
     return _start_new_version_in_place(job, body.options)
 
 
+@router.post("/{job_id}/cancel", response_model=JobOut)
+def cancel_job(job_id: str) -> JobOut:
+    """Huy tac vu dang cho / dang chay ngay lap tuc va giai phong worker."""
+    job = _get_job(job_id)
+    job_dir = Path(job.output_dir).parent
+    _revoke_active_job_task(job_dir)
+    if job.status in (JobStatus.QUEUED, JobStatus.RUNNING):
+        job_repo().update_status(
+            job.id,
+            status=JobStatus.FAILED,
+            stage=None,
+            error_message="Đã hủy tác vụ theo yêu cầu người dùng.",
+        )
+    return JobOut.from_job(_get_job(job.id))
+
+
 @router.delete("/{job_id}")
 def delete_job(job_id: str) -> dict:
     job = _get_job(job_id)
-    shutil.rmtree(Path(job.output_dir).parent, ignore_errors=True)
+    job_dir = Path(job.output_dir).parent
+    _revoke_active_job_task(job_dir)
+    shutil.rmtree(job_dir, ignore_errors=True)
     job_repo().delete(job.id)
     return {"deleted": job_id}
 

@@ -26,6 +26,7 @@ import hashlib
 import os
 import shutil
 import time
+from collections.abc import Callable
 from contextlib import ExitStack, suppress
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -208,16 +209,16 @@ def _fit_clips_to_timeline(
 
 
 def _synthesize_with_retry(tts: EdgeTTSSynthesizer, text: str, output_path: Path) -> bool:
-    """edge-tts thinh thoang loi mang/API thoang qua (xem HANDOFF.md Phase
-    5b) - thu lai toi da MAX_SYNTHESIZE_ATTEMPTS lan truoc khi bo qua han
-    segment nay (de lai khoang lang thay vi lam that bai ca job).
+    """Thu tong hop 1 cau thoai; khong nhan doi vong lap retry neu adapter da tu
+    xu ly retry ben trong (tranh Edge TTS mat 16x timeout = 3 phut cho 1 cau).
     """
-    for attempt in range(1, MAX_SYNTHESIZE_ATTEMPTS + 1):
+    attempts = 1 if getattr(tts, "_handles_own_retries", False) else MAX_SYNTHESIZE_ATTEMPTS
+    for attempt in range(1, attempts + 1):
         try:
             tts.synthesize(text, output_path)
             return True
         except Exception as exc:
-            if attempt == MAX_SYNTHESIZE_ATTEMPTS:
+            if attempt == attempts:
                 print(f"[dub] Bo qua segment sau {attempt} lan loi: {exc}")
                 return False
             time.sleep(RETRY_BACKOFF_SECONDS)
@@ -233,6 +234,7 @@ def _synthesize_pass(
     segment_dir: Path,
     cache_dir: Path,
     abort_on_failure: bool,
+    cancel_check: Callable[[], bool] | None = None,
 ) -> tuple[list[tuple[int, SubtitleSegment, Path]], bool]:
     """Chay 1 luot TTS DONG NHAT 1 engine duy nhat cho toan bo video, tranh
     tinh trang giong doc bi nhay qua lai giua 2-3 engine trong cung 1 clip.
@@ -359,6 +361,8 @@ def _synthesize_pass(
                 consecutive_single_fails = 0
 
                 for c_idx, chunk in enumerate(chunks):
+                    if cancel_check is not None and cancel_check():
+                        raise RuntimeError("Tác vụ đã bị hủy trong quá trình lồng tiếng.")
                     if c_idx > 0:
                         time.sleep(0.2)
                     if batch_enabled and _try_batch(chunk):
@@ -394,18 +398,19 @@ def _synthesize_pass(
                                 _commit_chunk(sub)
                                 continue
                         for i_idx, txt, tts_obj, clip_p, cache_p in sub:
+                            if cancel_check is not None and cancel_check():
+                                raise RuntimeError("Tác vụ đã bị hủy trong quá trình lồng tiếng.")
                             time.sleep(0.25)
                             ok = _synthesize_with_retry(tts_obj, txt, clip_p)
                             if not ok:
                                 consecutive_single_fails += 1
                                 failed_items.append((i_idx, txt, tts_obj, clip_p, cache_p))
-                                # Chi huy toan bo pass Edge -> gTTS neu mat ket noi lien tiep
-                                # >= 5 cau ngay tu dau (dich vu Microsoft chet han), KHONG huy
-                                # ca video chi vi 1-2 cau bi close code 1006 ngau nhien!
+                                # Huy nhanh neu dich vu Microsoft loi lien tiep >= 3 cau ngay tu dau
+                                # (tranh treo 15-30 phut khi IP/server Microsoft dang bi chan).
                                 if (
                                     abort_on_failure
                                     and len(ready_indices) == 0
-                                    and consecutive_single_fails >= 5
+                                    and consecutive_single_fails >= 3
                                 ):
                                     return [], False
                                 continue
@@ -432,6 +437,8 @@ def _synthesize_pass(
                         time.sleep(3.5 * round_no)
                         next_failed: list[tuple[int, str, object, Path, Path]] = []
                         for i_idx, txt, tts_obj, clip_p, cache_p in still_failed:
+                            if cancel_check is not None and cancel_check():
+                                raise RuntimeError("Tác vụ đã bị hủy trong quá trình lồng tiếng.")
                             if _synthesize_with_retry(tts_obj, txt, clip_p):
                                 ready_indices.add(i_idx)
                                 with suppress(OSError):
@@ -449,6 +456,8 @@ def _synthesize_pass(
                         return [], False
             else:
                 for i_idx, txt, tts_obj, clip_p, cache_p in group:
+                    if cancel_check is not None and cancel_check():
+                        raise RuntimeError("Tác vụ đã bị hủy trong quá trình lồng tiếng.")
                     ok = _synthesize_with_retry(tts_obj, txt, clip_p)
                     if not ok:
                         if abort_on_failure:
@@ -546,6 +555,7 @@ def dub_and_export(
     out_dir: Path,
     stem: str,
     options: DubRenderOptions | None = None,
+    cancel_check: Callable[[], bool] | None = None,
 ) -> Path:
     options = options or DubRenderOptions()
     segment_dir = work_dir / f"dub_{target_language}_segments"
@@ -608,6 +618,7 @@ def dub_and_export(
             segment_dir=segment_dir,
             cache_dir=cache_dir,
             abort_on_failure=has_fallback,
+            cancel_check=cancel_check,
         )
         if completed:
             raw_clips = clips

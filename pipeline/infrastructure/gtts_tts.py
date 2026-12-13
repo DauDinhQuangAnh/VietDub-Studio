@@ -41,25 +41,52 @@ class GoogleTranslateTTSSynthesizer:
         mp3_path = output_path.with_suffix(".gtts.mp3")
         try:
             gTTS(text=text, lang=self._language).save(str(mp3_path))
-            # Ha cao do xuong tong nam theo preset va giu dung toc do muc tieu
-            atempo = max(0.5, min(2.0, (1.0 / self._pitch_scale) * self._speed_scale))
-            af_filter = (
-                f"asetrate={OUTPUT_SAMPLE_RATE}*{self._pitch_scale:.4f},"
-                f"aresample={OUTPUT_SAMPLE_RATE},atempo={atempo:.6f}"
+            # Chinh cao do va toc do bang rubberband (giu formant tu nhien, tranh duc/o)
+            # va fallback ve asetrate neu ban ffmpeg khong co librubberband.
+            rb_filter = (
+                f"rubberband=pitch={self._pitch_scale:.4f}:"
+                f"tempo={self._speed_scale:.4f}:formant=preserved"
             )
-            cmd = [
-                "ffmpeg",
-                "-y",
-                "-i",
-                str(mp3_path),
-                "-af",
-                af_filter,
-                "-ar",
-                str(OUTPUT_SAMPLE_RATE),
-                "-ac",
-                "1",
-                str(output_path),
-            ]
-            subprocess.run(cmd, check=True, capture_output=True, text=True)
+            proc = subprocess.run(
+                [
+                    "ffmpeg",
+                    "-y",
+                    "-i",
+                    str(mp3_path),
+                    "-af",
+                    rb_filter,
+                    "-ar",
+                    str(OUTPUT_SAMPLE_RATE),
+                    "-ac",
+                    "1",
+                    str(output_path),
+                ],
+                capture_output=True,
+                text=True,
+            )
+            if proc.returncode != 0:
+                atempo = max(0.5, min(2.0, (1.0 / self._pitch_scale) * self._speed_scale))
+                af_filter = (
+                    f"asetrate={OUTPUT_SAMPLE_RATE}*{self._pitch_scale:.4f},"
+                    f"aresample={OUTPUT_SAMPLE_RATE},atempo={atempo:.6f}"
+                )
+                subprocess.run(
+                    [
+                        "ffmpeg",
+                        "-y",
+                        "-i",
+                        str(mp3_path),
+                        "-af",
+                        af_filter,
+                        "-ar",
+                        str(OUTPUT_SAMPLE_RATE),
+                        "-ac",
+                        "1",
+                        str(output_path),
+                    ],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
         finally:
             mp3_path.unlink(missing_ok=True)

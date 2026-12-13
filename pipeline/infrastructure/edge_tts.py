@@ -385,6 +385,8 @@ def _ensure_terminal_punct(text: str) -> str:
 
 
 class EdgeTTSSynthesizer:
+    _handles_own_retries = True
+
     def __init__(
         self,
         language: str,
@@ -397,6 +399,7 @@ class EdgeTTSSynthesizer:
             raw_voice, rate_percent, pitch_hz
         )
         self._voice = resolved_voice
+        self._eff_pitch_hz = eff_pitch
         self._rate = _format_rate(eff_rate)
         self._pitch = _format_pitch(eff_pitch)
 
@@ -420,14 +423,14 @@ class EdgeTTSSynthesizer:
         mp3_path = output_path.with_suffix(".mp3")
 
         # Microsoft Edge WebSocket doi khi tra close code 1006 / NoAudioReceived
-        # ngau nhien -> thu toi da 8 lan voi cooldown tang dan de giu 100% giong
-        # Microsoft Neural that (giu dung rate/pitch nguoi dung chon, chi thu
-        # +0%/+0Hz o lan cuoi neu server Microsoft tu choi header pitch).
+        # ngau nhien -> thu nhanh toi da 3 lan (khong nhan doi retry o tang ngoai)
+        # de tranh treo 3 phut/cau; lan 3 thu +0%/+0Hz roi bu cao do bang ffmpeg.
         last_exc: Exception | None = None
-        backoff_steps = (0.35, 0.7, 1.2, 1.8, 2.5, 3.2, 4.0, 0.0)
-        for attempt in range(1, 9):
-            rate = "+0%" if attempt == 8 else self._rate
-            pitch = "+0Hz" if attempt == 8 else self._pitch
+        used_neutral_pitch = False
+        backoff_steps = (0.35, 0.8, 0.0)
+        for attempt in range(1, 4):
+            rate = "+0%" if attempt == 3 else self._rate
+            pitch = "+0Hz" if attempt == 3 else self._pitch
             try:
                 communicate = _edge_communicate(edge_tts, text, self._voice, rate=rate, pitch=pitch)
                 asyncio.run(
@@ -438,6 +441,7 @@ class EdgeTTSSynthesizer:
                 )
                 if mp3_path.exists() and mp3_path.stat().st_size > 0:
                     last_exc = None
+                    used_neutral_pitch = attempt == 3 and self._eff_pitch_hz != 0
                     break
             except Exception as exc:
                 last_exc = exc
@@ -449,22 +453,51 @@ class EdgeTTSSynthesizer:
         if last_exc is not None or not mp3_path.exists() or mp3_path.stat().st_size == 0:
             raise last_exc or RuntimeError("Edge TTS không trả về dữ liệu âm thanh.")
 
-        # Chuyen mp3 (dinh dang edge-tts tra ve) sang wav PCM chuan, ep sample
-        # rate co dinh - de tuong thich voi audio_timing.py/audio_mux.py, cung
-        # dinh dang voi ket qua cac adapter TTS local khac neu doi lai sau nay.
-        cmd = [
-            "ffmpeg",
-            "-y",
-            "-i",
-            str(mp3_path),
-            "-ar",
-            str(OUTPUT_SAMPLE_RATE),
-            "-ac",
-            "1",
-            str(output_path),
-        ]
-        subprocess.run(cmd, check=True, capture_output=True, text=True)
-        mp3_path.unlink(missing_ok=True)
+        # Chuyen sang WAV 24kHz mono (bu pitch bang rubberband neu lan 3 phai gui +0Hz)
+        af_args: list[str] = []
+        if used_neutral_pitch:
+            pitch_ratio = max(0.85, min(1.22, 1.0 + self._eff_pitch_hz * 0.008))
+            af_args = ["-af", f"rubberband=pitch={pitch_ratio:.4f}:formant=preserved"]
+        try:
+            proc = subprocess.run(
+                [
+                    "ffmpeg",
+                    "-y",
+                    "-i",
+                    str(mp3_path),
+                    *af_args,
+                    "-ar",
+                    str(OUTPUT_SAMPLE_RATE),
+                    "-ac",
+                    "1",
+                    str(output_path),
+                ],
+                capture_output=True,
+                text=True,
+            )
+            if proc.returncode != 0 and af_args:
+                subprocess.run(
+                    [
+                        "ffmpeg",
+                        "-y",
+                        "-i",
+                        str(mp3_path),
+                        "-ar",
+                        str(OUTPUT_SAMPLE_RATE),
+                        "-ac",
+                        "1",
+                        str(output_path),
+                    ],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
+            elif proc.returncode != 0:
+                raise subprocess.CalledProcessError(
+                    proc.returncode, proc.args, proc.stdout, proc.stderr
+                )
+        finally:
+            mp3_path.unlink(missing_ok=True)
 
     def synthesize_batch(self, items: list[tuple[str, Path]]) -> bool:
         """Gop nhieu cau (toi da EDGE_BATCH_SIZE) vao 1 ket noi Edge TTS duy nhat

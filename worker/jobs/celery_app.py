@@ -49,5 +49,8 @@ celery_app = Celery(
     backend=result_backend,
     include=["worker.jobs.job_tasks"],
 )
-celery_app.conf.worker_concurrency = 1
+celery_app.conf.worker_concurrency = 2
 celery_app.conf.task_track_started = True
+celery_app.conf.task_acks_late = True
+celery_app.conf.worker_prefetch_multiplier = 1
+celery_app.conf.task_reject_on_worker_lost = True

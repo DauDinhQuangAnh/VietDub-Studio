@@ -16,6 +16,7 @@ services:
       - "127.0.0.1:6379:6379"
 
   api:
+    image: vietdub-studio-backend:latest
     build:
       context: .
       dockerfile: Dockerfile.api
@@ -40,10 +41,18 @@ services:
       - redis
 
   celery_worker:
+    image: vietdub-studio-backend:latest
     build:
       context: .
       dockerfile: Dockerfile.api
-    command: celery -A worker.jobs.celery_app worker --loglevel=info --concurrency=1
+    command: celery -A worker.jobs.celery_app worker --loglevel=info --concurrency=2
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
     environment:
       - DATABASE_URL=postgresql+psycopg2://subtitle_studio:subtitle_studio@postgres:5432/subtitle_studio
       - REDIS_URL=redis://redis:6379/0
@@ -58,6 +67,7 @@ services:
       - STORAGE_DIR=/app/storage
     volumes:
       - ./storage:/app/storage
+      - hf_cache:/root/.cache/huggingface
     depends_on:
       - postgres
       - redis
@@ -73,3 +83,4 @@ services:
 
 volumes:
   postgres_data:
+  hf_cache:

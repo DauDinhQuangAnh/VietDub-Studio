@@ -11,14 +11,25 @@ def _detect_default_device() -> str:
     if env_device and not env_device.startswith("cuda"):
         return env_device
 
+    cuda_available = False
     cuda_error: Exception | None = None
+    torch_loaded = False
     try:
         import torch
 
-        cuda_available = torch.cuda.is_available()
+        torch_loaded = True
+        cuda_available = bool(torch.cuda.is_available())
     except (ImportError, OSError, RuntimeError) as exc:
-        cuda_available = False
         cuda_error = exc
+
+    if not torch_loaded and not cuda_available:
+        try:
+            import ctranslate2
+
+            cuda_available = int(ctranslate2.get_cuda_device_count()) > 0
+        except Exception as exc:
+            if cuda_error is None:
+                cuda_error = exc
 
     if cuda_available:
         return env_device or "cuda"
