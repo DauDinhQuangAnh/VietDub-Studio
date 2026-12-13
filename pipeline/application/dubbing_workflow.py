@@ -522,8 +522,14 @@ def _plan_and_fit_clips_with_adaptive_pacing(
     seg_starts = [seg.start for _, seg, _ in trimmed_clips]
     seg_ends = [seg.end for _, seg, _ in trimmed_clips]
 
-    # Neu nguoi dung co tinh giam toc do (rate_percent < 0), giu nguong min_base_tempo = 1.0
-    min_base = 1.0 if user_rate_percent < 0 else DEFAULT_MIN_BASE_TEMPO
+    # Chong le the / keo chu o cac video noi cham: luon giu san toc do gon
+    # (>= 1.06x, hoac theo rate_percent nguoi dung chon toi da 1.22x).
+    if user_rate_percent < 0:
+        min_base = 1.0
+    elif user_rate_percent > 0:
+        min_base = min(1.22, max(DEFAULT_MIN_BASE_TEMPO, 1.0 + user_rate_percent * 0.01))
+    else:
+        min_base = max(DEFAULT_MIN_BASE_TEMPO, 1.06)
     plan = plan_adaptive_pacing(
         clip_durations=clip_durs,
         seg_starts=seg_starts,

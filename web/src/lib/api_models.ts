@@ -292,8 +292,8 @@ export function defaultOptions(): JobOptions {
       enabled: true,
       target_language: "vi",
       voice: "vi-preset:tiktok_review",
-      rate_percent: 0,
-      pitch_hz: 0,
+      rate_percent: 8,
+      pitch_hz: 10,
       custom_voice_id: null,
     },
     translation: {
