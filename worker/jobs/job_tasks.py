@@ -142,6 +142,16 @@ def process_video_job(job_id: str, options: dict | None = None) -> None:
     job_dir = Path(job.output_dir).parent
     if _is_job_cancelled(job_dir):
         return
+    # Chan task cu / task bi Redis gui lai (redelivered) ghi de len job da DONE hoac dang chay
+    if job.status != JobStatus.QUEUED:
+        return
+    current_task_id = getattr(getattr(process_video_job, "request", None), "id", None)
+    active_task_file = job_dir / "active_task_id.txt"
+    if current_task_id and active_task_file.is_file():
+        with suppress(OSError):
+            expected_id = active_task_file.read_text(encoding="utf-8").strip()
+            if expected_id and expected_id != str(current_task_id):
+                return
     job_started_at = time.monotonic()
     stage_state = {"name": "starting", "started_at": job_started_at}
 

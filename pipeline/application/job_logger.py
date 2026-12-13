@@ -100,12 +100,30 @@ def read_job_logs(job_dir: Path, limit: int = 400) -> dict:
     except OSError:
         return {"entries": [], "stages": []}
 
-    # Tong hop thoi gian va so dong log theo tung cong doan theo thu tu xuat hien
+    # Tong hop thoi gian theo tung khoi lien tuc (khong cong don khoang nghi giua 2 lan bam/chay)
     stage_order: list[str] = []
     stage_meta: dict[str, dict] = {}
+    stage_durations: dict[str, float] = {}
+    prev_stage: str | None = None
+    span_start: datetime | None = None
+    span_end: datetime | None = None
+
+    def _flush_span() -> None:
+        if prev_stage is not None and span_start is not None and span_end is not None:
+            stage_durations[prev_stage] = stage_durations.get(prev_stage, 0.0) + max(
+                0.0, (span_end - span_start).total_seconds()
+            )
+
     for item in entries:
         st = str(item.get("stage") or "system")
         ts = item.get("ts")
+        parsed_ts: datetime | None = None
+        if ts:
+            try:
+                parsed_ts = datetime.fromisoformat(ts)
+            except ValueError:
+                parsed_ts = None
+
         if st not in stage_meta:
             stage_order.append(st)
             stage_meta[st] = {
@@ -122,17 +140,22 @@ def read_job_logs(job_dir: Path, limit: int = 400) -> dict:
         if item.get("level") == "error":
             meta["has_error"] = True
 
+        if st != prev_stage:
+            _flush_span()
+            prev_stage = st
+            span_start = parsed_ts
+            span_end = parsed_ts
+        elif parsed_ts is not None:
+            if span_start is None:
+                span_start = parsed_ts
+            span_end = parsed_ts
+    _flush_span()
+
     stages: list[dict] = []
     for st in stage_order:
         meta = stage_meta[st]
-        duration_sec: float | None = None
-        try:
-            if meta["started_at"] and meta["ended_at"]:
-                t0 = datetime.fromisoformat(meta["started_at"])
-                t1 = datetime.fromisoformat(meta["ended_at"])
-                duration_sec = round(max(0.0, (t1 - t0).total_seconds()), 1)
-        except ValueError:
-            duration_sec = None
+        dur = stage_durations.get(st)
+        duration_sec = round(dur, 1) if dur is not None else None
         stages.append({**meta, "duration_sec": duration_sec})
 
     return {
