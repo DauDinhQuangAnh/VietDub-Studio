@@ -207,16 +207,24 @@ def resolve_voice_profile(
     voice: str, rate_percent: int = 0, pitch_hz: int = 0
 ) -> tuple[str, int, int, float, float]:
     """Giai ma preset giong Tieng Viet thanh (edge_voice, rate, pitch, gtts_pitch, gtts_speed)."""
+    # Neu bat buoc phai fallback sang gTTS, van phan anh chinh xac pitch_hz nguoi dung chon
+    # (tranh ha giong qua tram 0.84 du nguoi dung da keo +10Hz).
+    pitch_mult = max(0.85, min(1.25, 1.0 + pitch_hz * 0.010))
+    speed_mult = max(0.85, min(1.25, 1.0 + rate_percent * 0.005))
     preset = VI_VOICE_PRESETS.get(voice)
     if preset:
+        gtts_p = round(max(0.82, min(1.18, float(preset["gtts_pitch"]) * pitch_mult)), 3)
+        gtts_s = round(max(0.90, min(1.25, float(preset["gtts_speed"]) * speed_mult)), 3)
         return (
             str(preset["base_voice"]),
             rate_percent + int(preset["rate_offset"]),
             pitch_hz + int(preset["pitch_offset"]),
-            float(preset["gtts_pitch"]),
-            float(preset["gtts_speed"]),
+            gtts_p,
+            gtts_s,
         )
-    return voice, rate_percent, pitch_hz, 0.84, 1.14
+    gtts_p = round(max(0.85, min(1.18, 0.92 * pitch_mult)), 3)
+    gtts_s = round(max(0.90, min(1.25, 1.05 * speed_mult)), 3)
+    return voice, rate_percent, pitch_hz, gtts_p, gtts_s
 
 
 def _wav_to_mp3_bytes(wav_path: Path) -> bytes:
@@ -412,12 +420,14 @@ class EdgeTTSSynthesizer:
         mp3_path = output_path.with_suffix(".mp3")
 
         # Microsoft Edge WebSocket doi khi tra close code 1006 / NoAudioReceived
-        # ngau nhien -> fail-fast voi timeout ngan (max_retries=0 ben trong edge_tts)
-        # de moi lan thu lai chi mat ~3s thay vi treo 60s.
+        # ngau nhien -> thu toi da 8 lan voi cooldown tang dan de giu 100% giong
+        # Microsoft Neural that (giu dung rate/pitch nguoi dung chon, chi thu
+        # +0%/+0Hz o lan cuoi neu server Microsoft tu choi header pitch).
         last_exc: Exception | None = None
-        for attempt in range(1, 6):
-            rate = "+0%" if attempt == 5 else self._rate
-            pitch = "+0Hz" if attempt == 5 else self._pitch
+        backoff_steps = (0.35, 0.7, 1.2, 1.8, 2.5, 3.2, 4.0, 0.0)
+        for attempt in range(1, 9):
+            rate = "+0%" if attempt == 8 else self._rate
+            pitch = "+0Hz" if attempt == 8 else self._pitch
             try:
                 communicate = _edge_communicate(edge_tts, text, self._voice, rate=rate, pitch=pitch)
                 asyncio.run(
@@ -432,7 +442,9 @@ class EdgeTTSSynthesizer:
             except Exception as exc:
                 last_exc = exc
                 mp3_path.unlink(missing_ok=True)
-                time.sleep(0.35 * attempt)
+                wait_s = backoff_steps[attempt - 1]
+                if wait_s > 0:
+                    time.sleep(wait_s)
 
         if last_exc is not None or not mp3_path.exists() or mp3_path.stat().st_size == 0:
             raise last_exc or RuntimeError("Edge TTS không trả về dữ liệu âm thanh.")

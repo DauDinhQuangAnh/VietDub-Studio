@@ -355,11 +355,15 @@ def _synthesize_pass(
 
                 batch_enabled = True
                 consecutive_batch_fails = 0
+                failed_items: list[tuple[int, str, object, Path, Path]] = []
+                consecutive_single_fails = 0
+
                 for c_idx, chunk in enumerate(chunks):
                     if c_idx > 0:
                         time.sleep(0.2)
                     if batch_enabled and _try_batch(chunk):
                         consecutive_batch_fails = 0
+                        consecutive_single_fails = 0
                         _commit_chunk(chunk)
                         print(
                             f"[tts] Đã tạo giọng nhóm {c_idx + 1}/{len(chunks)} "
@@ -386,15 +390,26 @@ def _synthesize_pass(
                         if batch_enabled and len(sub) > 1:
                             time.sleep(0.3)
                             if _try_batch(sub):
+                                consecutive_single_fails = 0
                                 _commit_chunk(sub)
                                 continue
                         for i_idx, txt, tts_obj, clip_p, cache_p in sub:
-                            time.sleep(0.2)
+                            time.sleep(0.25)
                             ok = _synthesize_with_retry(tts_obj, txt, clip_p)
                             if not ok:
-                                if abort_on_failure:
+                                consecutive_single_fails += 1
+                                failed_items.append((i_idx, txt, tts_obj, clip_p, cache_p))
+                                # Chi huy toan bo pass Edge -> gTTS neu mat ket noi lien tiep
+                                # >= 5 cau ngay tu dau (dich vu Microsoft chet han), KHONG huy
+                                # ca video chi vi 1-2 cau bi close code 1006 ngau nhien!
+                                if (
+                                    abort_on_failure
+                                    and len(ready_indices) == 0
+                                    and consecutive_single_fails >= 5
+                                ):
                                     return [], False
                                 continue
+                            consecutive_single_fails = 0
                             ready_indices.add(i_idx)
                             with suppress(OSError):
                                 shutil.copy(clip_p, cache_p)
@@ -402,6 +417,36 @@ def _synthesize_pass(
                         f"[tts] Đã tạo giọng nhóm {c_idx + 1}/{len(chunks)} "
                         f"({len(ready_indices)}/{total_entries} câu)"
                     )
+
+                # Vong hoi phuc cuoi cho 1-2 cau hiem hoi bi close code 1006:
+                # nghi 4s cho Microsoft reset cua so rate-limit roi thu lai toi da 2 vong.
+                if failed_items:
+                    still_failed = list(failed_items)
+                    for round_no in range(1, 3):
+                        if not still_failed:
+                            break
+                        print(
+                            f"[tts] Đang khôi phục {len(still_failed)} câu bị ngắt kết nối "
+                            f"(vòng {round_no}/2) để giữ 100% giọng Neural chuẩn..."
+                        )
+                        time.sleep(3.5 * round_no)
+                        next_failed: list[tuple[int, str, object, Path, Path]] = []
+                        for i_idx, txt, tts_obj, clip_p, cache_p in still_failed:
+                            if _synthesize_with_retry(tts_obj, txt, clip_p):
+                                ready_indices.add(i_idx)
+                                with suppress(OSError):
+                                    shutil.copy(clip_p, cache_p)
+                            else:
+                                next_failed.append((i_idx, txt, tts_obj, clip_p, cache_p))
+                            time.sleep(0.5)
+                        still_failed = next_failed
+                    # Chi coi pass Edge that bai neu con hon 20% so cau bi loi sau hoi phuc
+                    if (
+                        abort_on_failure
+                        and still_failed
+                        and (len(still_failed) / max(1, total_entries)) > 0.20
+                    ):
+                        return [], False
             else:
                 for i_idx, txt, tts_obj, clip_p, cache_p in group:
                     ok = _synthesize_with_retry(tts_obj, txt, clip_p)

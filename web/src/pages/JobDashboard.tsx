@@ -710,6 +710,10 @@ export default function Studio() {
                         <span className={`h-1.5 w-1.5 rounded-full ${st.dot}`} />
                         {STATUS_LABELS[job.status] ?? job.status}
                       </span>
+                      <span className="rounded-full bg-indigo-50 px-2 py-0.5 font-mono text-[11px] font-bold text-indigo-700 ring-1 ring-indigo-200">
+                        v{job.current_version ?? 1}
+                        {(job.version_count ?? 1) > 1 ? ` · ${job.version_count} bản` : ""}
+                      </span>
                     </div>
                     <p className="mt-1 text-xs text-ink-soft">
                       Tạo lúc {new Date(job.created_at).toLocaleString("vi-VN")}
@@ -809,7 +813,7 @@ export default function Studio() {
                       to={`/studio/new?fromJob=${encodeURIComponent(job.id)}`}
                       className="btn-ghost px-3 py-1.5 text-xs font-semibold text-primary hover:border-primary/50"
                     >
-                      ✏️ Chỉnh & Tạo lại
+                      ✏️ Chỉnh → Tạo v{(job.current_version ?? 1) + 1}
                     </Link>
                     {job.status === "done" && (
                       <Link

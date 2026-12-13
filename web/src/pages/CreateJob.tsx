@@ -66,6 +66,7 @@ export default function NewJob() {
   const { presets: animationPresets } = useSubtitleAnimations();
 
   const fromJobId = searchParams.get("fromJob");
+  const fromVersionParam = searchParams.get("version");
   const requestedStepKey = searchParams.get("step");
 
   const {
@@ -73,10 +74,14 @@ export default function NewJob() {
     isLoading: sourceConfigLoading,
     isError: sourceConfigError,
   } = useQuery({
-    queryKey: ["job-config", fromJobId],
-    queryFn: () => api.get<JobConfigOut>(`/api/jobs/${fromJobId}/config`),
+    queryKey: ["job-config", fromJobId, fromVersionParam ?? "latest"],
+    queryFn: () =>
+      api.get<JobConfigOut>(
+        `/api/jobs/${fromJobId}/config${fromVersionParam ? `?version=${fromVersionParam}` : ""}`
+      ),
     enabled: Boolean(fromJobId),
   });
+  const nextVersionNumber = (sourceJobConfig?.active_version ?? 1) + 1;
 
   const patch = (updates: Partial<JobOptions>) => setOptions((o) => ({ ...o, ...updates }));
 
@@ -159,7 +164,12 @@ export default function NewJob() {
       if (sourceMode === "upload" && file) form.append("file", file);
       return api.postForm<JobOut>("/api/jobs", form);
     },
-    onSuccess: (job) => navigate(`/studio/jobs/${job.id}`),
+    onSuccess: (job) =>
+      navigate(
+        fromJobId && job.current_version
+          ? `/studio/jobs/${job.id}?version=${job.current_version}`
+          : `/studio/jobs/${job.id}`
+      ),
   });
 
   const sourceValid =
@@ -356,11 +366,13 @@ export default function NewJob() {
         <div className="mb-6 flex items-center justify-between">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wide text-primary">
-              {fromJobId ? "Chỉnh cấu hình & Tạo lại" : "Tạo video"} · Bước {step + 1} /{" "}
-              {STEPS.length}
+              {fromJobId ? `Tạo phiên bản v${nextVersionNumber} cho cùng video` : "Tạo video"} · Bước{" "}
+              {step + 1} / {STEPS.length}
             </p>
             <h1 className="text-2xl font-bold">
-              {fromJobId ? "Chỉnh sửa cấu hình từ lịch sử" : "Tạo video"}
+              {fromJobId
+                ? `Chỉnh sửa cấu hình → Tạo phiên bản v${nextVersionNumber}`
+                : "Tạo video"}
             </h1>
           </div>
           <Link to={fromJobId ? `/studio/jobs/${fromJobId}` : "/studio"} className="btn-ghost">
@@ -382,12 +394,18 @@ export default function NewJob() {
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="min-w-0">
                   <p className="text-xs font-bold text-indigo-950">
-                    📋 Đã nạp toàn bộ cấu hình từ:{" "}
-                    <span className="underline">{sourceJobConfig.filename}</span>
+                    📋 Đang tạo phiên bản{" "}
+                    <span className="rounded bg-indigo-600 px-1.5 py-0.5 font-mono text-white">
+                      v{nextVersionNumber}
+                    </span>{" "}
+                    ngay trong cùng tác vụ:{" "}
+                    <span className="underline">{sourceJobConfig.filename}</span> (nạp từ v
+                    {sourceJobConfig.current_version ?? 1})
                   </p>
                   <p className="mt-0.5 text-xs text-indigo-900/80">
-                    Mọi bước bên trái đã được mở khóa — bạn có thể nhảy thẳng sang bước cần chỉnh (Giọng đọc, Dịch, Phụ đề, Âm thanh...) rồi bấm{" "}
-                    <strong>Tạo bản mới ngay</strong>.
+                    Bản v{sourceJobConfig.current_version ?? 1} cũ vẫn được giữ nguyên để so sánh —
+                    hãy nhảy thẳng sang bước cần chỉnh rồi bấm{" "}
+                    <strong>Tạo phiên bản v{nextVersionNumber}</strong>.
                   </p>
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -395,7 +413,7 @@ export default function NewJob() {
                     to={`/studio/jobs/${fromJobId}`}
                     className="rounded-xl border border-indigo-200 bg-white px-3 py-2 text-xs font-semibold text-indigo-800 hover:bg-indigo-100/60"
                   >
-                    Xem bản cũ
+                    Quay lại v{sourceJobConfig.current_version ?? 1}
                   </Link>
                   <button
                     type="button"
@@ -404,7 +422,9 @@ export default function NewJob() {
                     className="btn-primary px-4 py-2 text-xs"
                   >
                     {createJob.isPending && <Spinner className="h-3.5 w-3.5" />}
-                    {createJob.isPending ? "Đang tạo bản mới..." : "🚀 Tạo bản mới ngay"}
+                    {createJob.isPending
+                      ? `Đang khởi tạo v${nextVersionNumber}...`
+                      : `🚀 Tạo phiên bản v${nextVersionNumber}`}
                   </button>
                 </div>
               </div>

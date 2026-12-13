@@ -8,6 +8,10 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from api.job_helpers import read_job_config, summarize_job_config
+from pipeline.application.job_versioning import (
+    get_active_version_number,
+    get_version_count,
+)
 from worker.db.database_models import CustomVoice, Job
 from worker.jobs.job_progress import stage_progress
 
@@ -70,8 +74,13 @@ class JobVersionOut(BaseModel):
     job_id: str
     filename: str
     status: str
-    created_at: datetime
+    created_at: datetime | str
     is_current: bool
+    is_latest: bool = True
+    has_video: bool = False
+    quality_score: int | None = None
+    quality_grade: str | None = None
+    changes: list[str] = Field(default_factory=list)
     parent_job_id: str | None = None
     config_summary: JobConfigSummaryOut | None = None
 
@@ -86,6 +95,8 @@ class JobConfigOut(BaseModel):
     source_mode: str
     source_url: str | None = None
     source_file_exists: bool
+    current_version: int = 1
+    active_version: int = 1
     parent_job_id: str | None = None
     root_job_id: str | None = None
     options: dict[str, Any] | None = None
@@ -107,6 +118,8 @@ class JobOut(BaseModel):
     error_message: str | None
     created_at: datetime
     updated_at: datetime
+    current_version: int = 1
+    version_count: int = 1
     config_summary: JobConfigSummaryOut | None = None
 
     @classmethod
@@ -115,8 +128,13 @@ class JobOut(BaseModel):
         if job.status == "done":
             fraction, label = 1.0, "Hoàn thành"
         summary_dict = None
+        cur_ver = 1
+        ver_count = 1
         if job.output_dir:
-            summary_dict = summarize_job_config(read_job_config(Path(job.output_dir).parent))
+            job_dir = Path(job.output_dir).parent
+            summary_dict = summarize_job_config(read_job_config(job_dir))
+            cur_ver = get_active_version_number(job_dir)
+            ver_count = get_version_count(job_dir)
         return cls(
             id=job.id,
             filename=job.filename,
@@ -127,6 +145,8 @@ class JobOut(BaseModel):
             error_message=job.error_message,
             created_at=job.created_at,
             updated_at=job.updated_at,
+            current_version=cur_ver,
+            version_count=ver_count,
             config_summary=JobConfigSummaryOut(**summary_dict) if summary_dict else None,
         )
 

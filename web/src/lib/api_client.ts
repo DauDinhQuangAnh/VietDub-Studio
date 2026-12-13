@@ -50,9 +50,10 @@ export const api = {
   del: <T>(path: string) => request<T>(path, { method: "DELETE" }),
 };
 
-/** URL file ket qua local. */
-export function fileUrl(jobId: string, name: string): string {
-  return `/api/jobs/${jobId}/files/${encodeURIComponent(name)}`;
+/** URL file ket qua local (ho tro xem/tai theo phien ban v1, v2...). */
+export function fileUrl(jobId: string, name: string, version?: number | null): string {
+  const base = `/api/jobs/${jobId}/files/${encodeURIComponent(name)}`;
+  return version ? `${base}?version=${version}` : base;
 }
 
 /** URL video/audio GOC (chua qua dich/long tieng) - dung o trang Editor de

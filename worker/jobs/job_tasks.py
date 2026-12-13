@@ -21,6 +21,7 @@ from pipeline.application.job_logger import (
     capture_job_stdout,
     stage_label_vi,
 )
+from pipeline.application.job_versioning import finalize_active_version
 from pipeline.application.pronunciation import resolve_pronunciation_glossary
 from pipeline.application.transcription_workflow import TranscriptionPipeline
 from pipeline.application.translation_workflow import translate_and_export
@@ -87,13 +88,17 @@ def _build_dub_options(options: dict) -> DubRenderOptions:
 
 
 def _resolve_input(job: Job, source: dict) -> Path:
-    """Chuan bi file input: cat ngan neu bat che do kiem thu doan ngan."""
+    """Chuan bi file input: tai tu URL neu chua co cache san, cat ngan neu bat trim."""
     job_dir = Path(job.output_dir).parent
     input_path = Path(job.input_path)
 
     download = source.get("download") or {}
     if source.get("input_mode") == "download" and download.get("url"):
-        download_video(download["url"], download.get("quality", "best"), input_path)
+        if input_path.is_file() and input_path.stat().st_size > 0:
+            mb = input_path.stat().st_size / (1024 * 1024)
+            print(f"[download] Dùng lại tệp video gốc đã lưu sẵn ({mb:.1f} MB), bỏ qua tải lại.")
+        else:
+            download_video(download["url"], download.get("quality", "best"), input_path)
 
     trim_seconds = source.get("trim_seconds")
     if trim_seconds:
@@ -104,9 +109,11 @@ def _resolve_input(job: Job, source: dict) -> Path:
 
 
 def _cleanup_downloaded_input(job: Job) -> None:
+    """Chi don tep cat tam (_trimmed_*); giu lai tep nguon goc trong thu muc job de
+    tao phien ban v2/v3 nhanh chong ma khong phai tai lai tu YouTube (xoa job se xoa ca thu muc).
+    """
     job_dir = Path(job.output_dir).parent
-    input_path = Path(job.input_path)
-    for path in [input_path, *job_dir.glob("_trimmed_*")]:
+    for path in job_dir.glob("_trimmed_*"):
         if path.is_file():
             with suppress(OSError):
                 path.unlink()
@@ -335,6 +342,7 @@ def process_video_job(job_id: str, options: dict | None = None) -> None:
                 level="success",
             )
             repo.update_status(job_id, status=JobStatus.DONE, stage="done")
+            finalize_active_version(job_dir, out_dir, status="done")
     except Exception as exc:
         append_job_log(
             job_dir,
@@ -348,6 +356,7 @@ def process_video_job(job_id: str, options: dict | None = None) -> None:
             stage=None,
             error_message=f"Tác vụ xử lý thất bại: {exc}",
         )
+        finalize_active_version(job_dir, Path(job.output_dir), status="failed")
         raise
     finally:
         source = options.get("source") or {}

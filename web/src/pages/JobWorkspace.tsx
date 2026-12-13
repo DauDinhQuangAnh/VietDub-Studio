@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 
 import NavBar from "../components/AppNavigation";
 import JobConfigHistoryCard from "../components/JobConfigHistoryCard";
@@ -9,7 +9,7 @@ import JobStageLogs, { type JobLogsResponse } from "../components/JobStageLogs";
 import QualityScorecard from "../components/QualityScorecard";
 import Spinner from "../components/Spinner";
 import { api, ApiError, fileUrl } from "../lib/api_client";
-import type { JobFilesOut, JobOut, QualityReportOut } from "../lib/api_models";
+import type { JobConfigOut, JobFilesOut, JobOut, QualityReportOut } from "../lib/api_models";
 import { STATUS_LABELS } from "../lib/job_options";
 
 type SaveFileHandle = {
@@ -30,6 +30,18 @@ declare global {
 
 export default function JobDetail() {
   const { id = "" } = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const rawVerParam = searchParams.get("version");
+  const selectedVersion =
+    rawVerParam && Number.isInteger(Number(rawVerParam)) && Number(rawVerParam) > 0
+      ? Number(rawVerParam)
+      : null;
+
+  const setSelectedVersion = (v: number) => {
+    const next = new URLSearchParams(searchParams);
+    next.set("version", String(v));
+    setSearchParams(next, { replace: true });
+  };
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [emailMessage, setEmailMessage] = useState<string | null>(null);
@@ -161,24 +173,41 @@ export default function JobDetail() {
         : false,
   });
 
+  const activeVersion = job?.current_version ?? 1;
+  const viewingVersion = selectedVersion ?? activeVersion;
+  const isViewingLatest = viewingVersion === activeVersion;
+  const isJobBusy = job?.status === "queued" || job?.status === "running";
+  const versionQs = `?version=${viewingVersion}`;
+
+  const { data: versionConfig } = useQuery({
+    queryKey: ["job-config", id, viewingVersion],
+    queryFn: () => api.get<JobConfigOut>(`/api/jobs/${id}/config${versionQs}`),
+    enabled: Boolean(id),
+    refetchInterval: isJobBusy ? 4000 : false,
+  });
+
+  const viewingVersionMeta = versionConfig?.versions?.find((v) => v.version === viewingVersion);
+  const viewingStatus = isViewingLatest
+    ? (job?.status ?? "queued")
+    : (viewingVersionMeta?.status ?? "done");
+
   const { data: jobLogs } = useQuery({
-    queryKey: ["job-logs", id],
-    queryFn: () => api.get<JobLogsResponse>(`/api/jobs/${id}/logs`),
-    refetchInterval: () =>
-      job?.status === "queued" || job?.status === "running" ? 2000 : false,
+    queryKey: ["job-logs", id, viewingVersion],
+    queryFn: () => api.get<JobLogsResponse>(`/api/jobs/${id}/logs${versionQs}`),
+    refetchInterval: () => (isViewingLatest && isJobBusy ? 2000 : false),
     enabled: Boolean(id),
   });
 
   const { data: files } = useQuery({
-    queryKey: ["job-files", id, job?.status],
-    queryFn: () => api.get<JobFilesOut>(`/api/jobs/${id}/files`),
-    enabled: job?.status === "done",
+    queryKey: ["job-files", id, viewingVersion, viewingStatus],
+    queryFn: () => api.get<JobFilesOut>(`/api/jobs/${id}/files${versionQs}`),
+    enabled: viewingStatus === "done" || Boolean(viewingVersionMeta?.has_video),
   });
 
   const { data: qualityReport } = useQuery({
-    queryKey: ["job-quality", id, job?.status],
-    queryFn: () => api.get<QualityReportOut>(`/api/jobs/${id}/quality`),
-    enabled: job?.status === "done",
+    queryKey: ["job-quality", id, viewingVersion, viewingStatus],
+    queryFn: () => api.get<QualityReportOut>(`/api/jobs/${id}/quality${versionQs}`),
+    enabled: viewingStatus === "done" || Boolean(viewingVersionMeta?.has_video),
     retry: false,
   });
 
@@ -215,7 +244,7 @@ export default function JobDetail() {
           },
         ],
       });
-      const response = await fetch(fileUrl(id, name));
+      const response = await fetch(fileUrl(id, name, viewingVersion));
       if (!response.ok) throw new Error("Không tải được tệp kết quả.");
       const writable = await handle.createWritable();
       await writable.write(await response.blob());
@@ -241,38 +270,55 @@ export default function JobDetail() {
             >
               ← Quay lại bảng điều khiển
             </Link>
-            <h1 className="mt-1.5 break-all text-2xl font-extrabold tracking-tight text-ink">
-              {job.filename}
-            </h1>
+            <div className="mt-1.5 flex flex-wrap items-center gap-2">
+              <h1 className="break-all text-2xl font-extrabold tracking-tight text-ink">
+                {job.filename}
+              </h1>
+              <span className="rounded-full bg-indigo-100 px-2.5 py-0.5 font-mono text-xs font-bold text-indigo-800 ring-1 ring-indigo-200">
+                v{viewingVersion}
+                {(job.version_count ?? 1) > 1 ? ` / ${job.version_count}` : ""}
+              </span>
+            </div>
             <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-ink-soft">
               <span>
-                {STATUS_LABELS[job.status]} · Tạo lúc {new Date(job.created_at).toLocaleString("vi-VN")}
+                {STATUS_LABELS[viewingStatus] ?? viewingStatus} · Tạo lúc{" "}
+                {new Date(job.created_at).toLocaleString("vi-VN")}
               </span>
-              {job.config_summary?.parent_job_id && (
-                <Link
-                  to={`/studio/jobs/${job.config_summary.parent_job_id}`}
-                  className="rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-100"
+              {!isViewingLatest && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedVersion(activeVersion)}
+                  className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-200"
                 >
-                  ↳ Tạo lại từ bản trước
-                </Link>
+                  Đang xem bản cũ v{viewingVersion} · Quay lại mới nhất (v{activeVersion})
+                </button>
               )}
             </div>
           </div>
           <div className="flex shrink-0 flex-wrap gap-2">
             <Link
-              to={`/studio/new?fromJob=${encodeURIComponent(id)}`}
-              className="btn-ghost"
+              to={`/studio/new?fromJob=${encodeURIComponent(id)}&version=${viewingVersion}`}
+              aria-disabled={isJobBusy}
+              className={
+                "btn-ghost " + (isJobBusy ? "pointer-events-none opacity-50" : "")
+              }
             >
-              ✏️ Chỉnh cấu hình & Tạo lại
+              ✏️ Chỉnh cấu hình → Tạo v{activeVersion + 1}
             </Link>
-            {job.status === "done" && (
+            {viewingStatus === "done" && (
               <>
-                <Link to={`/studio/jobs/${id}/edit`} className="btn-ghost">
-                  Sửa phụ đề
-                </Link>
+                {isViewingLatest && (
+                  <Link to={`/studio/jobs/${id}/edit`} className="btn-ghost">
+                    Sửa phụ đề
+                  </Link>
+                )}
                 {resultVideo && (
-                  <a href={fileUrl(id, resultVideo.name)} download className="btn-primary">
-                    Tải video ({(resultVideo.size_bytes / 1024 / 1024).toFixed(1)} MB)
+                  <a
+                    href={fileUrl(id, resultVideo.name, viewingVersion)}
+                    download
+                    className="btn-primary"
+                  >
+                    Tải v{viewingVersion} ({(resultVideo.size_bytes / 1024 / 1024).toFixed(1)} MB)
                   </a>
                 )}
               </>
@@ -280,7 +326,57 @@ export default function JobDetail() {
           </div>
         </div>
 
-        {(job.status === "queued" || job.status === "running") && (
+        {/* Version Switcher Bar (when job has v1, v2, v3...) */}
+        {(versionConfig?.versions?.length ?? 0) > 1 && (
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-indigo-200/80 bg-white px-4 py-2.5 shadow-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-bold text-ink-soft">Chọn phiên bản:</span>
+              {versionConfig!.versions.map((ver) => {
+                const active = ver.version === viewingVersion;
+                return (
+                  <button
+                    key={ver.version}
+                    type="button"
+                    onClick={() => setSelectedVersion(ver.version)}
+                    className={
+                      "inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition " +
+                      (active
+                        ? "bg-indigo-600 text-white shadow-xs"
+                        : "bg-slate-100 text-ink hover:bg-indigo-50 hover:text-indigo-800")
+                    }
+                  >
+                    <span className="font-mono">v{ver.version}</span>
+                    {ver.is_latest && (
+                      <span
+                        className={
+                          "rounded px-1 text-[10px] " +
+                          (active ? "bg-white/20 text-white" : "bg-emerald-100 text-emerald-800")
+                        }
+                      >
+                        Mới nhất
+                      </span>
+                    )}
+                    {ver.quality_score != null && (
+                      <span
+                        className={
+                          "font-mono text-[10px] " +
+                          (active ? "text-indigo-100" : "text-ink-soft")
+                        }
+                      >
+                        {ver.quality_score}đ
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+            <span className="text-[11px] text-ink-soft">
+              Tất cả phiên bản nằm gọn trong cùng 1 tác vụ
+            </span>
+          </div>
+        )}
+
+        {isViewingLatest && isJobBusy && (
           <StageProgress
             progress={job.progress}
             label={job.stage_label}
@@ -292,18 +388,18 @@ export default function JobDetail() {
 
         <JobStageLogs
           data={jobLogs}
-          isRunning={job.status === "queued" || job.status === "running"}
+          isRunning={isViewingLatest && isJobBusy}
           currentStage={job.stage}
-          defaultExpanded={job.status !== "done"}
+          defaultExpanded={viewingStatus !== "done"}
         />
 
-        {job.error_message && (
+        {isViewingLatest && job.error_message && (
           <div className="mb-6 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
             {job.error_message}
           </div>
         )}
 
-        {job.status === "done" && (
+        {(viewingStatus === "done" || Boolean(viewingVersionMeta?.has_video)) && (
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
             {/* Left: Video Player */}
             <div className="lg:col-span-8">
@@ -311,7 +407,9 @@ export default function JobDetail() {
                 <section className="overflow-hidden rounded-2xl border border-line bg-white shadow-card">
                   <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
                     <div>
-                      <h2 className="text-sm font-bold text-ink">Video đã lồng tiếng</h2>
+                      <h2 className="text-sm font-bold text-ink">
+                        Video đã lồng tiếng — Phiên bản v{viewingVersion}
+                      </h2>
                       <p className="text-xs text-ink-soft">{resultVideo.name}</p>
                     </div>
                     <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200">
@@ -320,9 +418,10 @@ export default function JobDetail() {
                   </div>
                   <div className="bg-slate-950 p-2 sm:p-3">
                     <video
+                      key={`${id}-v${viewingVersion}-${resultVideo.name}`}
                       controls
                       className="aspect-video w-full rounded-xl bg-black"
-                      src={fileUrl(id, resultVideo.name)}
+                      src={fileUrl(id, resultVideo.name, viewingVersion)}
                     />
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-5 py-3.5">
@@ -347,11 +446,11 @@ export default function JobDetail() {
                       </button>
                     </div>
                     <a
-                      href={fileUrl(id, resultVideo.name)}
+                      href={fileUrl(id, resultVideo.name, viewingVersion)}
                       download
                       className="btn-primary px-4 py-1.5 text-xs"
                     >
-                      Tải MP4 ({(resultVideo.size_bytes / 1024 / 1024).toFixed(1)} MB)
+                      Tải MP4 v{viewingVersion} ({(resultVideo.size_bytes / 1024 / 1024).toFixed(1)} MB)
                     </a>
                   </div>
                   {(saveMessage || emailMessage) && (
@@ -373,7 +472,12 @@ export default function JobDetail() {
               {qualityReport?.available && <QualityScorecard report={qualityReport} />}
 
               <div className="mt-6">
-                <JobConfigHistoryCard jobId={id} />
+                <JobConfigHistoryCard
+                  jobId={id}
+                  selectedVersion={viewingVersion}
+                  onSelectVersion={setSelectedVersion}
+                  isJobBusy={isJobBusy}
+                />
               </div>
             </div>
 
@@ -628,7 +732,7 @@ export default function JobDetail() {
                           {group.files.map((f) => (
                             <a
                               key={f.name}
-                              href={fileUrl(id, f.name)}
+                              href={fileUrl(id, f.name, viewingVersion)}
                               download
                               className="rounded-lg border border-line bg-white px-2.5 py-1 text-[11px] font-semibold uppercase text-ink transition hover:border-primary hover:text-primary"
                             >
@@ -646,9 +750,14 @@ export default function JobDetail() {
             </aside>
           </div>
         )}
-        {job.status !== "done" && (
+        {viewingStatus !== "done" && !viewingVersionMeta?.has_video && (
           <div className="mt-6">
-            <JobConfigHistoryCard jobId={id} />
+            <JobConfigHistoryCard
+              jobId={id}
+              selectedVersion={viewingVersion}
+              onSelectVersion={setSelectedVersion}
+              isJobBusy={isJobBusy}
+            />
           </div>
         )}
       </main>

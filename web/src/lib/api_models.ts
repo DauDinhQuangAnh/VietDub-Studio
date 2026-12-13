@@ -40,6 +40,11 @@ export interface JobVersionOut {
   status: string;
   created_at: string;
   is_current: boolean;
+  is_latest?: boolean;
+  has_video?: boolean;
+  quality_score?: number | null;
+  quality_grade?: string | null;
+  changes?: string[];
   parent_job_id: string | null;
   config_summary: JobConfigSummaryOut | null;
 }
@@ -54,6 +59,8 @@ export interface JobConfigOut {
   source_mode: string;
   source_url: string | null;
   source_file_exists: boolean;
+  current_version?: number;
+  active_version?: number;
   parent_job_id: string | null;
   root_job_id: string | null;
   options: JobOptions | null;
@@ -71,6 +78,8 @@ export interface JobOut {
   error_message: string | null;
   created_at: string;
   updated_at: string;
+  current_version?: number;
+  version_count?: number;
   config_summary?: JobConfigSummaryOut | null;
 }
 

@@ -16,6 +16,9 @@ import {
 
 interface Props {
   jobId: string;
+  selectedVersion?: number | null;
+  onSelectVersion?: (version: number) => void;
+  isJobBusy?: boolean;
 }
 
 function parsePairLines(raw?: string): Array<{ left: string; right: string }> {
@@ -31,7 +34,12 @@ function parsePairLines(raw?: string): Array<{ left: string; right: string }> {
     .filter((p) => p.left && p.right);
 }
 
-export default function JobConfigHistoryCard({ jobId }: Props) {
+export default function JobConfigHistoryCard({
+  jobId,
+  selectedVersion = null,
+  onSelectVersion,
+  isJobBusy = false,
+}: Props) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [showRawJson, setShowRawJson] = useState(false);
@@ -40,17 +48,26 @@ export default function JobConfigHistoryCard({ jobId }: Props) {
   const [rerunError, setRerunError] = useState<string | null>(null);
 
   const { data: config, isLoading } = useQuery({
-    queryKey: ["job-config", jobId],
-    queryFn: () => api.get<JobConfigOut>(`/api/jobs/${jobId}/config`),
+    queryKey: ["job-config", jobId, selectedVersion ?? "latest"],
+    queryFn: () =>
+      api.get<JobConfigOut>(
+        `/api/jobs/${jobId}/config${selectedVersion ? `?version=${selectedVersion}` : ""}`
+      ),
     enabled: Boolean(jobId),
   });
 
   const rerunExact = useMutation({
     mutationFn: () => api.post<JobOut>(`/api/jobs/${jobId}/rerun`, {}),
     onMutate: () => setRerunError(null),
-    onSuccess: (newJob) => {
+    onSuccess: (updatedJob) => {
       queryClient.invalidateQueries({ queryKey: ["jobs"] });
-      navigate(`/studio/jobs/${newJob.id}`);
+      queryClient.invalidateQueries({ queryKey: ["job", jobId] });
+      queryClient.invalidateQueries({ queryKey: ["job-config", jobId] });
+      if (onSelectVersion && updatedJob.current_version) {
+        onSelectVersion(updatedJob.current_version);
+      } else {
+        navigate(`/studio/jobs/${updatedJob.id}`);
+      }
     },
     onError: (err) => {
       setRerunError(err instanceof ApiError ? err.message : "Không thể chạy lại tác vụ này.");
@@ -113,7 +130,10 @@ export default function JobConfigHistoryCard({ jobId }: Props) {
   if (style?.italic) fontStyles.push("Nghiêng (I)");
   if (style?.uppercase) fontStyles.push("IN HOA (AA)");
 
-  const editUrl = `/studio/new?fromJob=${encodeURIComponent(jobId)}`;
+  const curVer = config.current_version ?? 1;
+  const activeVer = config.active_version ?? curVer;
+  const nextVer = activeVer + 1;
+  const editUrl = `/studio/new?fromJob=${encodeURIComponent(jobId)}&version=${curVer}`;
 
   return (
     <section className="card space-y-5">
@@ -122,39 +142,41 @@ export default function JobConfigHistoryCard({ jobId }: Props) {
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-base font-extrabold text-ink">
-              Lịch sử cấu hình đã dùng cho video này
+              Cấu hình đã dùng — Phiên bản v{curVer}
             </h2>
-            {config.parent_job_id && (
-              <Link
-                to={`/studio/jobs/${config.parent_job_id}`}
-                className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-100"
-              >
-                ↳ Tạo lại từ bản trước
-              </Link>
-            )}
+            <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 font-mono text-[11px] font-bold text-indigo-700 ring-1 ring-indigo-200">
+              v{curVer} / {config.versions.length}
+            </span>
           </div>
           <p className="mt-0.5 text-xs text-ink-soft">
-            Mọi thông số giọng đọc, dịch thuật, phông chữ, hiệu ứng phụ đề và âm thanh đều được lưu lại đầy đủ để bạn đối chiếu hoặc chỉnh sửa tạo bản mới.
+            Mọi thông số giọng đọc, dịch thuật, phông chữ, hiệu ứng phụ đề và âm thanh của v{curVer} được lưu riêng — bấm chỉnh sẽ tạo <strong>v{nextVer} ngay trong cùng tác vụ này</strong>.
           </p>
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2">
-          <Link to={editUrl} className="btn-primary px-3.5 py-2 text-xs">
-            ✏️ Chỉnh cấu hình & Tạo lại
+          <Link
+            to={editUrl}
+            aria-disabled={isJobBusy}
+            className={
+              "btn-primary px-3.5 py-2 text-xs " +
+              (isJobBusy ? "pointer-events-none opacity-50" : "")
+            }
+          >
+            ✏️ Chỉnh cấu hình → Tạo v{nextVer}
           </Link>
           <button
             type="button"
-            disabled={rerunExact.isPending || !config.can_reuse_source}
+            disabled={isJobBusy || rerunExact.isPending || !config.can_reuse_source}
             onClick={() => rerunExact.mutate()}
             title={
               config.can_reuse_source
-                ? "Tạo bản mới chạy lại đúng nguyên cấu hình này"
+                ? `Chạy lại đúng nguyên cấu hình hiện tại thành v${nextVer}`
                 : "Không còn tệp nguồn gốc để chạy lại trực tiếp"
             }
             className="btn-ghost px-3 py-2 text-xs"
           >
             {rerunExact.isPending && <Spinner className="h-3.5 w-3.5" />}
-            ↻ Chạy lại y nguyên
+            ↻ Chạy lại (v{nextVer})
           </button>
           <button
             type="button"
@@ -507,68 +529,104 @@ export default function JobConfigHistoryCard({ jobId }: Props) {
         </div>
       </div>
 
-      {/* Related Recreated Versions Timeline */}
+      {/* In-Place Versions Timeline with Config Diffs */}
       {config.versions.length > 1 && (
         <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/40 p-4">
-          <div className="mb-2.5 flex items-center justify-between gap-2">
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-xs font-bold uppercase tracking-wider text-indigo-900">
-              Lịch sử các phiên bản của video này ({config.versions.length} bản)
+              Lịch sử phiên bản trong tác vụ này ({config.versions.length} phiên bản)
             </h3>
             <span className="text-[11px] text-indigo-700">
-              Bấm vào từng bản để so sánh & xem lại video
+              Bấm chọn từng phiên bản để xem lại video, điểm chất lượng và cấu hình tương ứng
             </span>
           </div>
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             {config.versions.map((ver) => {
               const s = ver.config_summary;
+              const isSelected = ver.version === curVer;
               return (
-                <Link
-                  key={ver.job_id}
-                  to={`/studio/jobs/${ver.job_id}`}
+                <button
+                  key={ver.version}
+                  type="button"
+                  onClick={() => {
+                    if (onSelectVersion) {
+                      onSelectVersion(ver.version);
+                    } else {
+                      navigate(`/studio/jobs/${jobId}?version=${ver.version}`);
+                    }
+                  }}
                   className={
-                    "flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs transition " +
-                    (ver.is_current
+                    "flex w-full flex-col gap-1.5 rounded-lg border px-3 py-2.5 text-left text-xs transition " +
+                    (isSelected
                       ? "border-indigo-400 bg-white font-semibold text-ink shadow-xs"
                       : "border-transparent bg-white/70 text-ink-soft hover:border-indigo-200 hover:bg-white hover:text-ink")
                   }
                 >
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span
-                      className={
-                        "rounded-md px-1.5 py-0.5 font-mono text-[11px] font-bold " +
-                        (ver.is_current
-                          ? "bg-indigo-600 text-white"
-                          : "bg-slate-200 text-slate-700")
-                      }
-                    >
-                      v{ver.version}
-                    </span>
-                    <span className="text-ink">
-                      {new Date(ver.created_at).toLocaleString("vi-VN", {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                        day: "2-digit",
-                        month: "2-digit",
-                      })}
-                    </span>
-                    {s && (
-                      <span className="text-[11px] text-ink-soft">
-                        {voiceDisplayName(s.voice, s.custom_voice_id)} ·{" "}
-                        {s.burn_in
-                          ? `${animationDisplayName(s.subtitle_animation)} (${s.subtitle_font} ${s.subtitle_font_size}px)`
-                          : "Phụ đề rời"}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={
+                          "rounded-md px-1.5 py-0.5 font-mono text-[11px] font-bold " +
+                          (isSelected
+                            ? "bg-indigo-600 text-white"
+                            : "bg-slate-200 text-slate-700")
+                        }
+                      >
+                        v{ver.version}
                       </span>
-                    )}
-                    {ver.is_current && (
-                      <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-bold text-indigo-800">
-                        Đang xem
+                      <span className="text-ink">
+                        {new Date(ver.created_at).toLocaleString("vi-VN", {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                          day: "2-digit",
+                          month: "2-digit",
+                        })}
                       </span>
-                    )}
+                      {s && (
+                        <span className="text-[11px] text-ink-soft">
+                          {voiceDisplayName(s.voice, s.custom_voice_id)} (
+                          {s.pitch_hz >= 0 ? "+" : ""}
+                          {s.pitch_hz}Hz) ·{" "}
+                          {s.burn_in
+                            ? `${animationDisplayName(s.subtitle_animation)} (${s.subtitle_font} ${s.subtitle_font_size}px)`
+                            : "Phụ đề rời"}
+                        </span>
+                      )}
+                      {ver.is_latest && (
+                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                          Mới nhất
+                        </span>
+                      )}
+                      {isSelected && (
+                        <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-bold text-indigo-800">
+                          Đang xem
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {ver.quality_score != null && (
+                        <span className="rounded-full bg-slate-900 px-2 py-0.5 font-mono text-[10px] font-bold text-white">
+                          {ver.quality_score}/100 ({ver.quality_grade})
+                        </span>
+                      )}
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                        {STATUS_LABELS[ver.status] ?? ver.status}
+                      </span>
+                    </div>
                   </div>
-                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
-                    {STATUS_LABELS[ver.status] ?? ver.status}
-                  </span>
-                </Link>
+                  {ver.changes && ver.changes.length > 0 && (
+                    <div className="flex flex-wrap gap-1 pt-0.5">
+                      {ver.changes.map((chg, idx) => (
+                        <span
+                          key={idx}
+                          className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-900 ring-1 ring-amber-200/80"
+                        >
+                          Δ {chg}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </button>
               );
             })}
           </div>

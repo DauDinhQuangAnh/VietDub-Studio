@@ -6,9 +6,10 @@ giu NGUYEN schema nen Celery worker khong doi gi.
 import json
 import shutil
 import uuid
+from contextlib import suppress
 from pathlib import Path
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 
 from api.api_schemas import (
@@ -35,9 +36,7 @@ from api.database import job_repo
 from api.job_helpers import (
     MAX_BATCH_URLS,
     QUALITY_REPORT_FILENAME,
-    attach_lineage_meta,
     build_batch_job_options,
-    collect_related_versions,
     is_valid_media_url,
     normalize_batch_urls,
     read_job_config,
@@ -45,6 +44,12 @@ from api.job_helpers import (
     summarize_job_config,
 )
 from pipeline.application.job_logger import read_job_logs
+from pipeline.application.job_versioning import (
+    get_active_version_number,
+    list_job_versions,
+    prepare_new_job_version,
+    resolve_version_paths,
+)
 from pipeline.domain.subtitle_types import SubtitleSegment
 from pipeline.export.subtitle_export import FORMAT_WRITERS
 from pipeline.infrastructure.media_downloader import analyze_video, sanitize_filename
@@ -204,23 +209,35 @@ def get_job(job_id: str) -> JobOut:
     return JobOut.from_job(_get_job(job_id))
 
 
+def _resolve_job_version_dirs(job: Job, version: int | None) -> tuple[int, Path, Path, Path]:
+    job_dir = Path(job.output_dir).parent
+    try:
+        return resolve_version_paths(job_dir, Path(job.output_dir), version)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
 @router.get("/{job_id}/quality")
-def get_job_quality(job_id: str) -> dict:
+def get_job_quality(job_id: str, version: int | None = Query(default=None)) -> dict:
     job = _get_job(job_id)
-    return read_quality_report(Path(job.output_dir))
+    _, _, out_dir, _ = _resolve_job_version_dirs(job, version)
+    return read_quality_report(out_dir)
 
 
 @router.get("/{job_id}/logs")
-def get_job_logs(job_id: str) -> dict:
+def get_job_logs(job_id: str, version: int | None = Query(default=None)) -> dict:
     job = _get_job(job_id)
-    return read_job_logs(Path(job.output_dir).parent)
+    _, root_dir, _, _ = _resolve_job_version_dirs(job, version)
+    return read_job_logs(root_dir)
 
 
 @router.get("/{job_id}/config", response_model=JobConfigOut)
-def get_job_config(job_id: str) -> JobConfigOut:
+def get_job_config(job_id: str, version: int | None = Query(default=None)) -> JobConfigOut:
     job = _get_job(job_id)
     job_dir = Path(job.output_dir).parent
-    options = read_job_config(job_dir)
+    active_ver = get_active_version_number(job_dir)
+    resolved_ver, root_dir, _, _ = _resolve_job_version_dirs(job, version)
+    options = read_job_config(root_dir)
     summary_dict = summarize_job_config(options)
     source = (options or {}).get("source") if isinstance(options, dict) else {}
     if not isinstance(source, dict):
@@ -231,7 +248,15 @@ def get_job_config(job_id: str) -> JobConfigOut:
     source_file_exists = Path(job.input_path).is_file()
     can_reuse_source = bool(source_url) if source_mode == "download" else source_file_exists
 
-    versions_raw = collect_related_versions(job.id, options, job_repo().list_all())
+    versions_raw = list_job_versions(
+        job_dir,
+        Path(job.output_dir),
+        job_id=job.id,
+        filename=job.filename,
+        active_status=job.status.value,
+        active_created_at=job.created_at,
+        selected_version=resolved_ver,
+    )
     versions = [
         JobVersionOut(
             **{
@@ -253,6 +278,8 @@ def get_job_config(job_id: str) -> JobConfigOut:
         source_mode=source_mode,
         source_url=source_url,
         source_file_exists=source_file_exists,
+        current_version=resolved_ver,
+        active_version=active_ver,
         parent_job_id=summary_dict.get("parent_job_id") if summary_dict else None,
         root_job_id=summary_dict.get("root_job_id") if summary_dict else None,
         options=options,
@@ -261,65 +288,77 @@ def get_job_config(job_id: str) -> JobConfigOut:
     )
 
 
-@router.post("/{job_id}/recreate", response_model=JobOut)
-def recreate_job_with_config(job_id: str, body: RecreateJobIn) -> JobOut:
-    """Tao tac vu moi tu lich su tac vu cu voi cau hinh da duoc chinh sua."""
-    source_job = _get_job(job_id)
-    parent_options = read_job_config(Path(source_job.output_dir).parent)
-    options = attach_lineage_meta(
-        body.options,
-        parent_job_id=source_job.id,
-        parent_filename=source_job.filename,
-        parent_options=parent_options,
+def _start_new_version_in_place(job: Job, edited_options: dict) -> JobOut:
+    """Luu ban hien tai thanh snapshot v{N} va chay phien ban v{N+1} trong CUNG job_id."""
+    if job.status in (JobStatus.QUEUED, JobStatus.RUNNING):
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Tác vụ đang chạy. Vui lòng đợi phiên bản hiện tại hoàn tất "
+                "trước khi tạo phiên bản mới."
+            ),
+        )
+
+    job_dir = Path(job.output_dir).parent
+    prev_cfg = read_job_config(job_dir) or {}
+    prev_dl = (prev_cfg.get("source") or {}).get("download") or {}
+
+    options = dict(edited_options)
+    source = dict(options.get("source") or {})
+    download = (
+        dict(source.get("download") or {}) if isinstance(source.get("download"), dict) else {}
     )
-
-    new_id = str(uuid.uuid4())
-    new_dir = AppConfig.from_env().storage_dir / new_id
-    new_dir.mkdir(parents=True, exist_ok=True)
-
-    source = options.get("source") if isinstance(options.get("source"), dict) else {}
-    download = source.get("download") if isinstance(source.get("download"), dict) else {}
 
     if source.get("input_mode") == "download" and download.get("url"):
         quality = str(download.get("quality") or "best")
         if quality not in _DOWNLOAD_QUALITIES:
             raise HTTPException(status_code=400, detail="Chất lượng tải video không hợp lệ.")
-        title_hint = download.get("title") or Path(source_job.filename).stem
-        filename = f"{sanitize_filename(str(title_hint))}.mp4"
-        input_path = new_dir / filename
+        new_url = str(download["url"]).strip()
+        # Neu doi URL hoac doi chat luong -> xoa tep cache cu de worker tai ban moi
+        if new_url != str(prev_dl.get("url") or "").strip() or quality != str(
+            prev_dl.get("quality") or "best"
+        ):
+            with suppress(OSError):
+                Path(job.input_path).unlink(missing_ok=True)
         source["input_mode"] = "download"
         source["download"] = {
-            "url": str(download["url"]).strip(),
+            "url": new_url,
             "quality": quality,
-            "title": download.get("title") or Path(source_job.filename).stem,
+            "title": download.get("title") or Path(job.filename).stem,
         }
         options["source"] = source
     else:
-        source_file = Path(source_job.input_path)
-        if not source_file.is_file():
+        if not Path(job.input_path).is_file():
             raise HTTPException(
                 status_code=400,
                 detail=(
                     "Tệp nguồn gốc của tác vụ này không còn trên máy. "
-                    "Hãy chọn tệp video mới ở Bước 1 để tạo lại."
+                    "Hãy chọn tệp video mới để tạo lại."
                 ),
             )
-        filename = source_file.name
-        input_path = new_dir / filename
-        shutil.copy2(source_file, input_path)
         source["input_mode"] = "upload"
         source.pop("download", None)
         options["source"] = source
 
-    _write_job_config(new_dir, options)
-    new_job = job_repo().create(
-        filename=filename,
-        input_path=input_path,
-        output_dir=new_dir / "output",
-        job_id=new_id,
+    _, updated_options = prepare_new_job_version(
+        job_dir,
+        Path(job.output_dir),
+        current_status=job.status.value,
+        current_created_at=job.created_at,
+        filename=job.filename,
+        new_options=options,
     )
-    process_video_job.delay(new_job.id, options)
-    return JobOut.from_job(new_job)
+    job_repo().update_status(job.id, status=JobStatus.QUEUED, stage=None, error_message=None)
+    process_video_job.delay(job.id, updated_options)
+    refreshed = _get_job(job.id)
+    return JobOut.from_job(refreshed)
+
+
+@router.post("/{job_id}/recreate", response_model=JobOut)
+def recreate_job_with_config(job_id: str, body: RecreateJobIn) -> JobOut:
+    """Tao phien ban moi (v2, v3...) trong CUNG 1 job voi cau hinh da chinh sua."""
+    job = _get_job(job_id)
+    return _start_new_version_in_place(job, body.options)
 
 
 @router.delete("/{job_id}")
@@ -340,38 +379,7 @@ def rerun_job(job_id: str) -> JobOut:
             detail="Tác vụ này không có tệp job_config.json để chạy lại.",
         )
     raw_options = json.loads(config_path.read_text(encoding="utf-8"))
-    options = attach_lineage_meta(
-        raw_options,
-        parent_job_id=job.id,
-        parent_filename=job.filename,
-        parent_options=raw_options,
-    )
-
-    new_id = str(uuid.uuid4())
-    new_dir = AppConfig.from_env().storage_dir / new_id
-    new_dir.mkdir(parents=True, exist_ok=True)
-
-    source = options.get("source") or {}
-    if source.get("input_mode") == "download" and (source.get("download") or {}).get("url"):
-        filename = Path(job.input_path).name
-        input_path = new_dir / filename
-    else:
-        source_file = Path(job.input_path)
-        if not source_file.exists():
-            raise HTTPException(status_code=400, detail="Không tìm thấy tệp nguồn trên máy.")
-        filename = source_file.name
-        input_path = new_dir / filename
-        shutil.copy2(source_file, input_path)
-
-    _write_job_config(new_dir, options)
-    new_job = job_repo().create(
-        filename=filename,
-        input_path=input_path,
-        output_dir=new_dir / "output",
-        job_id=new_id,
-    )
-    process_video_job.delay(new_job.id, options)
-    return JobOut.from_job(new_job)
+    return _start_new_version_in_place(job, raw_options)
 
 
 def _subtitle_json_path(job: Job, language: str) -> Path:
@@ -436,14 +444,14 @@ def download_original(job_id: str) -> FileResponse:
     return FileResponse(input_path, media_type=media_type, filename=input_path.name)
 
 
-def _group_output_files(job: Job) -> JobFilesOut:
-    output_dir = Path(job.output_dir)
+def _group_output_files(job: Job, output_dir: Path | None = None) -> JobFilesOut:
+    target_dir = output_dir or Path(job.output_dir)
     stem = Path(job.input_path).stem
-    if not output_dir.exists():
+    if not target_dir.exists():
         return JobFilesOut(videos=[], subtitles=[])
     files = [
         f
-        for f in sorted(output_dir.glob("*.*"))
+        for f in sorted(target_dir.glob("*.*"))
         if f.is_file() and f.name not in _INTERNAL_FILES and not f.name.endswith(_INTERNAL_SUFFIXES)
     ]
 
@@ -485,14 +493,18 @@ def _group_output_files(job: Job) -> JobFilesOut:
 
 
 @router.get("/{job_id}/files", response_model=JobFilesOut)
-def list_files(job_id: str) -> JobFilesOut:
-    return _group_output_files(_get_job(job_id))
+def list_files(job_id: str, version: int | None = Query(default=None)) -> JobFilesOut:
+    job = _get_job(job_id)
+    _, _, out_dir, _ = _resolve_job_version_dirs(job, version)
+    return _group_output_files(job, output_dir=out_dir)
 
 
 @router.get("/{job_id}/files/{name}")
-def download_file(job_id: str, name: str) -> FileResponse:
+def download_file(
+    job_id: str, name: str, version: int | None = Query(default=None)
+) -> FileResponse:
     job = _get_job(job_id)
-    output_dir = Path(job.output_dir)
+    _, _, output_dir, _ = _resolve_job_version_dirs(job, version)
     # Chong path traversal: chi chap nhan ten file nam TRUC TIEP trong
     # output_dir (so khop voi danh sach that, khong ghep duong dan tu input).
     target = next((f for f in output_dir.glob("*.*") if f.name == name and f.is_file()), None)
@@ -518,7 +530,7 @@ def preview_subtitle_tts(
 
     audio_bytes = synthesize_sample(
         language=language,
-        voice=voice or "vi-VN-HoaiMyNeural",
+        voice=voice or "vi-VN-NamMinhNeural",
     )
     return Response(content=audio_bytes, media_type="audio/mp3")
 
