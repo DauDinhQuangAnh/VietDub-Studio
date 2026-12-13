@@ -405,13 +405,24 @@ def _synthesize_pass(
                             if not ok:
                                 consecutive_single_fails += 1
                                 failed_items.append((i_idx, txt, tts_obj, clip_p, cache_p))
-                                # Huy nhanh neu dich vu Microsoft loi lien tiep >= 3 cau ngay tu dau
-                                # (tranh treo 15-30 phut khi IP/server Microsoft dang bi chan).
-                                if (
-                                    abort_on_failure
-                                    and len(ready_indices) == 0
-                                    and consecutive_single_fails >= 3
+                                # Huy nhanh neu Microsoft dang chan/rot hang loat
+                                # (tranh treo 30-45 phut thu tung cau chet).
+                                total_tried = len(ready_indices) + len(failed_items)
+                                too_many_fails = (
+                                    len(failed_items) >= 6
+                                    and total_tried >= 8
+                                    and len(failed_items) > len(ready_indices)
+                                )
+                                if abort_on_failure and (
+                                    (len(ready_indices) == 0 and consecutive_single_fails >= 3)
+                                    or consecutive_single_fails >= 5
+                                    or too_many_fails
                                 ):
+                                    print(
+                                        f"[tts] Edge TTS lỗi quá nhiều "
+                                        f"({len(failed_items)}/{total_tried} câu) "
+                                        "-> dừng sớm để chuyển sang giọng dự phòng ổn định."
+                                    )
                                     return [], False
                                 continue
                             consecutive_single_fails = 0
@@ -423,9 +434,11 @@ def _synthesize_pass(
                         f"({len(ready_indices)}/{total_entries} câu)"
                     )
 
-                # Vong hoi phuc cuoi cho 1-2 cau hiem hoi bi close code 1006:
-                # nghi 4s cho Microsoft reset cua so rate-limit roi thu lai toi da 2 vong.
+                # Vong hoi phuc cuoi chi chay khi Edge TTS dang on dinh va chi rot le te <= 30%;
+                # neu da rot > 30% thi bo qua hoi phuc va chuyen engine ngay (tranh mat 30-45 phut).
                 if failed_items:
+                    if abort_on_failure and (len(failed_items) / max(1, total_entries)) > 0.30:
+                        return [], False
                     still_failed = list(failed_items)
                     for round_no in range(1, 3):
                         if not still_failed:
@@ -455,7 +468,7 @@ def _synthesize_pass(
                     ):
                         return [], False
             else:
-                for i_idx, txt, tts_obj, clip_p, cache_p in group:
+                for step_no, (i_idx, txt, tts_obj, clip_p, cache_p) in enumerate(group, start=1):
                     if cancel_check is not None and cancel_check():
                         raise RuntimeError("Tác vụ đã bị hủy trong quá trình lồng tiếng.")
                     ok = _synthesize_with_retry(tts_obj, txt, clip_p)
@@ -466,6 +479,11 @@ def _synthesize_pass(
                     ready_indices.add(i_idx)
                     with suppress(OSError):
                         shutil.copy(clip_p, cache_p)
+                    if step_no % 5 == 0 or step_no == len(group):
+                        print(
+                            f"[tts] Đã tạo giọng ({engine}): "
+                            f"{len(ready_indices)}/{total_entries} câu"
+                        )
 
         for i, seg, _, _, _, raw_clip, _ in entries:
             if i in ready_indices:
@@ -600,10 +618,13 @@ def dub_and_export(
     elif preferred in {"gtts", "gemini", "edge"}:
         engine_chain = [preferred]
     else:
-        # Uu tien Edge Neural TTS (giong nam that vi-VN-NamMinhNeural, gop batch
-        # SentenceBoundary tranh bi chan & khong gioi han quota); chi fallback
-        # sang gtts khi mat ket noi Microsoft hoan toan.
-        engine_chain = ["edge", "gtts"]
+        # Uu tien Edge Neural TTS (vi-VN-NamMinhNeural); neu Microsoft dang chan/rot hang loat
+        # thi tu dong chuyen sang Gemini Studio Male TTS (neu co GEMINI_API_KEY) roi moi den gTTS.
+        has_gemini_key = bool(
+            (os.environ.get("GEMINI_API_KEY") or "").strip()
+            or (os.environ.get("GEMINI_BACKUP_API_KEY") or "").strip()
+        )
+        engine_chain = ["edge", "gemini", "gtts"] if has_gemini_key else ["edge", "gtts"]
 
     raw_clips: list[tuple[int, SubtitleSegment, Path]] = []
     used_engine = engine_chain[0]

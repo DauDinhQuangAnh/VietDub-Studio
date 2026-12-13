@@ -43,10 +43,7 @@ class GoogleTranslateTTSSynthesizer:
             gTTS(text=text, lang=self._language).save(str(mp3_path))
             # Chinh cao do va toc do bang rubberband (giu formant tu nhien, tranh duc/o)
             # va fallback ve asetrate neu ban ffmpeg khong co librubberband.
-            rb_filter = (
-                f"rubberband=pitch={self._pitch_scale:.4f}:"
-                f"tempo={self._speed_scale:.4f}:formant=preserved"
-            )
+            rb_filter = f"rubberband=pitch={self._pitch_scale:.4f}:tempo={self._speed_scale:.4f}"
             proc = subprocess.run(
                 [
                     "ffmpeg",
