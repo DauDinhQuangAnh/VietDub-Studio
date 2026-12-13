@@ -624,13 +624,14 @@ def dub_and_export(
     elif preferred in {"gtts", "gemini", "edge"}:
         engine_chain = [preferred]
     else:
-        # Uu tien Edge Neural TTS (vi-VN-NamMinhNeural); neu Microsoft dang chan/rot hang loat
-        # thi tu dong chuyen sang Gemini Studio Male TTS (neu co GEMINI_API_KEY) roi moi den gTTS.
+        # Uu tien Edge Neural TTS (vi-VN-NamMinhNeural); chi fallback sang Gemini TTS
+        # cho clip ngan (<= 35 cau) de tranh bi gioi han 3 RPM mien phi (~60 phut/100 cau).
         has_gemini_key = bool(
             (os.environ.get("GEMINI_API_KEY") or "").strip()
             or (os.environ.get("GEMINI_BACKUP_API_KEY") or "").strip()
         )
-        engine_chain = ["edge", "gemini", "gtts"] if has_gemini_key else ["edge", "gtts"]
+        use_gemini_fallback = has_gemini_key and len(segments) <= 35
+        engine_chain = ["edge", "gemini", "gtts"] if use_gemini_fallback else ["edge", "gtts"]
 
     raw_clips: list[tuple[int, SubtitleSegment, Path]] = []
     used_engine = engine_chain[0]
