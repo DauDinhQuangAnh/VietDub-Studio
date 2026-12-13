@@ -392,12 +392,26 @@ def convert_to_vertical_9x16(input_video: Path, output_video: Path) -> Path:
     return output_video
 
 
-def _upload_video_chunks(upload_url: str, video_path: Path, chunk_size: int) -> None:
+def _upload_video_chunks(
+    upload_url: str,
+    video_path: Path,
+    chunk_size: int,
+    total_chunk_count: int | None = None,
+) -> None:
+    """Tai video len TikTok theo dung chuan Content Posting API v2:
+    `total_chunk_count = floor(file_size / chunk_size)`, cac chunk dau dai dung
+    `chunk_size`, va CHUNK CUOI CUNG gop luon phan du (`chunk_size`..`2*chunk_size-1`)
+    de khong bi HTTP 416 Range Not Satisfiable.
+    """
     file_size = video_path.stat().st_size
+    chunks = total_chunk_count or max(1, file_size // chunk_size)
     with open(video_path, "rb") as f:
         offset = 0
-        while offset < file_size:
-            data = f.read(chunk_size)
+        for idx in range(chunks):
+            read_size = (file_size - offset) if idx == chunks - 1 else chunk_size
+            data = f.read(read_size)
+            if not data:
+                break
             end = offset + len(data) - 1
             req = urllib.request.Request(
                 upload_url,
@@ -489,7 +503,7 @@ def publish_video_to_tiktok(
             raise RuntimeError(f"Phản hồi TikTok thiếu upload_url/publish_id: {init_resp}")
 
         _report(f"Đang tải tệp video lên TikTok ({mb:.1f} MB)...", 80)
-        _upload_video_chunks(upload_url, upload_path, chunk_size)
+        _upload_video_chunks(upload_url, upload_path, chunk_size, total_chunk_count)
         _report("Đã đẩy video lên TikTok thành công!", 100)
         return {
             "publish_id": publish_id,
