@@ -1,5 +1,66 @@
 // Phai khop api/api_schemas.py va docs/ARCHITECTURE_V3.md.
 
+export interface JobConfigSummaryOut {
+  execution_mode: string;
+  input_mode: string;
+  source_url: string | null;
+  source_quality: string | null;
+  source_language: string | null;
+  target_language: string;
+  trim_seconds: number | null;
+  dubbing_enabled: boolean;
+  voice: string | null;
+  custom_voice_id: string | null;
+  rate_percent: number;
+  pitch_hz: number;
+  pronunciation_domains: string[];
+  burn_in: boolean;
+  subtitle_animation: string;
+  subtitle_font: string;
+  subtitle_font_size: number;
+  subtitle_highlight_color: string;
+  subtitle_box_width_pct: number;
+  original_volume: number;
+  dub_volume: number;
+  ducking: boolean;
+  broadcast_mastering: boolean;
+  output_format: string;
+  render_quality: string;
+  tiktok_auto_publish: boolean;
+  tiktok_mode: string | null;
+  parent_job_id: string | null;
+  root_job_id: string | null;
+  parent_filename: string | null;
+}
+
+export interface JobVersionOut {
+  version: number;
+  job_id: string;
+  filename: string;
+  status: string;
+  created_at: string;
+  is_current: boolean;
+  parent_job_id: string | null;
+  config_summary: JobConfigSummaryOut | null;
+}
+
+export interface JobConfigOut {
+  job_id: string;
+  filename: string;
+  status: string;
+  created_at: string;
+  available: boolean;
+  can_reuse_source: boolean;
+  source_mode: string;
+  source_url: string | null;
+  source_file_exists: boolean;
+  parent_job_id: string | null;
+  root_job_id: string | null;
+  options: JobOptions | null;
+  summary: JobConfigSummaryOut | null;
+  versions: JobVersionOut[];
+}
+
 export interface JobOut {
   id: string;
   filename: string;
@@ -10,6 +71,7 @@ export interface JobOut {
   error_message: string | null;
   created_at: string;
   updated_at: string;
+  config_summary?: JobConfigSummaryOut | null;
 }
 
 export interface FileOut {
@@ -203,6 +265,13 @@ export interface JobOptions {
     privacy_level: "SELF_ONLY" | "PUBLIC_TO_EVERYONE" | "MUTUAL_FOLLOW_FRIENDS";
     convert_vertical: boolean;
     title?: string;
+  };
+  meta?: {
+    parent_job_id?: string;
+    root_job_id?: string;
+    parent_filename?: string;
+    version?: number;
+    recreated_at?: string;
   };
 }
 

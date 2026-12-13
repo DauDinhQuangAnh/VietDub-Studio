@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import NavBar from "../components/AppNavigation";
+import JobConfigHistoryCard from "../components/JobConfigHistoryCard";
 import StageProgress from "../components/JobProgress";
 import JobStageLogs, { type JobLogsResponse } from "../components/JobStageLogs";
 import QualityScorecard from "../components/QualityScorecard";
@@ -243,22 +244,40 @@ export default function JobDetail() {
             <h1 className="mt-1.5 break-all text-2xl font-extrabold tracking-tight text-ink">
               {job.filename}
             </h1>
-            <p className="mt-1 text-xs text-ink-soft">
-              {STATUS_LABELS[job.status]} · Tạo lúc {new Date(job.created_at).toLocaleString("vi-VN")}
-            </p>
-          </div>
-          {job.status === "done" && (
-            <div className="flex shrink-0 gap-2">
-              <Link to={`/studio/jobs/${id}/edit`} className="btn-ghost">
-                Sửa phụ đề & Lồng tiếng lại
-              </Link>
-              {resultVideo && (
-                <a href={fileUrl(id, resultVideo.name)} download className="btn-primary">
-                  Tải video ({(resultVideo.size_bytes / 1024 / 1024).toFixed(1)} MB)
-                </a>
+            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-ink-soft">
+              <span>
+                {STATUS_LABELS[job.status]} · Tạo lúc {new Date(job.created_at).toLocaleString("vi-VN")}
+              </span>
+              {job.config_summary?.parent_job_id && (
+                <Link
+                  to={`/studio/jobs/${job.config_summary.parent_job_id}`}
+                  className="rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-100"
+                >
+                  ↳ Tạo lại từ bản trước
+                </Link>
               )}
             </div>
-          )}
+          </div>
+          <div className="flex shrink-0 flex-wrap gap-2">
+            <Link
+              to={`/studio/new?fromJob=${encodeURIComponent(id)}`}
+              className="btn-ghost"
+            >
+              ✏️ Chỉnh cấu hình & Tạo lại
+            </Link>
+            {job.status === "done" && (
+              <>
+                <Link to={`/studio/jobs/${id}/edit`} className="btn-ghost">
+                  Sửa phụ đề
+                </Link>
+                {resultVideo && (
+                  <a href={fileUrl(id, resultVideo.name)} download className="btn-primary">
+                    Tải video ({(resultVideo.size_bytes / 1024 / 1024).toFixed(1)} MB)
+                  </a>
+                )}
+              </>
+            )}
+          </div>
         </div>
 
         {(job.status === "queued" || job.status === "running") && (
@@ -352,6 +371,10 @@ export default function JobDetail() {
               )}
 
               {qualityReport?.available && <QualityScorecard report={qualityReport} />}
+
+              <div className="mt-6">
+                <JobConfigHistoryCard jobId={id} />
+              </div>
             </div>
 
             {/* Right: TikTok Publish + Subtitle Groups */}
@@ -621,6 +644,11 @@ export default function JobDetail() {
                 )}
               </div>
             </aside>
+          </div>
+        )}
+        {job.status !== "done" && (
+          <div className="mt-6">
+            <JobConfigHistoryCard jobId={id} />
           </div>
         )}
       </main>

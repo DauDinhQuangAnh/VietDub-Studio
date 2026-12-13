@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
 import NavBar from "../components/AppNavigation";
+import JobConfigHistoryCard from "../components/JobConfigHistoryCard";
 import StageProgress from "../components/JobProgress";
 import Spinner from "../components/Spinner";
 import { api, ApiError } from "../lib/api_client";
@@ -13,7 +14,12 @@ import {
   type JobOut,
   type SubtitleAnimationId,
 } from "../lib/api_models";
-import { STATUS_LABELS } from "../lib/job_options";
+import {
+  animationDisplayName,
+  languageName,
+  STATUS_LABELS,
+  voiceDisplayName,
+} from "../lib/job_options";
 
 const STATUS_STYLE: Record<string, { badge: string; dot: string }> = {
   queued: { badge: "bg-amber-50 text-amber-700 ring-1 ring-amber-200", dot: "bg-amber-500" },
@@ -106,6 +112,7 @@ export default function Studio() {
   const queryClient = useQueryClient();
   const [filter, setFilter] = useState("all");
   const [search, setSearch] = useState("");
+  const [expandedConfigJobId, setExpandedConfigJobId] = useState<string | null>(null);
   const [heroMode, setHeroMode] = useState<HeroMode>("single");
   const [quickUrl, setQuickUrl] = useState("");
 
@@ -707,6 +714,64 @@ export default function Studio() {
                     <p className="mt-1 text-xs text-ink-soft">
                       Tạo lúc {new Date(job.created_at).toLocaleString("vi-VN")}
                     </p>
+                    {job.config_summary && (
+                      <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <span className="rounded-md bg-slate-100 px-2 py-0.5 font-semibold text-slate-700">
+                          {job.config_summary.execution_mode === "GPU_LOCAL"
+                            ? "🖥️ GPU Local"
+                            : "⚡ Cloud AI"}
+                        </span>
+                        <span className="rounded-md bg-slate-100 px-2 py-0.5 font-medium text-slate-700">
+                          {job.config_summary.source_language
+                            ? languageName(job.config_summary.source_language)
+                            : "Tự nhận"}{" "}
+                          →{" "}
+                          {job.config_summary.dubbing_enabled
+                            ? languageName(job.config_summary.target_language)
+                            : "Phụ đề"}
+                        </span>
+                        {job.config_summary.dubbing_enabled && (
+                          <span className="rounded-md bg-orange-50 px-2 py-0.5 font-medium text-orange-800 ring-1 ring-orange-200/70">
+                            🎙️ {voiceDisplayName(job.config_summary.voice, job.config_summary.custom_voice_id)}
+                          </span>
+                        )}
+                        <span
+                          className={
+                            "inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium " +
+                            (job.config_summary.burn_in
+                              ? "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200/70"
+                              : "bg-slate-100 text-slate-600")
+                          }
+                        >
+                          {job.config_summary.burn_in ? (
+                            <>
+                              <span
+                                className="h-2 w-2 rounded-full"
+                                style={{
+                                  backgroundColor:
+                                    job.config_summary.subtitle_highlight_color || "#FACC15",
+                                }}
+                              />
+                              Hardsub: {animationDisplayName(job.config_summary.subtitle_animation)} ·{" "}
+                              {job.config_summary.subtitle_font}{" "}
+                              {job.config_summary.subtitle_font_size}px
+                            </>
+                          ) : (
+                            "Phụ đề rời"
+                          )}
+                        </span>
+                        {job.config_summary.trim_seconds && (
+                          <span className="rounded-md bg-amber-50 px-2 py-0.5 font-medium text-amber-800 ring-1 ring-amber-200/70">
+                            ✂️ Cắt thử {job.config_summary.trim_seconds}s
+                          </span>
+                        )}
+                        {job.config_summary.parent_job_id && (
+                          <span className="rounded-md bg-indigo-50 px-2 py-0.5 font-semibold text-indigo-700 ring-1 ring-indigo-200/70">
+                            ↳ Bản chỉnh lại
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -726,6 +791,26 @@ export default function Studio() {
                         Chi tiết
                       </Link>
                     )}
+                    <button
+                      type="button"
+                      className={
+                        "btn-ghost px-3 py-1.5 text-xs " +
+                        (expandedConfigJobId === job.id
+                          ? "border-primary bg-primary-soft text-primary"
+                          : "")
+                      }
+                      onClick={() =>
+                        setExpandedConfigJobId((curr) => (curr === job.id ? null : job.id))
+                      }
+                    >
+                      {expandedConfigJobId === job.id ? "Ẩn cấu hình" : "Xem cấu hình"}
+                    </button>
+                    <Link
+                      to={`/studio/new?fromJob=${encodeURIComponent(job.id)}`}
+                      className="btn-ghost px-3 py-1.5 text-xs font-semibold text-primary hover:border-primary/50"
+                    >
+                      ✏️ Chỉnh & Tạo lại
+                    </Link>
                     {job.status === "done" && (
                       <Link
                         to={`/studio/jobs/${job.id}/edit`}
@@ -759,6 +844,12 @@ export default function Studio() {
                     </button>
                   </div>
                 </div>
+
+                {expandedConfigJobId === job.id && (
+                  <div className="mt-4 border-t border-line/70 pt-4">
+                    <JobConfigHistoryCard jobId={job.id} />
+                  </div>
+                )}
 
                 {(job.status === "queued" || job.status === "running") && (
                   <div className="mt-4 border-t border-line/70 pt-3.5">

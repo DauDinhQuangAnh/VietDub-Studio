@@ -115,3 +115,42 @@ export const PRONUNCIATION_DOMAIN_CHOICES: { id: string; label: string; icon: st
   { id: "fashion", label: "Thời trang / Làm đẹp / Chăm sóc da", icon: "💄", category: "Văn hóa & Đời sống" },
   { id: "culinary", label: "Ẩm thực / Nấu ăn / Nhà hàng", icon: "☕", category: "Văn hóa & Đời sống" },
 ];
+
+export const VOICE_LABELS: Record<string, string> = {
+  "vi-preset:tiktok_review": "NamMinh · Review Công Nghệ TikTok",
+  "vi-preset:podcast": "NamMinh · Podcast Trầm Ấm",
+  "vi-preset:storyteller": "NamMinh · Kể Chuyện / Tài Liệu",
+  "vi-preset:finance_news": "NamMinh · Phân Tích Chuyên Gia",
+  "vi-VN-NamMinhNeural": "NamMinh Neural (Chuẩn)",
+  "gemini:Charon": "Gemini Studio · Charon (Podcast trầm)",
+  "gemini:Fenrir": "Gemini Studio · Fenrir (Review mạnh mẽ)",
+  "gemini:Orus": "Gemini Studio · Orus (Bản tin chuyên sâu)",
+  "gemini:Puck": "Gemini Studio · Puck (Nhanh năng lượng)",
+  "gemini:Enceladus": "Gemini Studio · Enceladus (Truyền cảm)",
+  "en-US-AndrewMultilingualNeural": "Andrew Multilingual (Nam)",
+  "en-US-BrianMultilingualNeural": "Brian Multilingual (Nam)",
+};
+
+export function voiceDisplayName(voiceId?: string | null, customVoiceId?: string | null): string {
+  if (customVoiceId) return `Giọng nhân bản (${customVoiceId.slice(0, 8)})`;
+  if (!voiceId) return "NamMinh (Mặc định)";
+  return VOICE_LABELS[voiceId] ?? voiceId;
+}
+
+export const ANIMATION_LABELS: Record<string, string> = {
+  classic: "Cổ điển",
+  karaoke_pop: "Karaoke Pop",
+  hormozi_bold: "Hormozi Bold",
+  typewriter_tech: "Tech Slide",
+  cinema_fade: "Cinema Fade",
+  neon_glow: "Neon Glow",
+};
+
+export function animationDisplayName(id?: string | null): string {
+  if (!id) return "Cổ điển";
+  return ANIMATION_LABELS[id] ?? id;
+}
+
+export function renderQualityLabel(q?: string | null): string {
+  return RENDER_QUALITY_CHOICES.find((item) => item.value === q)?.label ?? q ?? "Cân bằng";
+}

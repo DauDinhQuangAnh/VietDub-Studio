@@ -1,0 +1,598 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+
+import Spinner from "./Spinner";
+import { api, ApiError } from "../lib/api_client";
+import type { JobConfigOut, JobOut } from "../lib/api_models";
+import {
+  animationDisplayName,
+  languageName,
+  PRONUNCIATION_DOMAIN_CHOICES,
+  renderQualityLabel,
+  STATUS_LABELS,
+  voiceDisplayName,
+} from "../lib/job_options";
+
+interface Props {
+  jobId: string;
+}
+
+function parsePairLines(raw?: string): Array<{ left: string; right: string }> {
+  if (!raw?.trim()) return [];
+  return raw
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.includes("="))
+    .map((line) => {
+      const idx = line.indexOf("=");
+      return { left: line.slice(0, idx).trim(), right: line.slice(idx + 1).trim() };
+    })
+    .filter((p) => p.left && p.right);
+}
+
+export default function JobConfigHistoryCard({ jobId }: Props) {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [showRawJson, setShowRawJson] = useState(false);
+  const [showGlossary, setShowGlossary] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [rerunError, setRerunError] = useState<string | null>(null);
+
+  const { data: config, isLoading } = useQuery({
+    queryKey: ["job-config", jobId],
+    queryFn: () => api.get<JobConfigOut>(`/api/jobs/${jobId}/config`),
+    enabled: Boolean(jobId),
+  });
+
+  const rerunExact = useMutation({
+    mutationFn: () => api.post<JobOut>(`/api/jobs/${jobId}/rerun`, {}),
+    onMutate: () => setRerunError(null),
+    onSuccess: (newJob) => {
+      queryClient.invalidateQueries({ queryKey: ["jobs"] });
+      navigate(`/studio/jobs/${newJob.id}`);
+    },
+    onError: (err) => {
+      setRerunError(err instanceof ApiError ? err.message : "Không thể chạy lại tác vụ này.");
+    },
+  });
+
+  const copyText = async (key: string, value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedKey(key);
+      window.setTimeout(() => setCopiedKey(null), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
+  if (isLoading) {
+    return (
+      <section className="card animate-pulse">
+        <div className="h-5 w-56 rounded bg-slate-200" />
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <div className="h-24 rounded-xl bg-slate-100" />
+          <div className="h-24 rounded-xl bg-slate-100" />
+        </div>
+      </section>
+    );
+  }
+
+  if (!config || !config.available || !config.options) {
+    return (
+      <section className="card">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-bold text-ink">Lịch sử cấu hình video</h2>
+            <p className="mt-0.5 text-xs text-ink-soft">
+              Tác vụ này không có tệp lưu cấu hình <code>job_config.json</code> (được tạo từ phiên bản cũ).
+            </p>
+          </div>
+          <Link to="/studio/new" className="btn-ghost px-3 py-1.5 text-xs">
+            + Tạo tác vụ mới
+          </Link>
+        </div>
+      </section>
+    );
+  }
+
+  const opts = config.options;
+  const style = opts.subtitle?.style;
+  const domains = opts.translation?.pronunciation_domains ?? [];
+  const domainMeta = domains.map((id) => {
+    const found = PRONUNCIATION_DOMAIN_CHOICES.find((d) => d.id === id);
+    return found ? `${found.icon} ${found.label}` : id;
+  });
+  const glossaryPairs = parsePairLines(opts.translation?.glossary);
+  const pronPairs = parsePairLines(opts.translation?.pronunciation);
+  const fontStyles: string[] = [];
+  if (style?.font_weight === "bold") fontStyles.push("Đậm (B)");
+  else if (style?.font_weight === "normal") fontStyles.push("Thường");
+  else fontStyles.push("Tự động theo hiệu ứng");
+  if (style?.italic) fontStyles.push("Nghiêng (I)");
+  if (style?.uppercase) fontStyles.push("IN HOA (AA)");
+
+  const editUrl = `/studio/new?fromJob=${encodeURIComponent(jobId)}`;
+
+  return (
+    <section className="card space-y-5">
+      {/* Header + Primary Actions */}
+      <div className="flex flex-col gap-3 border-b border-line pb-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-base font-extrabold text-ink">
+              Lịch sử cấu hình đã dùng cho video này
+            </h2>
+            {config.parent_job_id && (
+              <Link
+                to={`/studio/jobs/${config.parent_job_id}`}
+                className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-100"
+              >
+                ↳ Tạo lại từ bản trước
+              </Link>
+            )}
+          </div>
+          <p className="mt-0.5 text-xs text-ink-soft">
+            Mọi thông số giọng đọc, dịch thuật, phông chữ, hiệu ứng phụ đề và âm thanh đều được lưu lại đầy đủ để bạn đối chiếu hoặc chỉnh sửa tạo bản mới.
+          </p>
+        </div>
+
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <Link to={editUrl} className="btn-primary px-3.5 py-2 text-xs">
+            ✏️ Chỉnh cấu hình & Tạo lại
+          </Link>
+          <button
+            type="button"
+            disabled={rerunExact.isPending || !config.can_reuse_source}
+            onClick={() => rerunExact.mutate()}
+            title={
+              config.can_reuse_source
+                ? "Tạo bản mới chạy lại đúng nguyên cấu hình này"
+                : "Không còn tệp nguồn gốc để chạy lại trực tiếp"
+            }
+            className="btn-ghost px-3 py-2 text-xs"
+          >
+            {rerunExact.isPending && <Spinner className="h-3.5 w-3.5" />}
+            ↻ Chạy lại y nguyên
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowRawJson((v) => !v)}
+            className="btn-ghost px-2.5 py-2 text-xs text-ink-soft"
+          >
+            {showRawJson ? "Ẩn JSON" : "{ } JSON"}
+          </button>
+        </div>
+      </div>
+
+      {rerunError && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800">
+          {rerunError}
+        </div>
+      )}
+
+      {!config.can_reuse_source && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+          Tệp nguồn tải lên ban đầu không còn lưu trên máy. Bạn vẫn có thể bấm{" "}
+          <strong>Chỉnh cấu hình & Tạo lại</strong> để giữ nguyên toàn bộ cài đặt giọng đọc / phụ đề và chỉ cần chọn lại tệp video ở Bước 1.
+        </div>
+      )}
+
+      {/* Structured 5-Section Config Breakdown Grid */}
+      <div className="grid gap-3.5 md:grid-cols-2">
+        {/* 1. Source & Engine */}
+        <div className="rounded-xl border border-line bg-slate-50/70 p-4">
+          <div className="mb-2.5 flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-ink-soft">
+              1. Nguồn & Động cơ xử lý
+            </span>
+            <Link
+              to={`${editUrl}&step=source`}
+              className="text-[11px] font-semibold text-primary hover:underline"
+            >
+              Chỉnh bước này →
+            </Link>
+          </div>
+          <dl className="space-y-1.5 text-xs">
+            <div className="flex justify-between gap-2">
+              <dt className="text-ink-soft">Động cơ AI:</dt>
+              <dd className="font-semibold text-ink">
+                {opts.execution_mode === "GPU_LOCAL"
+                  ? "🖥️ GPU trên máy (Local)"
+                  : "⚡ Cloud Free API (Groq + Gemini)"}
+              </dd>
+            </div>
+            <div className="flex justify-between gap-2">
+              <dt className="text-ink-soft">Loại nguồn:</dt>
+              <dd className="font-semibold text-ink">
+                {config.source_mode === "download"
+                  ? `Tải từ URL (${opts.source?.download?.quality || "best"})`
+                  : config.source_file_exists
+                    ? "Tệp tải lên (còn tệp gốc)"
+                    : "Tệp tải lên (đã dọn tệp gốc)"}
+              </dd>
+            </div>
+            {config.source_url && (
+              <div className="pt-1">
+                <dt className="mb-1 text-ink-soft">Đường dẫn gốc:</dt>
+                <dd className="flex items-center gap-1.5 rounded-lg border border-line bg-white px-2.5 py-1.5">
+                  <a
+                    href={config.source_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="min-w-0 flex-1 truncate font-mono text-[11px] text-primary hover:underline"
+                    title={config.source_url}
+                  >
+                    {config.source_url}
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => copyText("url", config.source_url!)}
+                    className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-200"
+                  >
+                    {copiedKey === "url" ? "Đã copy" : "Copy"}
+                  </button>
+                </dd>
+              </div>
+            )}
+            <div className="flex justify-between gap-2">
+              <dt className="text-ink-soft">Ngôn ngữ:</dt>
+              <dd className="font-semibold text-ink">
+                {opts.source?.source_language
+                  ? languageName(opts.source.source_language)
+                  : "Tự nhận diện"}{" "}
+                →{" "}
+                {opts.dubbing?.enabled
+                  ? languageName(opts.dubbing.target_language || "vi")
+                  : "Chỉ phụ đề"}
+              </dd>
+            </div>
+            <div className="flex justify-between gap-2">
+              <dt className="text-ink-soft">Phạm vi cắt:</dt>
+              <dd className="font-semibold text-ink">
+                {opts.source?.trim_seconds
+                  ? `Chạy thử ${opts.source.trim_seconds} giây đầu`
+                  : "Toàn bộ video"}
+              </dd>
+            </div>
+          </dl>
+        </div>
+
+        {/* 2. Voice & Dubbing */}
+        <div className="rounded-xl border border-line bg-slate-50/70 p-4">
+          <div className="mb-2.5 flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-ink-soft">
+              2. Giọng đọc & Lồng tiếng
+            </span>
+            <Link
+              to={`${editUrl}&step=voice`}
+              className="text-[11px] font-semibold text-primary hover:underline"
+            >
+              Đổi giọng →
+            </Link>
+          </div>
+          <dl className="space-y-1.5 text-xs">
+            <div className="flex justify-between gap-2">
+              <dt className="text-ink-soft">Trạng thái lồng tiếng:</dt>
+              <dd className="font-semibold text-ink">
+                {opts.dubbing?.enabled ? "Bật" : "Tắt (chỉ xuất phụ đề)"}
+              </dd>
+            </div>
+            <div className="flex justify-between gap-2">
+              <dt className="text-ink-soft">Giọng đọc:</dt>
+              <dd className="text-right font-semibold text-ink">
+                {voiceDisplayName(opts.dubbing?.voice, opts.dubbing?.custom_voice_id)}
+              </dd>
+            </div>
+            <div className="flex justify-between gap-2">
+              <dt className="text-ink-soft">Tốc độ / Cao độ:</dt>
+              <dd className="font-mono font-semibold text-ink">
+                {(opts.dubbing?.rate_percent ?? 0) >= 0 ? "+" : ""}
+                {opts.dubbing?.rate_percent ?? 0}% ·{" "}
+                {(opts.dubbing?.pitch_hz ?? 0) >= 0 ? "+" : ""}
+                {opts.dubbing?.pitch_hz ?? 0}Hz
+              </dd>
+            </div>
+            <div className="flex justify-between gap-2">
+              <dt className="text-ink-soft">Mã giọng (ID):</dt>
+              <dd className="font-mono text-[11px] text-ink-soft">
+                {opts.dubbing?.custom_voice_id || opts.dubbing?.voice || "mặc định"}
+              </dd>
+            </div>
+          </dl>
+        </div>
+
+        {/* 3. Translation & Pronunciation */}
+        <div className="rounded-xl border border-line bg-slate-50/70 p-4">
+          <div className="mb-2.5 flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-ink-soft">
+              3. Dịch thuật & Thuật ngữ
+            </span>
+            <Link
+              to={`${editUrl}&step=translate`}
+              className="text-[11px] font-semibold text-primary hover:underline"
+            >
+              Chỉnh dịch →
+            </Link>
+          </div>
+          <dl className="space-y-2 text-xs">
+            <div className="flex justify-between gap-2">
+              <dt className="text-ink-soft">Ngắt dòng phụ đề:</dt>
+              <dd className="font-semibold text-ink">
+                Tối đa {opts.translation?.max_chars_per_line ?? 42} ký tự ·{" "}
+                {opts.translation?.max_lines ?? 2} dòng
+              </dd>
+            </div>
+            <div>
+              <dt className="mb-1 text-ink-soft">Lĩnh vực phát âm ({domainMeta.length}):</dt>
+              <dd className="flex flex-wrap gap-1">
+                {domainMeta.length > 0 ? (
+                  domainMeta.map((label) => (
+                    <span
+                      key={label}
+                      className="rounded-full bg-white px-2 py-0.5 text-[11px] font-medium text-ink ring-1 ring-line"
+                    >
+                      {label}
+                    </span>
+                  ))
+                ) : (
+                  <span className="text-ink-soft">Mặc định (Công nghệ thông tin)</span>
+                )}
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <dt className="text-ink-soft">Từ điển / Cách đọc riêng:</dt>
+              <dd className="flex items-center gap-2 font-semibold text-ink">
+                <span>
+                  {glossaryPairs.length} thuật ngữ · {pronPairs.length} cách đọc
+                </span>
+                {(glossaryPairs.length > 0 || pronPairs.length > 0) && (
+                  <button
+                    type="button"
+                    onClick={() => setShowGlossary((v) => !v)}
+                    className="text-[11px] font-semibold text-primary hover:underline"
+                  >
+                    {showGlossary ? "Ẩn" : "Xem"}
+                  </button>
+                )}
+              </dd>
+            </div>
+            {showGlossary && (glossaryPairs.length > 0 || pronPairs.length > 0) && (
+              <div className="max-h-32 space-y-1 overflow-y-auto rounded-lg border border-line bg-white p-2 font-mono text-[11px] text-slate-700">
+                {glossaryPairs.map((p, idx) => (
+                  <div key={`g-${idx}`}>
+                    <span className="text-slate-400">[Dịch]</span> {p.left} ={" "}
+                    <strong>{p.right}</strong>
+                  </div>
+                ))}
+                {pronPairs.map((p, idx) => (
+                  <div key={`p-${idx}`}>
+                    <span className="text-slate-400">[Đọc]</span> {p.left} ={" "}
+                    <strong>{p.right}</strong>
+                  </div>
+                ))}
+              </div>
+            )}
+          </dl>
+        </div>
+
+        {/* 4. Subtitle & Animation */}
+        <div className="rounded-xl border border-line bg-slate-50/70 p-4">
+          <div className="mb-2.5 flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-ink-soft">
+              4. Phụ đề & Hiệu ứng động
+            </span>
+            <Link
+              to={`${editUrl}&step=subtitle`}
+              className="text-[11px] font-semibold text-primary hover:underline"
+            >
+              Chỉnh phụ đề →
+            </Link>
+          </div>
+          <dl className="space-y-1.5 text-xs">
+            <div className="flex justify-between gap-2">
+              <dt className="text-ink-soft">Gắn phụ đề cứng (Hardsub):</dt>
+              <dd className="font-semibold text-ink">
+                {opts.subtitle?.burn_in ? (
+                  <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] text-emerald-800">
+                    Bật — gắn trực tiếp vào video
+                  </span>
+                ) : (
+                  <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[11px] text-slate-700">
+                    Tắt — chỉ xuất tệp phụ đề rời
+                  </span>
+                )}
+              </dd>
+            </div>
+            <div className="flex justify-between gap-2">
+              <dt className="text-ink-soft">Hiệu ứng & Màu nhấn:</dt>
+              <dd className="inline-flex items-center gap-1.5 font-semibold text-ink">
+                <span>{animationDisplayName(style?.animation)}</span>
+                <span
+                  className="inline-block h-3.5 w-3.5 rounded-full border border-slate-300"
+                  style={{ backgroundColor: style?.highlight_color || "#FACC15" }}
+                  title={style?.highlight_color || "#FACC15"}
+                />
+                <span className="font-mono text-[11px] text-ink-soft">
+                  {style?.highlight_color || "#FACC15"}
+                </span>
+              </dd>
+            </div>
+            <div className="flex justify-between gap-2">
+              <dt className="text-ink-soft">Phông chữ & Cỡ chữ:</dt>
+              <dd className="font-semibold text-ink">
+                {style?.font || "Arial"} · {style?.font_size ?? 48}px
+              </dd>
+            </div>
+            <div className="flex justify-between gap-2">
+              <dt className="text-ink-soft">Kiểu chữ:</dt>
+              <dd className="font-semibold text-ink">{fontStyles.join(" · ")}</dd>
+            </div>
+            <div className="flex justify-between gap-2">
+              <dt className="text-ink-soft">Chiều ngang & Vị trí:</dt>
+              <dd className="font-mono font-semibold text-ink">
+                Ngang {Math.round(style?.box_width_pct ?? 84)}% · X{" "}
+                {Math.round(style?.position_x ?? 50)}% · Y {Math.round(style?.position_y ?? 90)}%
+              </dd>
+            </div>
+            <div className="flex justify-between gap-2">
+              <dt className="text-ink-soft">Màu chữ / Hộp nền:</dt>
+              <dd className="inline-flex items-center gap-2 font-mono text-[11px] text-ink">
+                <span className="inline-flex items-center gap-1">
+                  <span
+                    className="h-3 w-3 rounded border border-slate-300"
+                    style={{ backgroundColor: style?.text_color || "#FFFFFF" }}
+                  />
+                  {style?.text_color || "#FFFFFF"}
+                </span>
+                <span>·</span>
+                <span>{style?.opaque_box ? "Có hộp nền đặc" : "Không hộp nền"}</span>
+              </dd>
+            </div>
+          </dl>
+        </div>
+
+        {/* 5. Audio, Output & TikTok (Full width) */}
+        <div className="rounded-xl border border-line bg-slate-50/70 p-4 md:col-span-2">
+          <div className="mb-2.5 flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-ink-soft">
+              5. Phối âm, Chất lượng xuất & Tự động đăng TikTok
+            </span>
+            <Link
+              to={`${editUrl}&step=audio`}
+              className="text-[11px] font-semibold text-primary hover:underline"
+            >
+              Chỉnh âm thanh & xuất →
+            </Link>
+          </div>
+          <div className="grid gap-3 text-xs sm:grid-cols-3">
+            <div className="rounded-lg bg-white p-3 ring-1 ring-line/70">
+              <p className="text-[11px] text-ink-soft">Phối âm lượng</p>
+              <p className="mt-0.5 font-semibold text-ink">
+                Âm gốc {Math.round((opts.audio?.original_volume ?? 0) * 100)}% · Giọng{" "}
+                {Math.round((opts.audio?.dub_volume ?? 1) * 100)}%
+              </p>
+              <p className="mt-0.5 text-[11px] text-ink-soft">
+                {opts.audio?.ducking ? "✓ Ducking giảm nền" : "Không ducking"} ·{" "}
+                {(opts.audio?.broadcast_mastering ?? true) ? "✓ Broadcast -14 LUFS" : "Không master"}
+              </p>
+            </div>
+            <div className="rounded-lg bg-white p-3 ring-1 ring-line/70">
+              <p className="text-[11px] text-ink-soft">Định dạng & Dựng hình</p>
+              <p className="mt-0.5 font-semibold text-ink">
+                {(opts.output?.format || "mp4").toUpperCase()} · Chất lượng{" "}
+                {renderQualityLabel(opts.output?.quality)}
+              </p>
+              <p className="mt-0.5 text-[11px] text-ink-soft">
+                Tạo lúc {new Date(config.created_at).toLocaleString("vi-VN")}
+              </p>
+            </div>
+            <div className="rounded-lg bg-white p-3 ring-1 ring-line/70">
+              <p className="text-[11px] text-ink-soft">Tự động đăng TikTok</p>
+              <p className="mt-0.5 font-semibold text-ink">
+                {opts.tiktok?.auto_publish
+                  ? `Bật (${opts.tiktok.mode === "inbox" ? "Hộp thư / Nháp" : opts.tiktok.privacy_level})`
+                  : "Tắt (đăng thủ công hoặc hẹn giờ)"}
+              </p>
+              <p className="mt-0.5 text-[11px] text-ink-soft">
+                {opts.tiktok?.auto_publish
+                  ? opts.tiktok.convert_vertical
+                    ? "Tự chuyển khung dọc 9:16"
+                    : "Giữ khung ngang gốc"
+                  : "Có thể chia phần & hẹn giờ ở cột bên phải"}
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Related Recreated Versions Timeline */}
+      {config.versions.length > 1 && (
+        <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/40 p-4">
+          <div className="mb-2.5 flex items-center justify-between gap-2">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-indigo-900">
+              Lịch sử các phiên bản của video này ({config.versions.length} bản)
+            </h3>
+            <span className="text-[11px] text-indigo-700">
+              Bấm vào từng bản để so sánh & xem lại video
+            </span>
+          </div>
+          <div className="space-y-1.5">
+            {config.versions.map((ver) => {
+              const s = ver.config_summary;
+              return (
+                <Link
+                  key={ver.job_id}
+                  to={`/studio/jobs/${ver.job_id}`}
+                  className={
+                    "flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs transition " +
+                    (ver.is_current
+                      ? "border-indigo-400 bg-white font-semibold text-ink shadow-xs"
+                      : "border-transparent bg-white/70 text-ink-soft hover:border-indigo-200 hover:bg-white hover:text-ink")
+                  }
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className={
+                        "rounded-md px-1.5 py-0.5 font-mono text-[11px] font-bold " +
+                        (ver.is_current
+                          ? "bg-indigo-600 text-white"
+                          : "bg-slate-200 text-slate-700")
+                      }
+                    >
+                      v{ver.version}
+                    </span>
+                    <span className="text-ink">
+                      {new Date(ver.created_at).toLocaleString("vi-VN", {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                        day: "2-digit",
+                        month: "2-digit",
+                      })}
+                    </span>
+                    {s && (
+                      <span className="text-[11px] text-ink-soft">
+                        {voiceDisplayName(s.voice, s.custom_voice_id)} ·{" "}
+                        {s.burn_in
+                          ? `${animationDisplayName(s.subtitle_animation)} (${s.subtitle_font} ${s.subtitle_font_size}px)`
+                          : "Phụ đề rời"}
+                      </span>
+                    )}
+                    {ver.is_current && (
+                      <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-bold text-indigo-800">
+                        Đang xem
+                      </span>
+                    )}
+                  </div>
+                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                    {STATUS_LABELS[ver.status] ?? ver.status}
+                  </span>
+                </Link>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Collapsible Raw JSON Inspector */}
+      {showRawJson && (
+        <div className="overflow-hidden rounded-xl border border-slate-800 bg-slate-950 text-slate-100">
+          <div className="flex items-center justify-between border-b border-slate-800 bg-slate-900 px-3.5 py-2 text-[11px]">
+            <span className="font-mono text-slate-300">job_config.json</span>
+            <button
+              type="button"
+              onClick={() => copyText("json", JSON.stringify(opts, null, 2))}
+              className="rounded bg-slate-800 px-2 py-0.5 font-semibold text-slate-200 hover:bg-slate-700"
+            >
+              {copiedKey === "json" ? "✓ Đã sao chép JSON" : "Sao chép JSON"}
+            </button>
+          </div>
+          <pre className="max-h-72 overflow-auto p-3.5 font-mono text-[11px] leading-relaxed text-emerald-300">
+            {JSON.stringify(opts, null, 2)}
+          </pre>
+        </div>
+      )}
+    </section>
+  );
+}

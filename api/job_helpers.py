@@ -1,15 +1,17 @@
-"""Pure-Python helpers for batch job creation and quality report loading."""
+"""Pure-Python helpers for batch job creation, config history, and quality reports."""
 
 from __future__ import annotations
 
 import copy
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
 MAX_BATCH_URLS = 15
 QUALITY_REPORT_FILENAME = "quality_report.json"
+JOB_CONFIG_FILENAME = "job_config.json"
 
 
 def normalize_batch_urls(urls: list[str]) -> list[str]:
@@ -64,3 +66,151 @@ def read_quality_report(output_dir: Path) -> dict[str, Any]:
     if not isinstance(data, dict):
         return {"available": False}
     return {**data, "available": True}
+
+
+def read_job_config(job_dir: Path) -> dict[str, Any] | None:
+    """Load job_config.json from a job root directory safely."""
+    config_path = job_dir / JOB_CONFIG_FILENAME
+    if not config_path.is_file():
+        return None
+    try:
+        data = json.loads(config_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def summarize_job_config(options: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Extract a compact, UI-friendly summary from a full job_config.json dict."""
+    if not isinstance(options, dict):
+        return None
+    source = options.get("source") if isinstance(options.get("source"), dict) else {}
+    download = source.get("download") if isinstance(source.get("download"), dict) else {}
+    dubbing = options.get("dubbing") if isinstance(options.get("dubbing"), dict) else {}
+    translation = options.get("translation") if isinstance(options.get("translation"), dict) else {}
+    subtitle = options.get("subtitle") if isinstance(options.get("subtitle"), dict) else {}
+    sub_style = subtitle.get("style") if isinstance(subtitle.get("style"), dict) else {}
+    audio = options.get("audio") if isinstance(options.get("audio"), dict) else {}
+    output = options.get("output") if isinstance(options.get("output"), dict) else {}
+    tiktok = options.get("tiktok") if isinstance(options.get("tiktok"), dict) else {}
+    meta = options.get("meta") if isinstance(options.get("meta"), dict) else {}
+
+    raw_domains = translation.get("pronunciation_domains")
+    domains = [str(d) for d in raw_domains] if isinstance(raw_domains, list) else []
+    raw_mastering = audio.get("broadcast_mastering")
+    broadcast_mastering = True if raw_mastering is None else bool(raw_mastering)
+
+    return {
+        "execution_mode": str(options.get("execution_mode") or "CLOUD_FREE_API"),
+        "input_mode": str(
+            source.get("input_mode") or ("download" if download.get("url") else "upload")
+        ),
+        "source_url": str(download["url"]) if download.get("url") else None,
+        "source_quality": str(download.get("quality") or "best") if download.get("url") else None,
+        "source_language": str(source["source_language"])
+        if source.get("source_language")
+        else None,
+        "target_language": str(dubbing.get("target_language") or "vi"),
+        "trim_seconds": int(source["trim_seconds"]) if source.get("trim_seconds") else None,
+        "dubbing_enabled": bool(dubbing.get("enabled", True)),
+        "voice": str(dubbing["voice"]) if dubbing.get("voice") else None,
+        "custom_voice_id": str(dubbing["custom_voice_id"])
+        if dubbing.get("custom_voice_id")
+        else None,
+        "rate_percent": int(dubbing.get("rate_percent") or 0),
+        "pitch_hz": int(dubbing.get("pitch_hz") or 0),
+        "pronunciation_domains": domains,
+        "burn_in": bool(subtitle.get("burn_in", False)),
+        "subtitle_animation": str(sub_style.get("animation") or "classic"),
+        "subtitle_font": str(sub_style.get("font") or "Arial"),
+        "subtitle_font_size": int(sub_style.get("font_size") or 48),
+        "subtitle_highlight_color": str(sub_style.get("highlight_color") or "#FACC15"),
+        "subtitle_box_width_pct": float(sub_style.get("box_width_pct") or 84.0),
+        "original_volume": float(audio.get("original_volume") or 0.0),
+        "dub_volume": float(audio.get("dub_volume", 1.0)),
+        "ducking": bool(audio.get("ducking", False)),
+        "broadcast_mastering": broadcast_mastering,
+        "output_format": str(output.get("format") or "mp4"),
+        "render_quality": str(output.get("quality") or "balanced"),
+        "tiktok_auto_publish": bool(tiktok.get("auto_publish", False)),
+        "tiktok_mode": str(tiktok.get("mode") or "inbox") if tiktok.get("auto_publish") else None,
+        "parent_job_id": str(meta["parent_job_id"]) if meta.get("parent_job_id") else None,
+        "root_job_id": str(meta["root_job_id"]) if meta.get("root_job_id") else None,
+        "parent_filename": str(meta["parent_filename"]) if meta.get("parent_filename") else None,
+    }
+
+
+def attach_lineage_meta(
+    options: dict[str, Any],
+    *,
+    parent_job_id: str,
+    parent_filename: str,
+    parent_options: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Attach lineage metadata (`meta`) when recreating or rerunning a job."""
+    cloned = copy.deepcopy(options) if isinstance(options, dict) else {}
+    parent_meta = (
+        parent_options.get("meta")
+        if isinstance(parent_options, dict) and isinstance(parent_options.get("meta"), dict)
+        else {}
+    )
+    root_job_id = str(parent_meta.get("root_job_id") or parent_job_id)
+    prev_version = int(parent_meta.get("version") or 1)
+    cloned["meta"] = {
+        "parent_job_id": parent_job_id,
+        "root_job_id": root_job_id,
+        "parent_filename": parent_filename,
+        "version": prev_version + 1,
+        "recreated_at": datetime.now(UTC).isoformat(timespec="seconds"),
+    }
+    return cloned
+
+
+def collect_related_versions(
+    target_job_id: str,
+    target_options: dict[str, Any] | None,
+    all_jobs: list[Any],
+    config_loader=read_job_config,
+) -> list[dict[str, Any]]:
+    """Find all jobs in the same recreate/rerun lineage tree, ordered oldest -> newest."""
+    target_meta = (
+        target_options.get("meta")
+        if isinstance(target_options, dict) and isinstance(target_options.get("meta"), dict)
+        else {}
+    )
+    root_id = str(
+        target_meta.get("root_job_id") or target_meta.get("parent_job_id") or target_job_id
+    )
+
+    related: list[tuple[Any, dict[str, Any] | None]] = []
+    for job in all_jobs:
+        jid = str(job.id)
+        cfg = target_options if jid == target_job_id else config_loader(Path(job.output_dir).parent)
+        meta = (
+            cfg.get("meta") if isinstance(cfg, dict) and isinstance(cfg.get("meta"), dict) else {}
+        )
+        job_root = str(meta.get("root_job_id") or meta.get("parent_job_id") or jid)
+        if (
+            jid == root_id
+            or job_root == root_id
+            or str(meta.get("parent_job_id") or "") == target_job_id
+        ):
+            related.append((job, cfg))
+
+    related.sort(key=lambda pair: pair[0].created_at)
+    versions: list[dict[str, Any]] = []
+    for idx, (job, cfg) in enumerate(related, start=1):
+        summary = summarize_job_config(cfg)
+        versions.append(
+            {
+                "version": idx,
+                "job_id": str(job.id),
+                "filename": str(job.filename),
+                "status": job.status.value if hasattr(job.status, "value") else str(job.status),
+                "created_at": job.created_at,
+                "is_current": str(job.id) == target_job_id,
+                "parent_job_id": summary.get("parent_job_id") if summary else None,
+                "config_summary": summary,
+            }
+        )
+    return versions

@@ -17,8 +17,12 @@ from api.api_schemas import (
     BatchJobErrorOut,
     DubJobIn,
     FileOut,
+    JobConfigOut,
+    JobConfigSummaryOut,
     JobFilesOut,
     JobOut,
+    JobVersionOut,
+    RecreateJobIn,
     SubtitleGroupOut,
     SubtitleSegmentOut,
     TranslateJobIn,
@@ -31,10 +35,14 @@ from api.database import job_repo
 from api.job_helpers import (
     MAX_BATCH_URLS,
     QUALITY_REPORT_FILENAME,
+    attach_lineage_meta,
     build_batch_job_options,
+    collect_related_versions,
     is_valid_media_url,
     normalize_batch_urls,
+    read_job_config,
     read_quality_report,
+    summarize_job_config,
 )
 from pipeline.application.job_logger import read_job_logs
 from pipeline.domain.subtitle_types import SubtitleSegment
@@ -208,6 +216,112 @@ def get_job_logs(job_id: str) -> dict:
     return read_job_logs(Path(job.output_dir).parent)
 
 
+@router.get("/{job_id}/config", response_model=JobConfigOut)
+def get_job_config(job_id: str) -> JobConfigOut:
+    job = _get_job(job_id)
+    job_dir = Path(job.output_dir).parent
+    options = read_job_config(job_dir)
+    summary_dict = summarize_job_config(options)
+    source = (options or {}).get("source") if isinstance(options, dict) else {}
+    if not isinstance(source, dict):
+        source = {}
+    download = source.get("download") if isinstance(source.get("download"), dict) else {}
+    source_url = str(download["url"]) if download.get("url") else None
+    source_mode = str(source.get("input_mode") or ("download" if source_url else "upload"))
+    source_file_exists = Path(job.input_path).is_file()
+    can_reuse_source = bool(source_url) if source_mode == "download" else source_file_exists
+
+    versions_raw = collect_related_versions(job.id, options, job_repo().list_all())
+    versions = [
+        JobVersionOut(
+            **{
+                **v,
+                "config_summary": (
+                    JobConfigSummaryOut(**v["config_summary"]) if v["config_summary"] else None
+                ),
+            }
+        )
+        for v in versions_raw
+    ]
+    return JobConfigOut(
+        job_id=job.id,
+        filename=job.filename,
+        status=job.status.value,
+        created_at=job.created_at,
+        available=options is not None,
+        can_reuse_source=can_reuse_source,
+        source_mode=source_mode,
+        source_url=source_url,
+        source_file_exists=source_file_exists,
+        parent_job_id=summary_dict.get("parent_job_id") if summary_dict else None,
+        root_job_id=summary_dict.get("root_job_id") if summary_dict else None,
+        options=options,
+        summary=JobConfigSummaryOut(**summary_dict) if summary_dict else None,
+        versions=versions,
+    )
+
+
+@router.post("/{job_id}/recreate", response_model=JobOut)
+def recreate_job_with_config(job_id: str, body: RecreateJobIn) -> JobOut:
+    """Tao tac vu moi tu lich su tac vu cu voi cau hinh da duoc chinh sua."""
+    source_job = _get_job(job_id)
+    parent_options = read_job_config(Path(source_job.output_dir).parent)
+    options = attach_lineage_meta(
+        body.options,
+        parent_job_id=source_job.id,
+        parent_filename=source_job.filename,
+        parent_options=parent_options,
+    )
+
+    new_id = str(uuid.uuid4())
+    new_dir = AppConfig.from_env().storage_dir / new_id
+    new_dir.mkdir(parents=True, exist_ok=True)
+
+    source = options.get("source") if isinstance(options.get("source"), dict) else {}
+    download = source.get("download") if isinstance(source.get("download"), dict) else {}
+
+    if source.get("input_mode") == "download" and download.get("url"):
+        quality = str(download.get("quality") or "best")
+        if quality not in _DOWNLOAD_QUALITIES:
+            raise HTTPException(status_code=400, detail="Chất lượng tải video không hợp lệ.")
+        title_hint = download.get("title") or Path(source_job.filename).stem
+        filename = f"{sanitize_filename(str(title_hint))}.mp4"
+        input_path = new_dir / filename
+        source["input_mode"] = "download"
+        source["download"] = {
+            "url": str(download["url"]).strip(),
+            "quality": quality,
+            "title": download.get("title") or Path(source_job.filename).stem,
+        }
+        options["source"] = source
+    else:
+        source_file = Path(source_job.input_path)
+        if not source_file.is_file():
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "Tệp nguồn gốc của tác vụ này không còn trên máy. "
+                    "Hãy chọn tệp video mới ở Bước 1 để tạo lại."
+                ),
+            )
+        filename = source_file.name
+        input_path = new_dir / filename
+        shutil.copy2(source_file, input_path)
+        source["input_mode"] = "upload"
+        source.pop("download", None)
+        options["source"] = source
+
+    _write_job_config(new_dir, options)
+    new_job = job_repo().create(
+        filename=filename,
+        input_path=input_path,
+        output_dir=new_dir / "output",
+        job_id=new_id,
+    )
+    process_video_job.delay(new_job.id, options)
+    return JobOut.from_job(new_job)
+
+
 @router.delete("/{job_id}")
 def delete_job(job_id: str) -> dict:
     job = _get_job(job_id)
@@ -225,7 +339,13 @@ def rerun_job(job_id: str) -> JobOut:
             status_code=400,
             detail="Tác vụ này không có tệp job_config.json để chạy lại.",
         )
-    options = json.loads(config_path.read_text(encoding="utf-8"))
+    raw_options = json.loads(config_path.read_text(encoding="utf-8"))
+    options = attach_lineage_meta(
+        raw_options,
+        parent_job_id=job.id,
+        parent_filename=job.filename,
+        parent_options=raw_options,
+    )
 
     new_id = str(uuid.uuid4())
     new_dir = AppConfig.from_env().storage_dir / new_id

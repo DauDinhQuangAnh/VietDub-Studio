@@ -19,6 +19,7 @@ import {
 import {
   defaultOptions,
   type CustomVoiceOut,
+  type JobConfigOut,
   type JobOptions,
   type JobOut,
   type VideoMetadata,
@@ -56,8 +57,26 @@ export default function NewJob() {
   const [selectedQuality, setSelectedQuality] = useState("best");
   const [presetIndex, setPresetIndex] = useState(0);
   const [sampleUrl, setSampleUrl] = useState<string | null>(null);
+  const [reusedUploadSource, setReusedUploadSource] = useState<{
+    jobId: string;
+    filename: string;
+  } | null>(null);
+  const [hydratedFromJobId, setHydratedFromJobId] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
   const { presets: animationPresets } = useSubtitleAnimations();
+
+  const fromJobId = searchParams.get("fromJob");
+  const requestedStepKey = searchParams.get("step");
+
+  const {
+    data: sourceJobConfig,
+    isLoading: sourceConfigLoading,
+    isError: sourceConfigError,
+  } = useQuery({
+    queryKey: ["job-config", fromJobId],
+    queryFn: () => api.get<JobConfigOut>(`/api/jobs/${fromJobId}/config`),
+    enabled: Boolean(fromJobId),
+  });
 
   const patch = (updates: Partial<JobOptions>) => setOptions((o) => ({ ...o, ...updates }));
 
@@ -121,6 +140,20 @@ export default function NewJob() {
               : undefined,
         },
       };
+      // Neu dang chinh cau hinh tu 1 tac vu cu (va khong thay bang tep local moi),
+      // goi endpoint /recreate de giu nguyen chuoi lich su phien ban + dung lai tep goc.
+      if (fromJobId && !(sourceMode === "upload" && file)) {
+        return api.post<JobOut>(`/api/jobs/${fromJobId}/recreate`, {
+          options: optionsToSubmit,
+        });
+      }
+      if (fromJobId) {
+        optionsToSubmit.meta = {
+          ...(optionsToSubmit.meta ?? {}),
+          parent_job_id: fromJobId,
+          parent_filename: sourceJobConfig?.filename,
+        };
+      }
       const form = new FormData();
       form.append("options", JSON.stringify(optionsToSubmit));
       if (sourceMode === "upload" && file) form.append("file", file);
@@ -130,10 +163,12 @@ export default function NewJob() {
   });
 
   const sourceValid =
-    sourceMode === "upload" ? Boolean(file) : Boolean(videoMetadata && selectedQuality);
+    sourceMode === "upload"
+      ? Boolean(file || reusedUploadSource)
+      : Boolean(videoMetadata && selectedQuality);
   const sourceName =
     sourceMode === "upload"
-      ? (file?.name ?? "(chưa chọn tệp)")
+      ? (file?.name ?? reusedUploadSource?.filename ?? "(chưa chọn tệp)")
       : (videoMetadata?.title ?? "(chưa phân tích đường dẫn)");
   // Only the source step has required user input; later steps have valid defaults.
   const canAdvanceFromStep = (index: number) => (index === 0 ? sourceValid : true);
@@ -142,7 +177,98 @@ export default function NewJob() {
 
   const [presetApplied, setPresetApplied] = useState(false);
 
+  // Hydrate full config when opening "/studio/new?fromJob=<id>&step=<optional>"
   useEffect(() => {
+    if (!fromJobId || !sourceJobConfig?.available || !sourceJobConfig.options) return;
+    if (hydratedFromJobId === fromJobId) return;
+
+    const defaults = defaultOptions();
+    const loaded = sourceJobConfig.options;
+    const merged: JobOptions = {
+      ...defaults,
+      ...loaded,
+      execution_mode: loaded.execution_mode ?? defaults.execution_mode,
+      source: {
+        ...defaults.source,
+        ...(loaded.source ?? {}),
+      },
+      dubbing: {
+        ...defaults.dubbing,
+        ...(loaded.dubbing ?? {}),
+      },
+      translation: {
+        ...defaults.translation,
+        ...(loaded.translation ?? {}),
+      },
+      subtitle: {
+        ...defaults.subtitle,
+        ...(loaded.subtitle ?? {}),
+        style: {
+          ...defaults.subtitle.style,
+          ...(loaded.subtitle?.style ?? {}),
+        },
+      },
+      audio: {
+        ...defaults.audio,
+        ...(loaded.audio ?? {}),
+      },
+      output: {
+        ...defaults.output,
+        ...(loaded.output ?? {}),
+      },
+      tiktok: {
+        ...defaults.tiktok!,
+        ...(loaded.tiktok ?? {}),
+      },
+    };
+    setOptions(merged);
+
+    const matchedPreset = TRANSLATE_PRESETS.findIndex(
+      (p) =>
+        p.maxChars === merged.translation.max_chars_per_line &&
+        p.maxLines === merged.translation.max_lines
+    );
+    if (matchedPreset >= 0) setPresetIndex(matchedPreset);
+
+    if (sourceJobConfig.source_mode === "download" && sourceJobConfig.source_url) {
+      const q = loaded.source?.download?.quality || "best";
+      setSourceMode("download");
+      setVideoUrl(sourceJobConfig.source_url);
+      setSelectedQuality(q);
+      setReusedUploadSource(null);
+      setVideoMetadata({
+        url: sourceJobConfig.source_url,
+        title: loaded.source?.download?.title || sourceJobConfig.filename.replace(/\.mp4$/i, ""),
+        qualities: [
+          { id: "best", label: "Tốt nhất (mặc định)", format: "mp4" },
+          { id: "1080p", label: "Full HD 1080p", format: "mp4" },
+          { id: "720p", label: "HD 720p", format: "mp4" },
+          { id: "480p", label: "SD 480p", format: "mp4" },
+        ],
+      });
+    } else {
+      setSourceMode("upload");
+      setFile(null);
+      if (sourceJobConfig.source_file_exists) {
+        setReusedUploadSource({
+          jobId: fromJobId,
+          filename: sourceJobConfig.filename,
+        });
+      } else {
+        setReusedUploadSource(null);
+      }
+    }
+
+    setMaxStepReached(STEPS.length - 1);
+    if (requestedStepKey) {
+      const targetIdx = STEPS.findIndex((s) => s.key === requestedStepKey);
+      if (targetIdx >= 0) setStep(targetIdx);
+    }
+    setHydratedFromJobId(fromJobId);
+  }, [fromJobId, sourceJobConfig, hydratedFromJobId, requestedStepKey]);
+
+  useEffect(() => {
+    if (fromJobId) return;
     const initialUrl = searchParams.get("url");
     const initialPreset = searchParams.get("preset");
     if (initialUrl) {
@@ -152,7 +278,7 @@ export default function NewJob() {
     if (initialPreset === "zh_tech") {
       applyChineseTechPreset();
     }
-  }, [searchParams]);
+  }, [searchParams, fromJobId]);
 
   const applyChineseTechPreset = () => {
     setOptions((o) => ({
@@ -230,14 +356,61 @@ export default function NewJob() {
         <div className="mb-6 flex items-center justify-between">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wide text-primary">
-              Tạo video · Bước {step + 1} / {STEPS.length}
+              {fromJobId ? "Chỉnh cấu hình & Tạo lại" : "Tạo video"} · Bước {step + 1} /{" "}
+              {STEPS.length}
             </p>
-            <h1 className="text-2xl font-bold">Tạo video</h1>
+            <h1 className="text-2xl font-bold">
+              {fromJobId ? "Chỉnh sửa cấu hình từ lịch sử" : "Tạo video"}
+            </h1>
           </div>
-          <Link to="/studio" className="btn-ghost">
+          <Link to={fromJobId ? `/studio/jobs/${fromJobId}` : "/studio"} className="btn-ghost">
             Hủy
           </Link>
         </div>
+
+        {fromJobId && (
+          <div className="mb-6 rounded-2xl border border-indigo-200 bg-indigo-50/70 p-4">
+            {sourceConfigLoading ? (
+              <p className="flex items-center gap-2 text-xs font-medium text-indigo-900">
+                <Spinner className="h-3.5 w-3.5" /> Đang nạp toàn bộ cấu hình cũ từ lịch sử...
+              </p>
+            ) : sourceConfigError || !sourceJobConfig?.available ? (
+              <p className="text-xs text-rose-700">
+                Không tải được cấu hình cũ của tác vụ này. Bạn vẫn có thể cấu hình lại từ đầu bên dưới.
+              </p>
+            ) : (
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-indigo-950">
+                    📋 Đã nạp toàn bộ cấu hình từ:{" "}
+                    <span className="underline">{sourceJobConfig.filename}</span>
+                  </p>
+                  <p className="mt-0.5 text-xs text-indigo-900/80">
+                    Mọi bước bên trái đã được mở khóa — bạn có thể nhảy thẳng sang bước cần chỉnh (Giọng đọc, Dịch, Phụ đề, Âm thanh...) rồi bấm{" "}
+                    <strong>Tạo bản mới ngay</strong>.
+                  </p>
+                </div>
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  <Link
+                    to={`/studio/jobs/${fromJobId}`}
+                    className="rounded-xl border border-indigo-200 bg-white px-3 py-2 text-xs font-semibold text-indigo-800 hover:bg-indigo-100/60"
+                  >
+                    Xem bản cũ
+                  </Link>
+                  <button
+                    type="button"
+                    disabled={!sourceValid || createJob.isPending}
+                    onClick={() => createJob.mutate()}
+                    className="btn-primary px-4 py-2 text-xs"
+                  >
+                    {createJob.isPending && <Spinner className="h-3.5 w-3.5" />}
+                    {createJob.isPending ? "Đang tạo bản mới..." : "🚀 Tạo bản mới ngay"}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         <div className="flex flex-col gap-6 lg:flex-row">
           {/* Stepper sidebar */}
@@ -396,22 +569,45 @@ export default function NewJob() {
                   </div>
 
                   {sourceMode === "upload" && (
-                    <div>
-                      <label className="label">Tệp video hoặc âm thanh (tối đa 500 MB)</label>
-                      <input
-                        type="file"
-                        accept=".mp4,.mkv,.mov,.wav,.mp3,.m4a"
-                        className="input"
-                        onChange={(e) => {
-                          setFile(e.target.files?.[0] ?? null);
-                          setMaxStepReached(0);
-                        }}
-                      />
-                      {file && (
-                        <p className="mt-2 text-sm text-ink-soft">
-                          {file.name} · {(file.size / 1024 / 1024).toFixed(1)} MB
-                        </p>
+                    <div className="space-y-2.5">
+                      {reusedUploadSource && !file && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs text-emerald-900">
+                          <span>
+                            ✓ Đang dùng lại tệp gốc từ lịch sử:{" "}
+                            <strong>{reusedUploadSource.filename}</strong> (không cần tải lên lại).
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setReusedUploadSource(null)}
+                            className="font-semibold text-emerald-800 underline hover:text-emerald-950"
+                          >
+                            Đổi tệp khác
+                          </button>
+                        </div>
                       )}
+                      <div>
+                        <label className="label">
+                          {reusedUploadSource && !file
+                            ? "Hoặc chọn tệp mới để thay thế (tùy chọn)"
+                            : "Tệp video hoặc âm thanh (tối đa 500 MB)"}
+                        </label>
+                        <input
+                          type="file"
+                          accept=".mp4,.mkv,.mov,.wav,.mp3,.m4a"
+                          className="input"
+                          onChange={(e) => {
+                            const picked = e.target.files?.[0] ?? null;
+                            setFile(picked);
+                            if (picked) setReusedUploadSource(null);
+                            setMaxStepReached(0);
+                          }}
+                        />
+                        {file && (
+                          <p className="mt-2 text-sm text-ink-soft">
+                            {file.name} · {(file.size / 1024 / 1024).toFixed(1)} MB
+                          </p>
+                        )}
+                      </div>
                     </div>
                   )}
 

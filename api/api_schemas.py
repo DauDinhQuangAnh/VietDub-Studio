@@ -2,10 +2,12 @@
 truong nay."""
 
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, Field
 
+from api.job_helpers import read_job_config, summarize_job_config
 from worker.db.database_models import CustomVoice, Job
 from worker.jobs.job_progress import stage_progress
 
@@ -30,6 +32,71 @@ class VideoMetadataOut(BaseModel):
     qualities: list[QualityOptionOut]
 
 
+class JobConfigSummaryOut(BaseModel):
+    execution_mode: str = "CLOUD_FREE_API"
+    input_mode: str = "upload"
+    source_url: str | None = None
+    source_quality: str | None = None
+    source_language: str | None = None
+    target_language: str = "vi"
+    trim_seconds: int | None = None
+    dubbing_enabled: bool = True
+    voice: str | None = None
+    custom_voice_id: str | None = None
+    rate_percent: int = 0
+    pitch_hz: int = 0
+    pronunciation_domains: list[str] = Field(default_factory=list)
+    burn_in: bool = False
+    subtitle_animation: str = "classic"
+    subtitle_font: str = "Arial"
+    subtitle_font_size: int = 48
+    subtitle_highlight_color: str = "#FACC15"
+    subtitle_box_width_pct: float = 84.0
+    original_volume: float = 0.0
+    dub_volume: float = 1.0
+    ducking: bool = False
+    broadcast_mastering: bool = True
+    output_format: str = "mp4"
+    render_quality: str = "balanced"
+    tiktok_auto_publish: bool = False
+    tiktok_mode: str | None = None
+    parent_job_id: str | None = None
+    root_job_id: str | None = None
+    parent_filename: str | None = None
+
+
+class JobVersionOut(BaseModel):
+    version: int
+    job_id: str
+    filename: str
+    status: str
+    created_at: datetime
+    is_current: bool
+    parent_job_id: str | None = None
+    config_summary: JobConfigSummaryOut | None = None
+
+
+class JobConfigOut(BaseModel):
+    job_id: str
+    filename: str
+    status: str
+    created_at: datetime
+    available: bool
+    can_reuse_source: bool
+    source_mode: str
+    source_url: str | None = None
+    source_file_exists: bool
+    parent_job_id: str | None = None
+    root_job_id: str | None = None
+    options: dict[str, Any] | None = None
+    summary: JobConfigSummaryOut | None = None
+    versions: list[JobVersionOut] = Field(default_factory=list)
+
+
+class RecreateJobIn(BaseModel):
+    options: dict[str, Any]
+
+
 class JobOut(BaseModel):
     id: str
     filename: str
@@ -40,12 +107,16 @@ class JobOut(BaseModel):
     error_message: str | None
     created_at: datetime
     updated_at: datetime
+    config_summary: JobConfigSummaryOut | None = None
 
     @classmethod
     def from_job(cls, job: Job) -> "JobOut":
         fraction, label = stage_progress(job.stage)
         if job.status == "done":
             fraction, label = 1.0, "Hoàn thành"
+        summary_dict = None
+        if job.output_dir:
+            summary_dict = summarize_job_config(read_job_config(Path(job.output_dir).parent))
         return cls(
             id=job.id,
             filename=job.filename,
@@ -56,6 +127,7 @@ class JobOut(BaseModel):
             error_message=job.error_message,
             created_at=job.created_at,
             updated_at=job.updated_at,
+            config_summary=JobConfigSummaryOut(**summary_dict) if summary_dict else None,
         )
 
 
