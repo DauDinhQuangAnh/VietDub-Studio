@@ -304,7 +304,24 @@ def synthesize_sample(language: str, voice: str, rate_percent: int = 0, pitch_hz
 # Chuan hoa 1 sample rate co dinh cho moi clip xuat ra (ep bang ffmpeg khi
 # chuyen mp3 -> wav ben duoi) de build_dub_track khong can doan/resample.
 OUTPUT_SAMPLE_RATE = 24000
-EDGE_BATCH_SIZE = 8
+EDGE_BATCH_SIZE = 5
+_EDGE_SINGLE_TIMEOUT_SEC = 14.0
+_EDGE_BATCH_TIMEOUT_SEC = 18.0
+
+
+def _edge_communicate(edge_tts_mod, text: str, voice: str, *, rate: str, pitch: str, **extra):
+    """Tao edge_tts.Communicate voi timeout gon va max_retries=0 (tuong thich ca 7.3 lan 7.4+)."""
+    import inspect
+
+    params = inspect.signature(edge_tts_mod.Communicate.__init__).parameters
+    kwargs = {"rate": rate, "pitch": pitch, **extra}
+    if "connect_timeout" in params:
+        kwargs["connect_timeout"] = 5
+    if "receive_timeout" in params:
+        kwargs["receive_timeout"] = 12
+    if "max_retries" in params:
+        kwargs["max_retries"] = 0
+    return edge_tts_mod.Communicate(text, voice, **kwargs)
 
 
 def _norm_alnum(text: str) -> str:
@@ -394,24 +411,28 @@ class EdgeTTSSynthesizer:
         output_path.parent.mkdir(parents=True, exist_ok=True)
         mp3_path = output_path.with_suffix(".mp3")
 
-        # Microsoft Edge WebSocket doi khi tra NoAudioReceived ngau nhien khi
-        # gui nhieu request lien tiep -> thu lai voi backoff nhe (lan cuoi thu
-        # them rate/pitch trung tinh) de luon giu duoc giong NamMinh Neural that
-        # thay vi phai roi sang gTTS ha tong.
+        # Microsoft Edge WebSocket doi khi tra close code 1006 / NoAudioReceived
+        # ngau nhien -> fail-fast voi timeout ngan (max_retries=0 ben trong edge_tts)
+        # de moi lan thu lai chi mat ~3s thay vi treo 60s.
         last_exc: Exception | None = None
-        for attempt in range(1, 5):
-            rate = "+0%" if attempt == 4 else self._rate
-            pitch = "+0Hz" if attempt == 4 else self._pitch
+        for attempt in range(1, 6):
+            rate = "+0%" if attempt == 5 else self._rate
+            pitch = "+0Hz" if attempt == 5 else self._pitch
             try:
-                communicate = edge_tts.Communicate(text, self._voice, rate=rate, pitch=pitch)
-                asyncio.run(communicate.save(str(mp3_path)))
+                communicate = _edge_communicate(edge_tts, text, self._voice, rate=rate, pitch=pitch)
+                asyncio.run(
+                    asyncio.wait_for(
+                        communicate.save(str(mp3_path)),
+                        timeout=_EDGE_SINGLE_TIMEOUT_SEC,
+                    )
+                )
                 if mp3_path.exists() and mp3_path.stat().st_size > 0:
                     last_exc = None
                     break
             except Exception as exc:
                 last_exc = exc
                 mp3_path.unlink(missing_ok=True)
-                time.sleep(0.8 * attempt)
+                time.sleep(0.35 * attempt)
 
         if last_exc is not None or not mp3_path.exists() or mp3_path.stat().st_size == 0:
             raise last_exc or RuntimeError("Edge TTS không trả về dữ liệu âm thanh.")
@@ -457,7 +478,8 @@ class EdgeTTSSynthesizer:
         async def _stream_once(
             rate: str, pitch: str
         ) -> tuple[bytes, list[tuple[float, float, str]]]:
-            communicate = edge_tts.Communicate(
+            communicate = _edge_communicate(
+                edge_tts,
                 joined,
                 self._voice,
                 rate=rate,
@@ -481,17 +503,22 @@ class EdgeTTSSynthesizer:
 
         audio_bytes = b""
         bounds: list[tuple[float, float, str]] = []
-        for attempt in range(1, 5):
-            rate = "+0%" if attempt == 4 else self._rate
-            pitch = "+0Hz" if attempt == 4 else self._pitch
+        for attempt in range(1, 3):
+            rate = "+0%" if attempt == 2 else self._rate
+            pitch = "+0Hz" if attempt == 2 else self._pitch
             try:
-                audio_bytes, bounds = asyncio.run(_stream_once(rate, pitch))
+                audio_bytes, bounds = asyncio.run(
+                    asyncio.wait_for(
+                        _stream_once(rate, pitch),
+                        timeout=_EDGE_BATCH_TIMEOUT_SEC,
+                    )
+                )
                 if audio_bytes and bounds:
                     break
             except Exception:
                 audio_bytes = b""
                 bounds = []
-                time.sleep(1.0 * attempt)
+                time.sleep(0.35 * attempt)
 
         if not audio_bytes:
             return False

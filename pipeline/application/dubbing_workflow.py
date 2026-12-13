@@ -62,8 +62,8 @@ from pipeline.infrastructure.gemini_tts import GeminiTTSSynthesizer, resolve_gem
 from pipeline.infrastructure.gtts_tts import GoogleTranslateTTSSynthesizer
 from pipeline.infrastructure.vieneu_tts import VieNeuCloneSynthesizer
 
-MAX_SYNTHESIZE_ATTEMPTS = 3
-RETRY_BACKOFF_SECONDS = 2.0
+MAX_SYNTHESIZE_ATTEMPTS = 2
+RETRY_BACKOFF_SECONDS = 0.6
 
 # Chi tang toc clip khi tran qua khoang trong QUA nguong nay (tranh re-encode
 # vo ich cho phan tran vai chuc ms khong ai nghe thay).
@@ -353,30 +353,43 @@ def _synthesize_pass(
                         with suppress(OSError):
                             shutil.copy(clip_p, cache_p)
 
+                batch_enabled = True
+                consecutive_batch_fails = 0
                 for c_idx, chunk in enumerate(chunks):
                     if c_idx > 0:
-                        time.sleep(0.25)
-                    if _try_batch(chunk):
+                        time.sleep(0.2)
+                    if batch_enabled and _try_batch(chunk):
+                        consecutive_batch_fails = 0
                         _commit_chunk(chunk)
                         print(
                             f"[tts] Đã tạo giọng nhóm {c_idx + 1}/{len(chunks)} "
                             f"({len(ready_indices)}/{total_entries} câu)"
                         )
                         continue
-                    # Chia doi batch 1 lan de tranh spam ket noi don le vao Microsoft WS
+
+                    if batch_enabled:
+                        consecutive_batch_fails += 1
+                        if consecutive_batch_fails >= 2:
+                            batch_enabled = False
+                            print(
+                                "[tts] Edge TTS không ổn định ở chế độ gộp nhóm -> "
+                                "chuyển thẳng sang đọc từng câu nhanh để tránh chờ lâu."
+                            )
+
+                    # Chi chia doi 1 lan neu batch chua bi tat
                     sub_chunks = (
                         [chunk[: len(chunk) // 2], chunk[len(chunk) // 2 :]]
-                        if len(chunk) >= 4
+                        if batch_enabled and len(chunk) >= 4
                         else [chunk]
                     )
                     for sub in sub_chunks:
-                        if len(sub) > 1:
-                            time.sleep(0.5)
+                        if batch_enabled and len(sub) > 1:
+                            time.sleep(0.3)
                             if _try_batch(sub):
                                 _commit_chunk(sub)
                                 continue
                         for i_idx, txt, tts_obj, clip_p, cache_p in sub:
-                            time.sleep(0.25)
+                            time.sleep(0.2)
                             ok = _synthesize_with_retry(tts_obj, txt, clip_p)
                             if not ok:
                                 if abort_on_failure:

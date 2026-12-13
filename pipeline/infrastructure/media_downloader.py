@@ -23,33 +23,52 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 
+# Uu tien H.264 (avc1) + AAC (mp4a) toi da 1080p de phat muot tren moi trinh duyet,
+# dien thoai, TikTok va render FFmpeg nhanh gap 8-10x (tranh 4K AV1 nang & kem tuong thich).
 QUALITY_FORMATS = {
-    "best": "bestvideo+bestaudio/best",
-    "1080p": "bestvideo[height<=1080]+bestaudio/best[height<=1080]",
-    "720p": "bestvideo[height<=720]+bestaudio/best[height<=720]",
-    "480p": "bestvideo[height<=480]+bestaudio/best[height<=480]",
+    "best": (
+        "bestvideo[height<=1080][vcodec^=avc1]+bestaudio[acodec^=mp4a]/"
+        "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/"
+        "bestvideo[height<=1080]+bestaudio/best[height<=1080]/best"
+    ),
+    "1080p": (
+        "bestvideo[height<=1080][vcodec^=avc1]+bestaudio[acodec^=mp4a]/"
+        "bestvideo[height<=1080]+bestaudio/best[height<=1080]"
+    ),
+    "720p": (
+        "bestvideo[height<=720][vcodec^=avc1]+bestaudio[acodec^=mp4a]/"
+        "bestvideo[height<=720]+bestaudio/best[height<=720]"
+    ),
+    "480p": (
+        "bestvideo[height<=480][vcodec^=avc1]+bestaudio[acodec^=mp4a]/"
+        "bestvideo[height<=480]+bestaudio/best[height<=480]"
+    ),
 }
 
 QUALITY_FALLBACKS = {
     "best": [
-        "bestvideo+bestaudio/best",
+        "bestvideo[height<=1080][vcodec^=avc1]+bestaudio[acodec^=mp4a]/bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]",
+        "bestvideo[height<=1080]+bestaudio/best[height<=1080]",
         "best[ext=mp4]/best",
         "bestvideo[height<=720]+bestaudio/best[height<=720]",
         "best[height<=720]/best",
     ],
     "1080p": [
+        "bestvideo[height<=1080][vcodec^=avc1]+bestaudio[acodec^=mp4a]/bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]",
         "bestvideo[height<=1080]+bestaudio/best[height<=1080]",
         "best[height<=1080]/best",
         "bestvideo[height<=720]+bestaudio/best[height<=720]",
         "best[height<=720]/best",
     ],
     "720p": [
+        "bestvideo[height<=720][vcodec^=avc1]+bestaudio[acodec^=mp4a]/bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]",
         "bestvideo[height<=720]+bestaudio/best[height<=720]",
         "best[height<=720]/best",
         "bestvideo[height<=480]+bestaudio/best[height<=480]",
         "best[height<=480]/best",
     ],
     "480p": [
+        "bestvideo[height<=480][vcodec^=avc1]+bestaudio[acodec^=mp4a]/bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]",
         "bestvideo[height<=480]+bestaudio/best[height<=480]",
         "best[height<=480]/best",
         "worst[ext=mp4]/worst",

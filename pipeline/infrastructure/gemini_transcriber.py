@@ -18,6 +18,7 @@ import base64
 import json
 import os
 import subprocess
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -41,6 +42,37 @@ CHUNK_SEARCH_WINDOW_SECONDS = 6.0
 MAX_PARALLEL_CHUNKS = 2
 TRANSCRIBE_MAX_ATTEMPTS = 5
 TRANSCRIBE_TIMEOUT_SECONDS = 60
+MIN_SUBCHUNK_SPLIT_SECONDS = 24.0
+
+
+def _estimate_active_speech_seconds(audio_path: Path, start_sec: float, end_sec: float) -> float:
+    """Uoc tinh tong thoi luong (giay) co tieng noi thuc su trong [start_sec, end_sec]
+    de phat hien khi Gemini tra ve mang rong `[]` hoac bi cat nua chung tren doan co loi thoai.
+    """
+    try:
+        import numpy as np
+        import soundfile as sf
+
+        info = sf.info(str(audio_path))
+        sr = info.samplerate
+        start_f = max(0, int(start_sec * sr))
+        frames = max(1, int((end_sec - start_sec) * sr))
+        data, _ = sf.read(str(audio_path), start=start_f, frames=frames, dtype="float32")
+        if data.size == 0:
+            return 0.0
+        mono = data.mean(axis=1) if data.ndim > 1 else data
+        win = max(1, int(sr * 0.05))
+        n_win = len(mono) // win
+        if n_win <= 0:
+            return 0.0
+        rms = np.sqrt(np.mean(mono[: n_win * win].reshape(n_win, win) ** 2, axis=1))
+        peak = float(np.percentile(rms, 95))
+        if peak < 0.005:
+            return 0.0
+        thresh = max(0.006, peak * 0.12)
+        return float(np.sum(rms >= thresh) * 0.05)
+    except Exception:
+        return 0.0
 
 
 def _find_acoustic_chunk_bounds(
@@ -269,16 +301,24 @@ def _build_transcribe_prompt(language: str | None, chunk_duration: float) -> str
         lang_name = LANGUAGE_NAMES.get(language, language)
         lang_hint = f"The audio language is {lang_name} ({language}). "
     if language == "zh":
+        lang_hint += "Output Simplified Chinese with proper punctuation (。！？，). "
+    elif not language:
         lang_hint += (
-            "Output Simplified Chinese with proper punctuation (。！？，), and keep "
-            "English technical terms/brands (e.g., AI, GPU, CPU, NVIDIA, Microsoft, "
-            "Google, Maia 300, HBM4, 3nm, API, LLM, ASIC) in their original English form. "
+            "Auto-detect the spoken language; if Chinese, output Simplified Chinese with "
+            "proper punctuation (。！？，). "
         )
+    lang_hint += (
+        "Preserve English technical terms, acronyms, and product/brand names verbatim in "
+        "their original English spelling (e.g., AI, AI Agent, LLM, MCP, Function Calling, "
+        "GPU, CPU, API, ASIC, NVIDIA, Claude, Claude Code, Codex, OpenAI, Cursor, Google, "
+        "Microsoft, Maia 300, HBM4, 3nm) — never transliterate them into phonetic characters. "
+    )
     return (
         "You are a frame-accurate audio transcription engine for video dubbing.\n"
-        f"{lang_hint}"
+        f"{lang_hint}\n"
         f"This audio clip is {chunk_duration:.2f} seconds long.\n"
-        "Transcribe all spoken speech into short chronological subtitle segments "
+        "Transcribe ALL spoken speech from 0.0s to the end of the clip (even if there is "
+        "background music or intro effects) into short chronological subtitle segments "
         "(1 short sentence or natural spoken clause per segment, typically 1.5-5.0 seconds each).\n"
         "Use precise decimal timestamps (0.1s precision, e.g. 1.3, 4.7) matching the EXACT "
         "moment speech starts and ends; leave real gaps when the speaker pauses.\n"
@@ -287,7 +327,8 @@ def _build_transcribe_prompt(language: str | None, chunk_duration: float) -> str
         '"segments": [{"start": 0.2, "end": 3.4, "text": "..."}]}\n'
         "Rules: start and end must be numbers in seconds within "
         f"[0, {chunk_duration:.2f}], strictly non-decreasing, no overlapping segments, "
-        "do not translate, do not hallucinate speech during silence."
+        "do not translate, do not skip the opening seconds, "
+        "do not hallucinate speech during silence."
     )
 
 
@@ -366,6 +407,8 @@ class GeminiTranscriber:
         self._api_key = self._api_keys[0]
         self._model = model or os.environ.get("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)
         self._language = language
+        self._pair_lock = threading.Lock()
+        self._exhausted_pairs: set[tuple[str, str]] = set()
 
     def __enter__(self) -> GeminiTranscriber:
         return self
@@ -373,20 +416,74 @@ class GeminiTranscriber:
     def __exit__(self, exc_type, exc, tb) -> None:
         return None
 
+    def _pick_key_model(self, skip: set[tuple[str, str]]) -> tuple[str, str] | None:
+        pairs = iter_gemini_key_model_pairs(self._api_keys, self._model)
+        with self._pair_lock:
+            for pair in pairs:
+                if pair not in self._exhausted_pairs and pair not in skip:
+                    return pair
+            for pair in pairs:
+                if pair not in skip:
+                    return pair
+        return None
+
+    def _mark_exhausted(self, pair: tuple[str, str]) -> None:
+        with self._pair_lock:
+            self._exhausted_pairs.add(pair)
+
+    def _transcribe_range(
+        self,
+        audio_path: Path,
+        start_sec: float,
+        end_sec: float,
+        tag: str,
+        allow_split: bool = True,
+    ) -> tuple[list[TranscriptSegment], str]:
+        chunk_dur = end_sec - start_sec
+        active_speech = _estimate_active_speech_seconds(audio_path, start_sec, end_sec)
+        temp_mp3 = audio_path.parent / f"_gemini_asr_{audio_path.stem}_{tag}.mp3"
+        try:
+            _extract_mp3_chunk(audio_path, temp_mp3, start_sec, chunk_dur)
+            mp3_bytes = temp_mp3.read_bytes()
+            segs, lang = self._transcribe_chunk(
+                mp3_bytes,
+                offset_sec=start_sec,
+                chunk_duration=chunk_dur,
+                active_speech_sec=active_speech,
+            )
+        finally:
+            with suppress(OSError):
+                temp_mp3.unlink()
+
+        # Neu van bi thieu/rong tren doan dai co nhieu giong noi -> chia doi doan va thu lai
+        transcribed_dur = sum(max(0.0, s.end - s.start) for s in segs)
+        under_covered = active_speech >= 4.0 and (
+            not segs or transcribed_dur < active_speech * 0.30
+        )
+        if under_covered and allow_split and chunk_dur >= MIN_SUBCHUNK_SPLIT_SECONDS:
+            mid = round(0.5 * (start_sec + end_sec), 3)
+            print(
+                f"[stt] Đoạn {start_sec:.1f}s-{end_sec:.1f}s chỉ nhận diện được "
+                f"{len(segs)} câu ({transcribed_dur:.1f}s/{active_speech:.1f}s giọng nói) "
+                f"-> tự chia đôi để nhận diện lại chính xác..."
+            )
+            left_segs, left_lang = self._transcribe_range(
+                audio_path, start_sec, mid, f"{tag}a", allow_split=False
+            )
+            right_segs, right_lang = self._transcribe_range(
+                audio_path, mid, end_sec, f"{tag}b", allow_split=False
+            )
+            combined = [*left_segs, *right_segs]
+            if len(combined) > len(segs):
+                return combined, left_lang or right_lang or lang
+        return segs, lang
+
     def transcribe(self, audio_path: Path) -> tuple[list[TranscriptSegment], str]:
         total_duration = probe_duration_seconds(audio_path)
         bounds = _find_acoustic_chunk_bounds(audio_path, total_duration)
 
         def _process_one(idx: int, start_sec: float, end_sec: float):
-            chunk_dur = end_sec - start_sec
-            temp_mp3 = audio_path.parent / f"_gemini_asr_{audio_path.stem}_{idx:03d}.mp3"
-            try:
-                _extract_mp3_chunk(audio_path, temp_mp3, start_sec, chunk_dur)
-                mp3_bytes = temp_mp3.read_bytes()
-                return self._transcribe_chunk(mp3_bytes, start_sec, chunk_dur)
-            finally:
-                with suppress(OSError):
-                    temp_mp3.unlink()
+            return self._transcribe_range(audio_path, start_sec, end_sec, f"{idx:03d}")
 
         all_segments: list[TranscriptSegment] = []
         detected_language = self._language or "zh"
@@ -404,35 +501,65 @@ class GeminiTranscriber:
         return snapped, detected_language
 
     def _transcribe_chunk(
-        self, mp3_bytes: bytes, offset_sec: float, chunk_duration: float
+        self,
+        mp3_bytes: bytes,
+        offset_sec: float,
+        chunk_duration: float,
+        active_speech_sec: float = 0.0,
     ) -> tuple[list[TranscriptSegment], str]:
         prompt = _build_transcribe_prompt(self._language, chunk_duration)
         last_error: Exception | None = None
-        pairs = iter_gemini_key_model_pairs(self._api_keys, self._model)
+        best_result: tuple[list[TranscriptSegment], str] | None = None
+        best_coverage = -1.0
         tried_pairs: set[tuple[str, str]] = set()
+        current_pair = self._pick_key_model(tried_pairs) or (self._api_key, self._model)
+
         for attempt in range(1, TRANSCRIBE_MAX_ATTEMPTS + 1):
+            cur_key, cur_model = current_pair
             try:
-                raw = self._call_api(prompt, mp3_bytes)
-                return _parse_transcribe_response(
+                raw = self._call_api(prompt, mp3_bytes, api_key=cur_key, model=cur_model)
+                segs, lang = _parse_transcribe_response(
                     raw,
                     offset_sec=offset_sec,
                     chunk_duration=chunk_duration,
                     fallback_language=self._language or "zh",
                 )
+                transcribed_dur = sum(max(0.0, s.end - s.start) for s in segs)
+                if transcribed_dur > best_coverage:
+                    best_coverage = transcribed_dur
+                    best_result = (segs, lang)
+
+                # Kiem tra do phu giong noi: khong chap nhan ket qua rong tren doan co tieng noi
+                min_expected = active_speech_sec * 0.35 if active_speech_sec >= 2.5 else 0.0
+                if active_speech_sec >= 2.5 and (not segs or transcribed_dur < min_expected):
+                    print(
+                        f"[stt] {cur_model} trả về quá ít lời thoại ({len(segs)} câu, "
+                        f"{transcribed_dur:.1f}s/{active_speech_sec:.1f}s) ở đoạn "
+                        f"{offset_sec:.0f}s -> đổi model thử lại..."
+                    )
+                    all_pairs = iter_gemini_key_model_pairs(self._api_keys, self._model)
+                    tried_pairs.update(p for p in all_pairs if p[1] == cur_model)
+                    nxt = self._pick_key_model(tried_pairs)
+                    if nxt is not None:
+                        current_pair = nxt
+                        continue
+                    # Het cap model khac nhau -> thu lai voi model hien tai them 1 lan
+                    if attempt < TRANSCRIBE_MAX_ATTEMPTS:
+                        time.sleep(1.5)
+                        continue
+                    return best_result
+                return segs, lang
             except urllib.error.HTTPError as exc:
                 last_error = exc
                 if exc.code in {401, 403, 404, 429}:
-                    tried_pairs.add((self._api_key, self._model))
-                    rotated = False
-                    for next_key, next_model in pairs:
-                        if (next_key, next_model) not in tried_pairs:
-                            key_tag = "backup" if next_key != self._api_keys[0] else "primary"
-                            print(f"[stt] HTTP {exc.code} -> chuyen ({key_tag}, {next_model})")
-                            self._api_key = next_key
-                            self._model = next_model
-                            rotated = True
-                            break
-                    if rotated:
+                    tried_pairs.add(current_pair)
+                    if exc.code in {401, 403, 404}:
+                        self._mark_exhausted(current_pair)
+                    nxt = self._pick_key_model(tried_pairs)
+                    if nxt is not None:
+                        key_tag = "backup" if nxt[0] != self._api_keys[0] else "primary"
+                        print(f"[stt] HTTP {exc.code} -> chuyen ({key_tag}, {nxt[1]})")
+                        current_pair = nxt
                         continue
                 if attempt < TRANSCRIBE_MAX_ATTEMPTS:
                     wait = 15.0 * attempt if exc.code == 429 else RETRY_BACKOFF_SECONDS * attempt
@@ -441,15 +568,27 @@ class GeminiTranscriber:
                 last_error = exc
                 if attempt < TRANSCRIBE_MAX_ATTEMPTS:
                     time.sleep(RETRY_BACKOFF_SECONDS * attempt)
+
+        if best_result is not None and best_result[0]:
+            return best_result
         raise RuntimeError(f"Gemini nhận diện giọng nói thất bại: {last_error}")
 
-    def _call_api(self, prompt: str, mp3_bytes: bytes) -> str:
+    def _call_api(
+        self,
+        prompt: str,
+        mp3_bytes: bytes,
+        *,
+        api_key: str | None = None,
+        model: str | None = None,
+    ) -> str:
+        use_key = api_key or self._api_key
+        use_model = model or self._model
         encoded_audio = base64.b64encode(mp3_bytes).decode("ascii")
         gen_config: dict[str, object] = {
             "response_mime_type": "application/json",
             "temperature": 0.0,
         }
-        if "gemini-3" in self._model.lower():
+        if "gemini-3" in use_model.lower():
             gen_config["thinkingConfig"] = {"thinkingLevel": "minimal"}
         body = {
             "contents": [
@@ -463,9 +602,9 @@ class GeminiTranscriber:
             "generationConfig": gen_config,
         }
         request = urllib.request.Request(
-            GEMINI_API_URL.format(model=self._model),
+            GEMINI_API_URL.format(model=use_model),
             data=json.dumps(body).encode("utf-8"),
-            headers={"Content-Type": "application/json", "x-goog-api-key": self._api_key},
+            headers={"Content-Type": "application/json", "x-goog-api-key": use_key},
             method="POST",
         )
         with urllib.request.urlopen(request, timeout=TRANSCRIBE_TIMEOUT_SECONDS) as response:
