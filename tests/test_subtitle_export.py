@@ -290,3 +290,37 @@ def test_to_ass_events_format_matches_dialogue_field_count_no_leading_comma(pres
         assert len(fields) == num_fields
         text_field = fields[-1]
         assert not text_field.startswith(","), f"Stray leading comma in {preset_id}: {text_field!r}"
+
+
+def test_to_ass_classic_never_emits_raw_newlines_and_wraps_portrait_cleanly():
+    seg = SubtitleSegment(
+        start=6.12,
+        end=10.92,
+        text=(
+            "Nhìn điện thoại quá lâu khiến\n"
+            "lưng tôi bị gù, vai đổ về phía trước và cổ bị rướn ra."
+        ),
+        speaker=None,
+    )
+    style = SubtitleStyle(
+        font="Be Vietnam Pro",
+        font_size=48,
+        opaque_box=True,
+        outline_width=12,
+        position_x=50,
+        position_y=74,
+        box_width_pct=88,
+        play_res_x=1080,
+        play_res_y=1920,
+    )
+    output = to_ass([seg], style)
+    dialogue_lines = [line for line in output.splitlines() if line.startswith("Dialogue:")]
+    # Phai dung 1 dong Dialogue duy nhat, khong bao gio rot dong 2 ra ngoai
+    assert len(dialogue_lines) == 1
+    assert "PlayResX: 1080" in output
+    assert "PlayResY: 1920" in output
+    assert "cổ bị rướn ra." in dialogue_lines[0]
+    assert "\\N" in dialogue_lines[0]
+    # Khong co dong rac nao sau Dialogue:
+    events_section = output.split("[Events]\n", 1)[1].strip().splitlines()
+    assert len(events_section) == 2  # Format + 1 Dialogue

@@ -297,12 +297,63 @@ def _balanced_two_line_split_index(words: list[str], max_line_chars: int = 44) -
 
 
 def _wrap_ass_lines(text: str, max_line_chars: int = 46) -> str:
-    """Ngat dong can bang bang \\N cho dong dai de khong tran khung hinh."""
+    """Ngat dong can bang bang \\N cho dong dai de khong bao gio tran khung hinh
+    hoac bi libass bo qua dong 2 do ky tu xuong dong tho (\\n).
+    """
     words = text.split()
-    split_idx = _balanced_two_line_split_index(words, max_line_chars=max_line_chars)
-    if split_idx is None:
+    if not words:
+        return ""
+    joined_len = sum(len(w) for w in words) + max(0, len(words) - 1)
+    if joined_len <= max_line_chars:
         return " ".join(words)
-    return f"{' '.join(words[:split_idx])}\\N{' '.join(words[split_idx:])}"
+    # Neu fit gon trong 2 dong thi chia can bang 2 dong dep nhat
+    if joined_len <= max_line_chars * 2 + 4:
+        split_idx = _balanced_two_line_split_index(words, max_line_chars=max_line_chars)
+        if split_idx is not None:
+            return f"{' '.join(words[:split_idx])}\\N{' '.join(words[split_idx:])}"
+    # Cau rat dai (vd. tren video doc 9:16): chia thanh 2-3 dong can bang theo max_line_chars
+    num_lines = max(2, math.ceil(joined_len / max(12, max_line_chars)))
+    target_per_line = joined_len / num_lines
+    lines: list[list[str]] = []
+    current: list[str] = []
+    cur_len = 0
+    for word in words:
+        wlen = len(word)
+        next_len = cur_len + (1 if current else 0) + wlen
+        should_break = (
+            current
+            and len(lines) + 1 < num_lines
+            and (
+                next_len > max_line_chars
+                or (cur_len >= target_per_line * 0.85 and next_len > target_per_line * 1.15)
+            )
+        )
+        if should_break:
+            lines.append(current)
+            current = [word]
+            cur_len = wlen
+        else:
+            current.append(word)
+            cur_len = next_len
+    if current:
+        lines.append(current)
+    return "\\N".join(" ".join(line) for line in lines)
+
+
+def _effective_max_chars(style: SubtitleStyle, base_landscape_chars: int = 46) -> int:
+    """Tinh so ky tu toi da moi dong theo kich thuoc khung hinh that (ngang
+    1920x1080 hay doc 1080x1920), co chu va be rong hop chu (%).
+    """
+    clamped_width_pct = min(96.0, max(40.0, float(style.box_width_pct)))
+    width_ratio = clamped_width_pct / 84.0
+    landscape_limit = max(16, round(base_landscape_chars * width_ratio))
+    # Tren video doc (PlayResX < PlayResY, vd 1080x1920), uoc luong theo pixel thuc te
+    usable_px = float(style.play_res_x) * (clamped_width_pct / 100.0)
+    # Tru dem hop nen / vien de chu khong cham mep
+    usable_px = max(240.0, usable_px - max(40.0, float(style.outline_width) * 4.0))
+    char_px = max(12.0, float(style.font_size) * 0.56)
+    canvas_limit = max(16, int(usable_px / char_px))
+    return min(landscape_limit, canvas_limit)
 
 
 def _chunk_timed_words(
@@ -514,23 +565,17 @@ def _render_segment_events(
 ) -> list[str]:
     start_ts = _format_ass_timestamp(seg.start)
     end_ts = _format_ass_timestamp(seg.end)
-    width_ratio = min(96.0, max(40.0, float(style.box_width_pct))) / 84.0
     label_text = _label(seg).upper() if style.uppercase else _label(seg)
+    clean_text = _sanitize_ass_text(_single_line_text(label_text))
 
     if animation == "classic":
-        if abs(width_ratio - 1.0) > 0.05:
-            classic_body = _wrap_ass_lines(
-                _single_line_text(label_text),
-                max_line_chars=max(16, round(46 * width_ratio)),
-            )
-        else:
-            classic_body = label_text
+        max_chars = _effective_max_chars(style, base_landscape_chars=46)
+        classic_body = _wrap_ass_lines(clean_text, max_line_chars=max_chars)
         return [
             f"Dialogue: 0,{start_ts},{end_ts},Default,,0,0,0,,"
             f"{{\\an5\\pos({pos_x},{pos_y})}}{classic_body}"
         ]
 
-    clean_text = _sanitize_ass_text(_single_line_text(label_text))
     duration_cs = max(1, int(round((seg.end - seg.start) * 100)))
     primary_bgr = _hex_to_ass_bgr(style.text_color)
     highlight_bgr = _hex_to_ass_bgr(style.highlight_color)
@@ -543,7 +588,7 @@ def _render_segment_events(
             ]
         words_only = [word for word, _ in timed_words]
         split_idx = _balanced_two_line_split_index(
-            words_only, max_line_chars=max(16, round(44 * width_ratio))
+            words_only, max_line_chars=_effective_max_chars(style, base_landscape_chars=44)
         )
         tokens = [f"{{\\kf{cs}}}{word}" for word, cs in timed_words]
         if split_idx is not None:
@@ -601,12 +646,16 @@ def _render_segment_events(
         return [f"Dialogue: 0,{start_ts},{end_ts},Default,,0,0,0,,{move_tag}{body}"]
 
     if animation == "cinema_fade":
-        body = _wrap_ass_lines(clean_text, max_line_chars=max(18, round(48 * width_ratio)))
+        body = _wrap_ass_lines(
+            clean_text, max_line_chars=_effective_max_chars(style, base_landscape_chars=48)
+        )
         fade_tag = f"{{\\an5\\pos({pos_x},{pos_y})\\fad(200,160)}}"
         return [f"Dialogue: 0,{start_ts},{end_ts},Default,,0,0,0,,{fade_tag}{body}"]
 
     # neon_glow
-    body = _wrap_ass_lines(clean_text, max_line_chars=max(18, round(46 * width_ratio)))
+    body = _wrap_ass_lines(
+        clean_text, max_line_chars=_effective_max_chars(style, base_landscape_chars=46)
+    )
     glow_tag = f"{{\\an5\\pos({pos_x},{pos_y})\\3c{highlight_bgr}\\bord3\\blur4\\fad(100,80)}}"
     return [f"Dialogue: 0,{start_ts},{end_ts},Default,,0,0,0,,{glow_tag}{body}"]
 

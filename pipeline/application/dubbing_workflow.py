@@ -50,6 +50,7 @@ from pipeline.infrastructure.audio_mixer import (
 )
 from pipeline.infrastructure.audio_timing import (
     probe_duration_seconds,
+    probe_video_dimensions,
     time_stretch_to_duration,
     trim_clip_silence,
 )
@@ -113,6 +114,44 @@ class DubRenderOptions:
     preserve_original_music: bool = False
     original_music_volume: float = 0.95
     original_music_ducking: bool = True
+
+
+def _build_synced_hardsub_segments(
+    segments: list[SubtitleSegment],
+    raw_clips: list[tuple[int, SubtitleSegment, Path]],
+    pacing_plan: PacingPlan | None,
+) -> list[SubtitleSegment]:
+    """Dong bo timestamp phu de gan cung khop tung ms voi vi tri phat giong
+    long tieng thuc te sau khi pacing da day/can nhip, tuyet doi khong chong
+    chom len cau ke tiep.
+    """
+    if not raw_clips or pacing_plan is None or not pacing_plan.placements:
+        return segments
+    if len(pacing_plan.placements) != len(raw_clips):
+        return segments
+
+    synced: list[SubtitleSegment] = []
+    placements = pacing_plan.placements
+    for idx, ((_, seg, _), pl) in enumerate(zip(raw_clips, placements, strict=True)):
+        start_sec = max(0.0, float(pl.start_sec))
+        placed_dur = (
+            float(pl.target_duration_sec)
+            if pl.target_duration_sec is not None
+            else float(pl.raw_duration_sec)
+        )
+        end_sec = start_sec + max(0.25, placed_dur)
+        if idx + 1 < len(placements):
+            next_start = max(start_sec + 0.15, float(placements[idx + 1].start_sec) - 0.03)
+            end_sec = min(end_sec, next_start)
+        synced.append(
+            SubtitleSegment(
+                start=start_sec,
+                end=max(start_sec + 0.15, end_sec),
+                text=seg.text,
+                speaker=seg.speaker,
+            )
+        )
+    return synced or segments
 
 
 def _total_duration(work_dir: Path, source_video: Path) -> float:
@@ -810,7 +849,13 @@ def dub_and_export(
             **bgm_mux_kwargs,
         )
         ass_path = work_dir / f"burn_{target_language}.ass"
-        ass_path.write_text(to_ass(segments, options.subtitle_style), encoding="utf-8")
+        burn_segments = _build_synced_hardsub_segments(segments, raw_clips, pacing_plan)
+        burn_style = options.subtitle_style
+        dims = probe_video_dimensions(source_video)
+        if dims is not None:
+            vw, vh = dims
+            burn_style = replace(burn_style, play_res_x=vw, play_res_y=vh)
+        ass_path.write_text(to_ass(burn_segments, burn_style), encoding="utf-8")
         print(
             f"[render] Đang gắn phụ đề cứng ({options.subtitle_style.animation}, "
             f"font {options.subtitle_style.font}, chất lượng {options.render_quality}) — "

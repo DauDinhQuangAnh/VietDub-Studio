@@ -24,6 +24,47 @@ def probe_duration_seconds(path: Path) -> float:
     return float(result.stdout.strip())
 
 
+def probe_video_dimensions(path: Path) -> tuple[int, int] | None:
+    """Tra ve (width, height) hien thi thuc te cua video (co tinh rotation)."""
+    import json
+
+    cmd = [
+        "ffprobe",
+        "-v",
+        "error",
+        "-select_streams",
+        "v:0",
+        "-show_entries",
+        "stream=width,height:stream_tags=rotate:stream_side_data=rotation",
+        "-of",
+        "json",
+        str(path),
+    ]
+    try:
+        result = subprocess.run(cmd, check=True, capture_output=True, text=True)
+        payload = json.loads(result.stdout or "{}")
+        streams = payload.get("streams") or []
+        if not streams:
+            return None
+        stream = streams[0]
+        width = int(stream.get("width") or 0)
+        height = int(stream.get("height") or 0)
+        if width <= 0 or height <= 0:
+            return None
+        rotation = 0
+        tags = stream.get("tags") or {}
+        if "rotate" in tags:
+            rotation = abs(int(float(tags["rotate"]))) % 360
+        for sd in stream.get("side_data_list") or []:
+            if isinstance(sd, dict) and "rotation" in sd:
+                rotation = abs(int(float(sd["rotation"]))) % 360
+        if rotation in (90, 270):
+            return (height, width)
+        return (width, height)
+    except Exception:
+        return None
+
+
 def _clamp_atempo_factors(factor: float) -> list[float]:
     """Ffmpeg atempo chi nhan gia tri trong [0.5, 2.0] moi lan goi - tach 1
     factor bat ky (>0) thanh chuoi factor con trong khoang do, nhan lai voi
