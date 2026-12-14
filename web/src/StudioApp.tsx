@@ -1,18 +1,32 @@
+import { lazy, Suspense } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 
 import LoadingIndicator from "./components/LoadingIndicator";
-import LocalSettings from "./pages/LocalSettings";
-import MediaDownloader from "./pages/MediaDownloader";
-import SubtitleEditor from "./pages/SubtitleEditor";
-import JobWorkspace from "./pages/JobWorkspace";
-import CreateJob from "./pages/CreateJob";
-import JobDashboard from "./pages/JobDashboard";
-import VoiceLibrary from "./pages/VoiceLibrary";
+import Spinner from "./components/Spinner";
+
+const JobDashboard = lazy(() => import("./pages/JobDashboard"));
+const CreateJob = lazy(() => import("./pages/CreateJob"));
+const JobWorkspace = lazy(() => import("./pages/JobWorkspace"));
+const SubtitleEditor = lazy(() => import("./pages/SubtitleEditor"));
+const VoiceLibrary = lazy(() => import("./pages/VoiceLibrary"));
+const MediaDownloader = lazy(() => import("./pages/MediaDownloader"));
+const LocalSettings = lazy(() => import("./pages/LocalSettings"));
+
+function PageFallback() {
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-cream text-sm text-ink-soft">
+      <span className="inline-flex items-center gap-2">
+        <Spinner /> Đang tải giao diện...
+      </span>
+    </div>
+  );
+}
 
 export default function StudioApp() {
   return (
     <BrowserRouter>
-        <LoadingIndicator />
+      <LoadingIndicator />
+      <Suspense fallback={<PageFallback />}>
         <Routes>
           {/* Vào thẳng Studio chính của tool cá nhân */}
           <Route path="/" element={<JobDashboard />} />
@@ -28,6 +42,7 @@ export default function StudioApp() {
           <Route path="/register" element={<Navigate to="/" replace />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+      </Suspense>
     </BrowserRouter>
   );
 }

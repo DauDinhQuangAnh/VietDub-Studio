@@ -185,3 +185,34 @@ def test_mux_command_broadcast_mastering_replace_mode():
     filter_arg = cmd[cmd.index("-filter_complex") + 1]
     assert "loudnorm=I=-14:TP=-1.5:LRA=11" in filter_arg
     assert "[aout]" in cmd
+    assert cmd[cmd.index("-movflags") + 1] == "+faststart"
+
+
+def test_burn_command_includes_fast_preset_and_faststart():
+    cmd = _build_burn_command(
+        Path("in.mp4"), "subs.ass", Path("out.mp4"), crf=23, preset="veryfast"
+    )
+    assert cmd[cmd.index("-preset") + 1] == "veryfast"
+    assert cmd[cmd.index("-movflags") + 1] == "+faststart"
+
+
+def test_read_job_config_cache_invalidates_on_update(tmp_path: Path):
+    import json
+    import os
+
+    from api.job_helpers import read_job_config
+
+    cfg_file = tmp_path / "job_config.json"
+    cfg_file.write_text(json.dumps({"version": 1}), encoding="utf-8")
+    first = read_job_config(tmp_path)
+    assert first == {"version": 1}
+
+    # Mutating returned dict must not pollute cache
+    first["version"] = 999
+    assert read_job_config(tmp_path) == {"version": 1}
+
+    # Updating file with a newer mtime invalidates cache immediately
+    cfg_file.write_text(json.dumps({"version": 2}), encoding="utf-8")
+    st = cfg_file.stat()
+    os.utime(cfg_file, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000))
+    assert read_job_config(tmp_path) == {"version": 2}

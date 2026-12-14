@@ -148,7 +148,18 @@ def _build_mux_command(
                 f"[bg][dub]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.95[aout]"
             )
             audio_args = ["-filter_complex", filter_complex, "-map", "0:v:0", "-map", "[aout]"]
-        return [*base, *audio_args, "-c:v", "copy", "-c:a", "aac", "-shortest", str(output_path)]
+        return [
+            *base,
+            *audio_args,
+            "-c:v",
+            "copy",
+            "-c:a",
+            "aac",
+            "-movflags",
+            "+faststart",
+            "-shortest",
+            str(output_path),
+        ]
 
     if original_volume <= 0:
         if dub_volume == 1.0:
@@ -177,7 +188,18 @@ def _build_mux_command(
             f"[bg][dub]amix=inputs=2:duration=longest:normalize=0[aout]"
         )
         audio_args = ["-filter_complex", filter_complex, "-map", "0:v:0", "-map", "[aout]"]
-    return [*base, *audio_args, "-c:v", "copy", "-c:a", "aac", "-shortest", str(output_path)]
+    return [
+        *base,
+        *audio_args,
+        "-c:v",
+        "copy",
+        "-c:a",
+        "aac",
+        "-movflags",
+        "+faststart",
+        "-shortest",
+        str(output_path),
+    ]
 
 
 def mux_audio_into_video(
@@ -204,10 +226,17 @@ def mux_audio_into_video(
 
 # Preset chat luong render (chi dung khi phai re-encode video, tuc hardsub -
 # khong hardsub thi video stream duoc copy nguyen ven, nhanh hon nhieu).
-QUALITY_CRF = {"fast": 28, "balanced": 23, "high": 18}
+QUALITY_CRF = {"fast": 26, "balanced": 23, "high": 18}
+QUALITY_PRESET = {"fast": "superfast", "balanced": "veryfast", "high": "faster"}
 
 
-def _build_burn_command(video_path: Path, ass_filename: str, output_path: Path, crf: int):
+def _build_burn_command(
+    video_path: Path,
+    ass_filename: str,
+    output_path: Path,
+    crf: int,
+    preset: str = "veryfast",
+):
     # Chi truyen TEN file .ass (khong phai duong dan day du) - lenh nay phai
     # chay voi cwd = thu muc chua file .ass, vi filter `ass=` cua ffmpeg parse
     # dau `:` va `\` trong duong dan Windows rat loi (C:\... bi hieu nham la
@@ -221,10 +250,14 @@ def _build_burn_command(video_path: Path, ass_filename: str, output_path: Path, 
         f"ass={ass_filename}",
         "-c:v",
         "libx264",
+        "-preset",
+        preset,
         "-crf",
         str(crf),
         "-c:a",
         "copy",
+        "-movflags",
+        "+faststart",
         str(output_path),
     ]
 
@@ -233,10 +266,12 @@ def burn_subtitles(
     video_path: Path, ass_path: Path, output_path: Path, quality: str = "balanced"
 ) -> None:
     """Gan cung (hardsub) phu de .ass vao video - re-encode video stream bang
-    libx264 voi CRF theo preset `quality` (xem QUALITY_CRF), audio copy
-    nguyen ven. Cham hon mux thuong dang ke (phai encode lai toan bo hinh).
+    libx264 voi CRF + preset toi uu toc do va `+faststart` de phat web nhanh.
     """
     crf = QUALITY_CRF.get(quality, QUALITY_CRF["balanced"])
+    preset = QUALITY_PRESET.get(quality, QUALITY_PRESET["balanced"])
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    cmd = _build_burn_command(video_path.resolve(), ass_path.name, output_path.resolve(), crf)
+    cmd = _build_burn_command(
+        video_path.resolve(), ass_path.name, output_path.resolve(), crf, preset=preset
+    )
     subprocess.run(cmd, check=True, capture_output=True, text=True, cwd=str(ass_path.parent))

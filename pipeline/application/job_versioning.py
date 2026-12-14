@@ -21,6 +21,7 @@ from typing import Any
 
 from api.job_helpers import (
     JOB_CONFIG_FILENAME,
+    _read_cached_json,
     read_job_config,
     read_quality_report,
     summarize_job_config,
@@ -50,14 +51,8 @@ def version_dir(job_dir: Path, version: int) -> Path:
 
 
 def _read_manifest(job_dir: Path) -> list[dict[str, Any]]:
-    path = _manifest_path(job_dir)
-    if not path.is_file():
-        return []
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-        return raw if isinstance(raw, list) else []
-    except (OSError, json.JSONDecodeError):
-        return []
+    raw = _read_cached_json(_manifest_path(job_dir))
+    return raw if isinstance(raw, list) else []
 
 
 def _write_manifest(job_dir: Path, items: list[dict[str, Any]]) -> None:

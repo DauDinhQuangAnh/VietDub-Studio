@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import threading
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,32 @@ from urllib.parse import urlparse
 MAX_BATCH_URLS = 15
 QUALITY_REPORT_FILENAME = "quality_report.json"
 JOB_CONFIG_FILENAME = "job_config.json"
+
+_JSON_CACHE_LOCK = threading.Lock()
+_JSON_CACHE: dict[str, tuple[int, Any]] = {}
+_JSON_CACHE_MAX = 256
+
+
+def _read_cached_json(path: Path) -> Any | None:
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    key = str(path)
+    mtime_ns = st.st_mtime_ns
+    with _JSON_CACHE_LOCK:
+        cached = _JSON_CACHE.get(key)
+        if cached is not None and cached[0] == mtime_ns:
+            return copy.deepcopy(cached[1])
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    with _JSON_CACHE_LOCK:
+        if len(_JSON_CACHE) >= _JSON_CACHE_MAX:
+            _JSON_CACHE.clear()
+        _JSON_CACHE[key] = (mtime_ns, data)
+    return copy.deepcopy(data)
 
 
 def normalize_batch_urls(urls: list[str]) -> list[str]:
@@ -56,13 +83,7 @@ def build_batch_job_options(base_options: dict[str, Any], url: str) -> dict[str,
 
 def read_quality_report(output_dir: Path) -> dict[str, Any]:
     """Load quality_report.json from a job output directory safely."""
-    report_path = output_dir / QUALITY_REPORT_FILENAME
-    if not report_path.is_file():
-        return {"available": False}
-    try:
-        data = json.loads(report_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return {"available": False}
+    data = _read_cached_json(output_dir / QUALITY_REPORT_FILENAME)
     if not isinstance(data, dict):
         return {"available": False}
     return {**data, "available": True}
@@ -70,13 +91,7 @@ def read_quality_report(output_dir: Path) -> dict[str, Any]:
 
 def read_job_config(job_dir: Path) -> dict[str, Any] | None:
     """Load job_config.json from a job root directory safely."""
-    config_path = job_dir / JOB_CONFIG_FILENAME
-    if not config_path.is_file():
-        return None
-    try:
-        data = json.loads(config_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return None
+    data = _read_cached_json(job_dir / JOB_CONFIG_FILENAME)
     return data if isinstance(data, dict) else None
 
 

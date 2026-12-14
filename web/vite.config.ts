@@ -5,6 +5,17 @@ import { defineConfig } from "vite";
 // serve dist/ sau reverse proxy chung voi API.
 export default defineConfig({
   plugins: [react()],
+  build: {
+    target: "es2020",
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          "vendor-react": ["react", "react-dom", "react-router-dom"],
+          "vendor-query": ["@tanstack/react-query"],
+        },
+      },
+    },
+  },
   server: {
     proxy: {
       "/api": {

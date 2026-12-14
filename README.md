@@ -1,86 +1,90 @@
-# 🎬 AI Subtitle Studio
+# 🎬 VietDub Studio
 
-<p align="center"><em>Tool cá nhân tự động tạo phụ đề &amp; lồng tiếng đa ngôn ngữ cho video,<br/>chạy 100% bằng pipeline AI mã nguồn mở trên máy có GPU.</em></p>
-
-<p align="center">
-  <img alt="CI" src="https://github.com/DauDinhQuangAnh/testai/actions/workflows/ci.yml/badge.svg">
-  <img alt="Python" src="https://img.shields.io/badge/python-3.12-blue?logo=python&logoColor=white">
-  <img alt="React" src="https://img.shields.io/badge/web-React%20%2B%20TypeScript-61dafb?logo=react&logoColor=white">
-  <img alt="FastAPI" src="https://img.shields.io/badge/api-FastAPI-009688?logo=fastapi&logoColor=white">
-  <img alt="Project type" src="https://img.shields.io/badge/type-personal%20project-lightgrey">
-</p>
+> **Nền tảng tự động lồng tiếng, tạo phụ đề hoạt họa (Animated Subtitles) & xuất bản TikTok tự động** — chạy song song **GPU NVIDIA RTX (CUDA 12)** tại chỗ hoặc **Cloud API (Gemini / Groq)**, tối ưu chuyên sâu cho dịch & lồng tiếng Việt (giọng nam chuẩn phát sóng).
 
 ---
 
-## ✨ Tính năng
+## ✨ Tính năng nổi bật
 
-- 🗣️ **Phụ đề tự động** — tách audio (FFmpeg), khử ồn (DeepFilterNet3), speech-to-text (Faster-Whisper), align timestamp (WhisperX), phân biệt người nói (pyannote diarization).
-- 🌐 **Dịch đa ngôn ngữ** — NLLB-200, kèm bảng thuật ngữ riêng để giữ đúng từ chuyên ngành khi dịch.
-- 🎙️ **Lồng tiếng (dubbing)** — edge-tts (giọng Neural TTS miễn phí của Microsoft), tự gán giọng khác nhau cho từng người nói, có bảng phát âm riêng cho từ viết tắt (vd. "SQL" → "ét quy eo").
-- 🎨 **Tùy biến phụ đề** — chọn font/màu chữ/màu nền, kéo-thả vị trí, hardsub (ghi cứng phụ đề vào video).
-- 🔊 **Xử lý âm thanh** — giữ/giảm âm lượng tiếng gốc, ducking tự động khi giọng lồng tiếng đang nói.
-- 📥 **Tải video từ YouTube** — kèm cơ chế tự làm mới cookie bằng Playwright để tránh bị chặn "Sign in to confirm you're not a bot".
-- 🧙 **Wizard 6 bước** — Nguồn → Giọng đọc → Dịch → Phụ đề → Âm thanh & Xuất → Xem lại, khóa tuần tự từng bước.
-- 🤖 **Bot Telegram** — gửi link video qua chat, bot tự xử lý và trả kết quả qua Telegram hoặc email.
-- 👤 **Web app local đầy đủ** — chạy thẳng Studio không đăng nhập, theo dõi tiến độ job theo thời gian thực và quản lý cookie/giong clone.
+- **🗣️ Nhận diện lời nói đa chế độ**:
+  - **GPU trên máy (`GPU_LOCAL`)**: `Faster-Whisper large-v3-turbo` chạy trực tiếp trên **NVIDIA CUDA 12** (~18–25 giây cho video 6–10 phút, cache model qua volume `hf_cache`).
+  - **Dịch vụ đám mây (`CLOUD_FREE_API`)**: Gemini 2.5 / 3 Flash STT & Groq Whisper với cơ chế xoay khóa dự phòng tự động + kiểm tra độ phủ lời nói (không bỏ sót đầu clip).
+- **🌐 Dịch ngữ cảnh & từ điển phát âm chuẩn**:
+  - Gemini context-aware translation giữ mạch kể chuyện tự nhiên, bảo toàn thuật ngữ công nghệ / đời sống / tài chính và đơn vị tiền tệ.
+  - Tự động trích xuất từ điển phát âm cho từ viết tắt & thương hiệu ngoại ngữ mà không làm sai tên riêng tiếng Việt.
+- **🎙️ Lồng tiếng giọng nam & căn nhịp tự động (Adaptive Pacing)**:
+  - 100% giọng nam tiếng Việt (`NamMinh` presets, `Gemini Studio` voices, fallback `gTTS + rubberband`), mặc định tông sáng `+10Hz` & nhịp gọn `+8%` chống lê thê.
+  - Chuỗi **Broadcast Mastering (`-14 LUFS`)**: High-pass 75 Hz, EQ giọng nói, Compressor, Sidechain Ducking tiếng nền.
+- **🎨 Studio phụ đề hoạt họa (6 preset chuẩn TikTok)**:
+  - `Classic`, `Karaoke Pop`, `Hormozi Bold`, `Tech Slide`, `Cinema Fade`, `Neon Glow` — hỗ trợ 11 bộ font tiếng Việt đầy đủ dấu trong cả Web Playground lẫn FFmpeg/libass hardsub (`Be Vietnam Pro`, `Montserrat`, `Lexend`, `Oswald`, `Anton`, `Roboto`, `Noto Sans`, `Lora`, `Playfair Display`).
+- **✂️ Cắt nhiều phần tròn câu & Lên lịch đăng TikTok tự động**:
+  - Cắt video dài thành 2–10 phần theo ranh giới câu tự nhiên, tự chuyển khung dọc **9:16**, AI tự viết caption + hashtag viral và đăng/lên lịch qua TikTok Content Posting API v2 (hỗ trợ upload multi-chunk cho tệp lớn > 100 MB).
+- **🕓 Quản lý phiên bản tại chỗ (`v1`, `v2`, `v3`) & Nhật ký thời gian thực**:
+  - Chỉnh cấu hình tạo phiên bản mới ngay trên cùng `job_id` (tái sử dụng tệp nguồn đã tải & cache TTS), xem so sánh thay đổi (`Δ`) và theo dõi log từng công đoạn kèm bảng điểm chất lượng đầu ra (`Quality Gate`).
 
-## 🧠 Kiến trúc pipeline
+---
+
+## 🏗️ Kiến trúc tổng quan
 
 ```mermaid
 flowchart LR
-    A[Video / Audio] --> B["FFmpeg<br/>tách audio"]
-    B --> C["DeepFilterNet3<br/>khử ồn"]
-    C --> D["Faster-Whisper<br/>speech-to-text"]
-    D --> E["WhisperX<br/>align timestamp"]
-    E --> F["pyannote<br/>diarization"]
-    F --> G["Tối ưu subtitle"]
-    G --> H["NLLB<br/>dịch đa ngôn ngữ"]
-    H --> I["edge-tts<br/>lồng tiếng"]
-    I --> J["SRT / VTT / ASS / TXT / JSON<br/>+ video đã lồng tiếng"]
+    A["YouTube / Upload / Batch"] --> B["yt-dlp 1080p H.264"]
+    B --> C["STT: RTX CUDA Whisper / Cloud Gemini"]
+    C --> D["Gemini Dịch + Từ điển phát âm"]
+    D --> E["TTS Giọng Nam + Adaptive Pacing"]
+    E --> F["Broadcast Mastering (-14 LUFS) + LibASS Hardsub"]
+    F --> G["Quality Gate + Versioning (v1/v2/v3)"]
+    G --> H["Web Studio (React/Vite) & TikTok Auto-Publisher"]
 ```
-
-VRAM giới hạn (dev trên GPU 6GB) nên pipeline load model **tuần tự** — dùng xong bước nào giải phóng VRAM bước đó, không giữ nhiều model cùng lúc trên GPU.
-
-## 🛠️ Công nghệ sử dụng
-
-| Layer | Công nghệ |
-|---|---|
-| AI pipeline | FFmpeg · DeepFilterNet3 · Faster-Whisper · WhisperX · pyannote.audio · NLLB-200 · edge-tts |
-| Backend | FastAPI · Celery · SQLAlchemy · SQLite mặc định · PostgreSQL/Redis tùy chọn |
-| Frontend | React 18 · TypeScript · Vite · Tailwind CSS · TanStack Query |
-| Hạ tầng dev | Docker Compose · GitHub Actions CI (Ruff + pytest + web build) |
-
-## 💻 Yêu cầu máy chạy
-
-Dự án chạy trên Windows 10/11 x64 với Python 3.11 x64. Python 3.11 hiện được yêu cầu vì thư viện xử lý âm thanh chưa phát hành wheel Windows cho Python 3.12. GPU NVIDIA giúp xử lý nhanh hơn nhưng không bắt buộc. Không cần cài Node.js, FFmpeg, Docker, PostgreSQL hoặc Redis bằng tay: lần đầu bấm Start Project sẽ tự chuẩn bị các phần cần thiết. Cần có Internet trong lần cài đầu và lần tải model AI.
-
-## 🚀 Chạy ứng dụng
-
-1. Cài Python từ [python.org](https://www.python.org/downloads/), bật tùy chọn **Add Python to PATH**.
-2. Mở thư mục dự án và bấm đúp **Start Project.bat**.
-
-Lần đầu chạy, ứng dụng sẽ tạo môi trường Python riêng, cài thư viện, tải Node.js và FFmpeg portable nếu máy chưa có, rồi tự chọn hạ tầng:
-
-- Docker chạy được: dùng PostgreSQL và Redis trong Docker.
-- Không có Docker hoặc Docker Desktop chưa khởi động được: dùng SQLite và hàng đợi công việc trong `storage/`, không cần cài hay cấu hình database server.
-
-Sau khi trang web mở, dùng **http://localhost:5173**. Lần cài đầu có thể mất nhiều thời gian và dung lượng do thư viện AI; model sẽ tiếp tục được tải khi chạy các bước AI lần đầu.
-
-Để dừng ứng dụng, bấm đúp **Stop Project.bat**. Dữ liệu job, file upload, kết quả và database SQLite được giữ trong `storage/`; dừng ứng dụng không xóa dữ liệu.
-
-Người dùng chỉ cần dùng **Start Project.bat** và **Stop Project.bat**; các file
-PowerShell còn lại là phần triển khai nội bộ của hai nút này.
-
-Chế độ hạ tầng có thể chọn trong `.env`: `INFRA_MODE=auto` (mặc định), `local` (SQLite, không Docker), `docker` (bắt buộc Docker), hoặc `custom` (dùng `DATABASE_URL`/`REDIS_URL` tự cấu hình). SQLite được lưu tại `storage/app.db`, queue local tại `storage/celery.db`; cả hai không cần cài database server.
-
-## 📚 Tài liệu
-
-| File | Nội dung |
-|---|---|
-| [HANDOFF.md](HANDOFF.md) | **Đọc trước tiên** — trạng thái/tiến độ/quyết định kiến trúc mới nhất, dùng chung giữa Claude Code và Codex |
-| [docs/CODE_STYLE.md](docs/CODE_STYLE.md) | Chuẩn code Python (Ruff format/lint, type hint, quy ước đặt tên) |
-| [docs/memory/](docs/memory/README.md) | Bối cảnh/lý do đằng sau các quyết định kiến trúc (máy dev, quy ước HANDOFF...) |
 
 ---
 
-<p align="center"><sub>Dự án cá nhân, phi thương mại — không giới hạn usage/gói cước.</sub></p>
+## 🚀 Khởi chạy nhanh (Docker — Khuyên dùng)
+
+1. Sao chép `.env.example` thành `.env` và điền `GEMINI_API_KEY` (tuỳ chọn thêm `GEMINI_BACKUP_API_KEY`, `GROQ_API_KEY`, `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET`).
+2. Chạy toàn bộ hệ thống (API, Celery Worker GPU CUDA 12, PostgreSQL, Redis, Web Studio):
+
+```bash
+docker compose up -d --build
+```
+
+3. Mở trình duyệt tại **http://localhost:5173** (API Swagger tại http://localhost:8000/docs).
+
+> **Chạy cục bộ không cần Docker (Windows):** Bấm đúp `Start Project.bat` (dùng SQLite + hàng đợi cục bộ trong `storage/`) và `Stop Project.bat` để dừng.
+
+---
+
+## 📁 Cấu trúc thư mục
+
+| Thư mục | Vai trò |
+|---|---|
+| `pipeline/` | Lõi xử lý AI & media: `domain/`, `application/` (workflows, pacing, quality gate, versioning, logger, scheduler), `infrastructure/` (Whisper, Gemini, TTS, FFmpeg, TikTok), `export/` (ASS/SRT/VTT). |
+| `api/` | Backend FastAPI (`main.py`, `api_schemas.py`, `routers/`: jobs, catalog, media, schedules, settings, tiktok, voices). |
+| `worker/` | Celery worker (`celery_app.py`, `job_tasks.py`), SQLAlchemy models & repositories. |
+| `web/` | Frontend React 18 + TypeScript + Vite + Tailwind CSS + TanStack Query (route-level code splitting + Nginx gzip/cache). |
+| `tests/` | Bộ kiểm thử tự động (`pytest`). |
+
+---
+
+## 🛠️ Lệnh phát triển & kiểm thử
+
+```bash
+# Lint & format Python
+ruff check --fix .
+ruff format .
+
+# Unit tests Python
+pytest
+
+# Build kiểm tra TypeScript + Vite frontend
+cd web && npm run build
+```
+
+---
+
+## 📚 Tài liệu
+
+| Tài liệu | Nội dung |
+|---|---|
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Tài liệu kỹ thuật hợp nhất: kiến trúc 6 lớp, hợp đồng API/Schema, hạ tầng GPU RTX 4050 và chuẩn code Python/Web. |
+| [CLAUDE.md](CLAUDE.md) | Hướng dẫn nhanh & quy ước làm việc trong repo cho lập trình viên / AI coding agent. |

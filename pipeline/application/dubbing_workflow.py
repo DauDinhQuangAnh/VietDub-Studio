@@ -27,6 +27,7 @@ import os
 import shutil
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import ExitStack, suppress
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -467,6 +468,36 @@ def _synthesize_pass(
                         and (len(still_failed) / max(1, total_entries)) > 0.20
                     ):
                         return [], False
+            elif engine == "gtts" and len(group) > 1:
+                # Chay song song 4 luong cho gTTS + ffmpeg rubberband (tang toc ~3.5x)
+                def _run_gtts_item(item):
+                    i_idx, txt, tts_obj, clip_p, cache_p = item
+                    if cancel_check is not None and cancel_check():
+                        raise RuntimeError("Tác vụ đã bị hủy trong quá trình lồng tiếng.")
+                    ok = _synthesize_with_retry(tts_obj, txt, clip_p)
+                    return i_idx, ok, clip_p, cache_p
+
+                workers = min(4, len(group))
+                done_steps = 0
+                with ThreadPoolExecutor(max_workers=workers) as pool:
+                    futures = [pool.submit(_run_gtts_item, it) for it in group]
+                    for fut in as_completed(futures):
+                        if cancel_check is not None and cancel_check():
+                            raise RuntimeError("Tác vụ đã bị hủy trong quá trình lồng tiếng.")
+                        i_idx, ok, clip_p, cache_p = fut.result()
+                        done_steps += 1
+                        if not ok:
+                            if abort_on_failure:
+                                return [], False
+                            continue
+                        ready_indices.add(i_idx)
+                        with suppress(OSError):
+                            shutil.copy(clip_p, cache_p)
+                        if done_steps % 10 == 0 or done_steps == len(group):
+                            print(
+                                f"[tts] Đã tạo giọng ({engine}): "
+                                f"{len(ready_indices)}/{total_entries} câu"
+                            )
             else:
                 for step_no, (i_idx, txt, tts_obj, clip_p, cache_p) in enumerate(group, start=1):
                     if cancel_check is not None and cancel_check():
@@ -504,19 +535,29 @@ def _plan_and_fit_clips_with_adaptive_pacing(
         empty_plan = plan_adaptive_pacing([], [], total_duration)
         return [], empty_plan
 
-    trimmed_clips: list[tuple[int, SubtitleSegment, Path]] = []
-    total_trimmed_sec = 0.0
-    for i, seg, raw_path in clips:
+    def _trim_one(item: tuple[int, SubtitleSegment, Path]):
+        i, seg, raw_path = item
         trim_path = raw_path.with_name(f"{i:05d}_trim.wav")
         try:
             removed = trim_clip_silence(raw_path, trim_path)
             if trim_path.exists() and trim_path.stat().st_size > 0:
-                total_trimmed_sec += removed
-                trimmed_clips.append((i, seg, trim_path))
-                continue
+                return i, seg, trim_path, removed
         except Exception:
             pass
-        trimmed_clips.append((i, seg, raw_path))
+        return i, seg, raw_path, 0.0
+
+    trimmed_clips: list[tuple[int, SubtitleSegment, Path]] = []
+    total_trimmed_sec = 0.0
+    if len(clips) > 1:
+        with ThreadPoolExecutor(max_workers=min(4, len(clips))) as pool:
+            for i, seg, out_p, removed in pool.map(_trim_one, clips):
+                total_trimmed_sec += removed
+                trimmed_clips.append((i, seg, out_p))
+    else:
+        for item in clips:
+            i, seg, out_p, removed = _trim_one(item)
+            total_trimmed_sec += removed
+            trimmed_clips.append((i, seg, out_p))
 
     clip_durs = [_clip_duration_seconds(p) for _, _, p in trimmed_clips]
     seg_starts = [seg.start for _, seg, _ in trimmed_clips]
@@ -538,8 +579,8 @@ def _plan_and_fit_clips_with_adaptive_pacing(
         min_base_tempo=min_base,
     )
 
-    fitted: list[tuple[float, Path]] = []
-    for (i, _seg, clip_path), placement in zip(trimmed_clips, plan.placements, strict=True):
+    def _stretch_one(pair) -> tuple[float, Path]:
+        (i, _seg, clip_path), placement = pair
         out_path = clip_path
         if placement.target_duration_sec is not None:
             fit_path = clip_path.with_name(f"{i:05d}_fit.wav")
@@ -548,7 +589,14 @@ def _plan_and_fit_clips_with_adaptive_pacing(
                 out_path = fit_path
             except Exception as exc:
                 print(f"[dub] Khong tang toc duoc clip {i}: {exc}")
-        fitted.append((placement.start_sec, out_path))
+        return (placement.start_sec, out_path)
+
+    paired = list(zip(trimmed_clips, plan.placements, strict=True))
+    if len(paired) > 1:
+        with ThreadPoolExecutor(max_workers=min(4, len(paired))) as pool:
+            fitted = list(pool.map(_stretch_one, paired))
+    else:
+        fitted = [_stretch_one(p) for p in paired]
 
     st = plan.stats
     print(
