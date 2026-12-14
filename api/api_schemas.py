@@ -60,6 +60,8 @@ class JobConfigSummaryOut(BaseModel):
     dub_volume: float = 1.0
     ducking: bool = False
     broadcast_mastering: bool = True
+    preserve_original_music: bool = False
+    original_music_volume: float = 0.85
     bgm_enabled: bool = False
     bgm_filename: str | None = None
     bgm_volume: float = 0.22

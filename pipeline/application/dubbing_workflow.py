@@ -65,6 +65,7 @@ from pipeline.infrastructure.gemini_translator import extract_dynamic_pronunciat
 from pipeline.infrastructure.gemini_tts import GeminiTTSSynthesizer, resolve_gemini_voice
 from pipeline.infrastructure.gtts_tts import GoogleTranslateTTSSynthesizer
 from pipeline.infrastructure.vieneu_tts import VieNeuCloneSynthesizer
+from pipeline.infrastructure.vocal_separator import extract_original_instrumental
 
 MAX_SYNTHESIZE_ATTEMPTS = 2
 RETRY_BACKOFF_SECONDS = 0.6
@@ -109,6 +110,9 @@ class DubRenderOptions:
     auto_pacing: bool = True
     broadcast_mastering: bool = True
     background_music: BackgroundMusicOptions | None = None
+    preserve_original_music: bool = False
+    original_music_volume: float = 0.85
+    original_music_ducking: bool = True
 
 
 def _total_duration(work_dir: Path, source_video: Path) -> float:
@@ -741,6 +745,9 @@ def dub_and_export(
 
     prepared_bgm: Path | None = None
     bgm_opts = options.background_music
+    effective_original_volume = options.original_volume
+    bgm_mux_kwargs: dict = {}
+
     if bgm_opts is not None:
         if on_bgm_stage is not None:
             on_bgm_stage()
@@ -754,17 +761,33 @@ def dub_and_export(
         )
         prepared_bgm = prepare_bgm_track(bgm_opts, total_duration, work_dir / "bgm_prepared.wav")
         print("[bgm] Đã cắt ghép và căn mượt track nhạc nền sẵn sàng trộn thông minh.")
-
-    bgm_mux_kwargs: dict = (
-        {
+        bgm_mux_kwargs = {
             "bgm_path": prepared_bgm,
             "bgm_volume": bgm_opts.volume,
             "bgm_ducking": bgm_opts.ducking,
             "bgm_ducking_strength": bgm_opts.ducking_strength,
         }
-        if prepared_bgm is not None and bgm_opts is not None
-        else {}
-    )
+    elif options.preserve_original_music:
+        if on_bgm_stage is not None:
+            on_bgm_stage()
+        print(
+            "[bgm] Đang tách lời gốc bằng AI (UVR MDX-Net) để giữ nguyên nhạc nền & "
+            f"hiệu ứng gốc (âm lượng {int(round(options.original_music_volume * 100))}%, "
+            f"auto-ducking={'Bật' if options.original_music_ducking else 'Tắt'})..."
+        )
+        prepared_bgm = extract_original_instrumental(
+            source_video,
+            work_dir / "original_instrumental.wav",
+            cancel_check=cancel_check,
+        )
+        # Da tach rieng track nhac nen goc sach loi noi -> tat tieng goc tho
+        effective_original_volume = 0.0
+        bgm_mux_kwargs = {
+            "bgm_path": prepared_bgm,
+            "bgm_volume": max(0.05, min(1.25, float(options.original_music_volume))),
+            "bgm_ducking": bool(options.original_music_ducking),
+            "bgm_ducking_strength": "light",
+        }
 
     if options.burn_subtitles:
         # Mux ra file trung gian trong work_dir, roi gan cung phu de (styled
@@ -780,7 +803,7 @@ def dub_and_export(
             source_video,
             dub_track_path,
             intermediate,
-            original_volume=options.original_volume,
+            original_volume=effective_original_volume,
             dub_volume=options.dub_volume,
             ducking=options.ducking,
             broadcast_mastering=use_mastering,
@@ -805,7 +828,7 @@ def dub_and_export(
             source_video,
             dub_track_path,
             output_path,
-            original_volume=options.original_volume,
+            original_volume=effective_original_volume,
             dub_volume=options.dub_volume,
             ducking=options.ducking,
             broadcast_mastering=use_mastering,

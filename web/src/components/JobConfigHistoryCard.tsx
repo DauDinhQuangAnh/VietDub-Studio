@@ -505,12 +505,16 @@ export default function JobConfigHistoryCard({
               <p className="mt-0.5 truncate font-semibold text-ink">
                 {opts.background_music?.enabled
                   ? `🎵 ${opts.background_music.filename || "Đã chèn"} (${Math.round((opts.background_music.volume ?? 0.22) * 100)}%)`
-                  : "Tắt"}
+                  : opts.audio?.preserve_original_music
+                    ? `🎼 Giữ nhạc nền gốc AI (${Math.round((opts.audio.original_music_volume ?? 0.85) * 100)}%)`
+                    : "Tắt"}
               </p>
               <p className="mt-0.5 text-[11px] text-ink-soft">
                 {opts.background_music?.enabled
                   ? `${opts.background_music.ducking ? `✓ Tự giảm khi nói (${opts.background_music.ducking_strength})` : "Không ducking"} · Cắt ${opts.background_music.trim_start_sec ?? 0}s→${opts.background_music.trim_end_sec != null ? `${opts.background_music.trim_end_sec}s` : "hết"}`
-                  : "Có thể bật ở bước Âm thanh khi tạo v2"}
+                  : opts.audio?.preserve_original_music
+                    ? `✓ Tách lời gốc UVR MDX-Net · ${(opts.audio.original_music_ducking ?? true) ? "Auto-Ducking" : "Không ducking"}`
+                    : "Có thể bật ở bước Âm thanh khi tạo v2"}
               </p>
             </div>
             <div className="rounded-lg bg-white p-3 ring-1 ring-line/70">

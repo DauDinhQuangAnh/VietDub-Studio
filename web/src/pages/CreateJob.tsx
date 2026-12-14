@@ -1364,6 +1364,85 @@ export default function NewJob() {
                         <span className="text-sm text-ink-soft">(tự giảm âm nền khi có lời)</span>
                       </span>
                     </label>
+                    <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-3.5 space-y-3">
+                      <label className="flex cursor-pointer items-start gap-3">
+                        <input
+                          type="checkbox"
+                          className="mt-0.5 h-5 w-5 accent-indigo-600"
+                          checked={Boolean(options.audio.preserve_original_music)}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            patch({
+                              audio: {
+                                ...options.audio,
+                                preserve_original_music: checked,
+                                original_music_volume: options.audio.original_music_volume ?? 0.85,
+                                original_music_ducking: options.audio.original_music_ducking ?? true,
+                                original_volume: checked ? 0 : options.audio.original_volume,
+                                ducking: checked ? false : options.audio.ducking,
+                              },
+                            });
+                          }}
+                        />
+                        <span className="text-sm">
+                          <strong className="text-indigo-950">
+                            🎼 Tách lời gốc bằng AI & giữ nhạc nền gốc của video (UVR MDX-Net)
+                          </strong>
+                          <span className="mt-0.5 block text-xs text-indigo-900/80">
+                            Tự động xóa giọng nói nước ngoài gốc, giữ nguyên nhạc nền & hiệu ứng âm thanh (SFX) của video rồi phối thông minh theo giọng lồng tiếng Việt.
+                          </span>
+                        </span>
+                      </label>
+                      {options.audio.preserve_original_music && (
+                        <div className="space-y-2.5 border-t border-indigo-200/70 pt-2.5">
+                          <div>
+                            <label className="label text-indigo-950">
+                              Âm lượng nhạc nền gốc:{" "}
+                              {Math.round((options.audio.original_music_volume ?? 0.85) * 100)}%
+                            </label>
+                            <input
+                              type="range"
+                              min={20}
+                              max={120}
+                              step={5}
+                              value={Math.round(
+                                (options.audio.original_music_volume ?? 0.85) * 100
+                              )}
+                              className="w-full accent-indigo-600"
+                              onChange={(e) =>
+                                patch({
+                                  audio: {
+                                    ...options.audio,
+                                    original_music_volume: Number(e.target.value) / 100,
+                                  },
+                                })
+                              }
+                            />
+                            <p className="text-[11px] text-indigo-900/75">
+                              Khuyên dùng 80–90% (nhạc trong video gốc vốn đã ở mức nền vừa tai).
+                            </p>
+                          </div>
+                          <label className="flex cursor-pointer items-center gap-2.5 text-xs font-medium text-indigo-950">
+                            <input
+                              type="checkbox"
+                              className="h-4 w-4 accent-indigo-600"
+                              checked={options.audio.original_music_ducking ?? true}
+                              onChange={(e) =>
+                                patch({
+                                  audio: {
+                                    ...options.audio,
+                                    original_music_ducking: e.target.checked,
+                                  },
+                                })
+                              }
+                            />
+                            <span>
+                              Tự giảm nhẹ nhạc nền gốc khi đang đọc lời Việt (Auto-Ducking)
+                            </span>
+                          </label>
+                        </div>
+                      )}
+                    </div>
                     <label className="flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50/50 p-3">
                       <input
                         type="checkbox"
@@ -1538,6 +1617,10 @@ export default function NewJob() {
                       <p className="text-xs text-ink-soft">
                         {options.audio.broadcast_mastering ?? true ? "Broadcast -14 LUFS · " : ""}
                         {options.audio.ducking ? "Tự giảm âm nền · " : ""}
+                        {options.audio.preserve_original_music &&
+                        !(options.background_music?.enabled && (bgmFile || options.background_music.stored_name))
+                          ? `Giữ nhạc nền gốc AI (${Math.round((options.audio.original_music_volume ?? 0.85) * 100)}%) · `
+                          : ""}
                         {options.background_music?.enabled &&
                         (bgmFile || options.background_music.stored_name)
                           ? `Nhạc: ${bgmFile?.name ?? options.background_music.filename} (${options.background_music.ducking ? "Auto-Ducking" : "Không ducking"}) · `

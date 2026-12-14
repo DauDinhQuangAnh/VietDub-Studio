@@ -766,11 +766,16 @@ export default function Studio() {
                             "Phụ đề rời"
                           )}
                         </span>
-                        {job.config_summary.bgm_enabled && (
+                        {job.config_summary.bgm_enabled ? (
                           <span className="rounded-md bg-indigo-50 px-2 py-0.5 font-medium text-indigo-800 ring-1 ring-indigo-200/70">
                             🎵 Nhạc nền {Math.round((job.config_summary.bgm_volume ?? 0.22) * 100)}%
                           </span>
-                        )}
+                        ) : job.config_summary.preserve_original_music ? (
+                          <span className="rounded-md bg-indigo-50 px-2 py-0.5 font-medium text-indigo-800 ring-1 ring-indigo-200/70">
+                            🎼 Nhạc nền gốc AI{" "}
+                            {Math.round((job.config_summary.original_music_volume ?? 0.85) * 100)}%
+                          </span>
+                        ) : null}
                         {job.config_summary.trim_seconds && (
                           <span className="rounded-md bg-amber-50 px-2 py-0.5 font-medium text-amber-800 ring-1 ring-amber-200/70">
                             ✂️ Cắt thử {job.config_summary.trim_seconds}s

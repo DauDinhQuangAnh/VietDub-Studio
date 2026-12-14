@@ -24,6 +24,8 @@ export interface JobConfigSummaryOut {
   dub_volume: number;
   ducking: boolean;
   broadcast_mastering: boolean;
+  preserve_original_music?: boolean;
+  original_music_volume?: number;
   bgm_enabled?: boolean;
   bgm_filename?: string | null;
   bgm_volume?: number;
@@ -286,6 +288,9 @@ export interface JobOptions {
     dub_volume: number;
     ducking: boolean;
     broadcast_mastering?: boolean;
+    preserve_original_music?: boolean;
+    original_music_volume?: number;
+    original_music_ducking?: boolean;
   };
   background_music?: BackgroundMusicConfig;
   output: {
@@ -351,6 +356,9 @@ export function defaultOptions(): JobOptions {
       dub_volume: 1,
       ducking: true,
       broadcast_mastering: true,
+      preserve_original_music: false,
+      original_music_volume: 0.85,
+      original_music_ducking: true,
     },
     background_music: {
       enabled: false,

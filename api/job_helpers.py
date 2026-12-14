@@ -15,7 +15,7 @@ QUALITY_REPORT_FILENAME = "quality_report.json"
 JOB_CONFIG_FILENAME = "job_config.json"
 
 _JSON_CACHE_LOCK = threading.Lock()
-_JSON_CACHE: dict[str, tuple[int, Any]] = {}
+_JSON_CACHE: dict[str, tuple[tuple[int, int], Any]] = {}
 _JSON_CACHE_MAX = 256
 
 
@@ -25,10 +25,10 @@ def _read_cached_json(path: Path) -> Any | None:
     except OSError:
         return None
     key = str(path)
-    mtime_ns = st.st_mtime_ns
+    sig = (st.st_mtime_ns, st.st_size)
     with _JSON_CACHE_LOCK:
         cached = _JSON_CACHE.get(key)
-        if cached is not None and cached[0] == mtime_ns:
+        if cached is not None and cached[0] == sig:
             return copy.deepcopy(cached[1])
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -37,7 +37,7 @@ def _read_cached_json(path: Path) -> Any | None:
     with _JSON_CACHE_LOCK:
         if len(_JSON_CACHE) >= _JSON_CACHE_MAX:
             _JSON_CACHE.clear()
-        _JSON_CACHE[key] = (mtime_ns, data)
+        _JSON_CACHE[key] = (sig, data)
     return copy.deepcopy(data)
 
 
@@ -148,6 +148,8 @@ def summarize_job_config(options: dict[str, Any] | None) -> dict[str, Any] | Non
         "dub_volume": float(audio.get("dub_volume", 1.0)),
         "ducking": bool(audio.get("ducking", False)),
         "broadcast_mastering": broadcast_mastering,
+        "preserve_original_music": bool(audio.get("preserve_original_music", False)),
+        "original_music_volume": float(audio.get("original_music_volume", 0.85)),
         "bgm_enabled": bool(bgm.get("enabled", False)),
         "bgm_filename": str(bgm["filename"]) if bgm.get("filename") else None,
         "bgm_volume": float(bgm.get("volume", 0.22)),

@@ -115,6 +115,11 @@ def _build_dub_options(options: dict, job_dir: Path | None = None) -> DubRenderO
         custom_voice_ref_audio=_resolve_custom_voice_ref_audio(dubbing.get("custom_voice_id")),
         broadcast_mastering=broadcast_mastering,
         background_music=_build_bgm_options(options, job_dir),
+        preserve_original_music=bool(audio.get("preserve_original_music", False)),
+        original_music_volume=max(
+            0.05, min(1.25, float(audio.get("original_music_volume", 0.85)))
+        ),
+        original_music_ducking=bool(audio.get("original_music_ducking", True)),
     )
 
 
@@ -323,10 +328,15 @@ def process_video_job(job_id: str, options: dict | None = None) -> None:
                         if dub_opts.burn_subtitles
                         else "Tắt"
                     )
+                    orig_bgm_pct = int(round(dub_opts.original_music_volume * 100))
                     bgm_desc = (
                         f"Bật ({dub_opts.background_music.path.name})"
                         if dub_opts.background_music is not None
-                        else "Tắt"
+                        else (
+                            f"Giữ nhạc nền gốc AI ({orig_bgm_pct}%)"
+                            if dub_opts.preserve_original_music
+                            else "Tắt"
+                        )
                     )
                     append_job_log(
                         job_dir,
