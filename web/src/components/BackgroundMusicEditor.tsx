@@ -132,19 +132,21 @@ export default function BackgroundMusicEditor({
   const playheadPct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
 
   return (
-    <div className="mt-6 rounded-2xl border border-indigo-200/80 bg-indigo-50/40 p-5">
+    <div className="mt-5 rounded-2xl border border-indigo-200/80 bg-indigo-50/40 p-3.5 sm:mt-6 sm:p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <label className="flex cursor-pointer items-start gap-3">
+        <label className="flex min-w-0 cursor-pointer items-start gap-3">
           <input
             type="checkbox"
-            className="mt-0.5 h-5 w-5 accent-primary"
+            className="mt-0.5 h-5 w-5 shrink-0 accent-primary"
             checked={value.enabled}
             onChange={(e) => onChange({ ...value, enabled: e.target.checked })}
           />
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-base font-bold text-ink">🎵 Chèn nhạc nền (tùy chọn)</span>
-              <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] font-semibold text-indigo-800">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+              <span className="text-sm font-bold text-ink sm:text-base">
+                🎵 Chèn nhạc nền (tùy chọn)
+              </span>
+              <span className="shrink-0 whitespace-nowrap rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] font-semibold text-indigo-800">
                 Smart Auto-Ducking
               </span>
             </div>

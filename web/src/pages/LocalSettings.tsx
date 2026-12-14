@@ -68,18 +68,22 @@ export default function Admin() {
   return (
     <div className="min-h-screen bg-cream">
       <NavBar />
-      <main className="mx-auto max-w-6xl px-4 py-8">
-        <h1 className="mb-6 text-2xl font-extrabold tracking-tight text-ink">Cài đặt & Kết nối</h1>
+      <main className="mx-auto max-w-6xl px-3.5 py-5 sm:px-4 sm:py-8">
+        <h1 className="mb-5 text-xl font-extrabold tracking-tight text-ink sm:mb-6 sm:text-2xl">
+          Cài đặt & Kết nối
+        </h1>
 
         {/* TikTok Auto-Publish Connection */}
-        <section className="card mb-6">
+        <section className="card mb-5 sm:mb-6">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <div className="flex items-center gap-2.5">
-                <h2 className="text-lg font-bold text-ink">Kết nối TikTok (Đăng bài tự động)</h2>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-base font-bold text-ink sm:text-lg">
+                  Kết nối TikTok (Đăng bài tự động)
+                </h2>
                 <span
                   className={
-                    "rounded-full px-2.5 py-0.5 text-xs font-semibold " +
+                    "shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold " +
                     (tiktok?.connected
                       ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200"
                       : "bg-slate-100 text-slate-600")
@@ -147,11 +151,13 @@ export default function Admin() {
         </section>
 
         {/* YouTube Cookies */}
-        <section className="card mb-6">
-          <h2 className="mb-2 text-lg font-bold text-ink">Tệp cookie tải video (YouTube)</h2>
-          <p className="mb-3 text-sm text-ink-soft">
+        <section className="card mb-5 sm:mb-6">
+          <h2 className="mb-2 text-base font-bold text-ink sm:text-lg">
+            Tệp cookie tải video (YouTube)
+          </h2>
+          <p className="mb-3 text-xs leading-relaxed text-ink-soft sm:text-sm">
             Làm mới dữ liệu xác thực (cookie) từ trình duyệt đã đăng nhập (cần chạy{" "}
-            <code className="rounded bg-slate-100 px-1.5 py-0.5 text-xs">
+            <code className="break-all rounded bg-slate-100 px-1.5 py-0.5 text-[11px] sm:text-xs">
               python -m pipeline.infrastructure.browser_cookie_manager --setup
             </code>{" "}
             một lần trên máy tính trước). Dùng khi YouTube báo lỗi yêu cầu xác thực.
@@ -171,8 +177,46 @@ export default function Admin() {
 
         {/* All Jobs */}
         <section className="card">
-          <h2 className="mb-4 text-lg font-bold text-ink">Toàn bộ tác vụ ({jobs.length})</h2>
-          <div className="overflow-x-auto">
+          <h2 className="mb-3 text-base font-bold text-ink sm:mb-4 sm:text-lg">
+            Toàn bộ tác vụ ({jobs.length})
+          </h2>
+
+          {/* Mobile card list (zero horizontal table scroll) */}
+          <div className="space-y-2.5 md:hidden">
+            {jobsLoading && (
+              <div className="flex items-center justify-center gap-2 py-4 text-sm text-ink-soft">
+                <Spinner /> Đang tải...
+              </div>
+            )}
+            {!jobsLoading && jobs.length === 0 && (
+              <p className="py-4 text-center text-sm text-ink-soft">Chưa có tác vụ nào.</p>
+            )}
+            {jobs.map((j) => (
+              <Link
+                key={j.id}
+                to={`/studio/jobs/${j.id}`}
+                className="block rounded-xl border border-line bg-slate-50/70 p-3 transition hover:border-primary/40"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <p className="line-clamp-2 min-w-0 text-sm font-semibold text-ink">
+                    {j.filename}
+                  </p>
+                  <span className="shrink-0 whitespace-nowrap rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-ink ring-1 ring-line">
+                    {STATUS_LABELS[j.status] ?? j.status}
+                  </span>
+                </div>
+                <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-ink-soft">
+                  <span className="truncate">{j.stage_label}</span>
+                  <span className="shrink-0">
+                    {new Date(j.created_at).toLocaleString("vi-VN")}
+                  </span>
+                </div>
+              </Link>
+            ))}
+          </div>
+
+          {/* Desktop table */}
+          <div className="hidden overflow-x-auto md:block">
             <table className="w-full text-left text-sm">
               <thead>
                 <tr className="border-b border-line text-xs uppercase text-ink-soft">

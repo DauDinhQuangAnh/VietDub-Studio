@@ -136,29 +136,29 @@ export default function JobConfigHistoryCard({
   const editUrl = `/studio/new?fromJob=${encodeURIComponent(jobId)}&version=${curVer}`;
 
   return (
-    <section className="card space-y-5">
+    <section className="card min-w-0 space-y-4 sm:space-y-5">
       {/* Header + Primary Actions */}
       <div className="flex flex-col gap-3 border-b border-line pb-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
+        <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-base font-extrabold text-ink">
               Cấu hình đã dùng — Phiên bản v{curVer}
             </h2>
-            <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 font-mono text-[11px] font-bold text-indigo-700 ring-1 ring-indigo-200">
+            <span className="shrink-0 whitespace-nowrap rounded-full bg-indigo-50 px-2.5 py-0.5 font-mono text-[11px] font-bold text-indigo-700 ring-1 ring-indigo-200">
               v{curVer} / {config.versions.length}
             </span>
           </div>
-          <p className="mt-0.5 text-xs text-ink-soft">
+          <p className="mt-0.5 text-xs leading-relaxed text-ink-soft">
             Mọi thông số giọng đọc, dịch thuật, phông chữ, hiệu ứng phụ đề và âm thanh của v{curVer} được lưu riêng — bấm chỉnh sẽ tạo <strong>v{nextVer} ngay trong cùng tác vụ này</strong>.
           </p>
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:shrink-0 sm:flex-wrap sm:items-center">
           <Link
             to={editUrl}
             aria-disabled={isJobBusy}
             className={
-              "btn-primary px-3.5 py-2 text-xs " +
+              "btn-primary col-span-2 whitespace-nowrap px-3.5 py-2 text-xs sm:col-span-1 " +
               (isJobBusy ? "pointer-events-none opacity-50" : "")
             }
           >
@@ -173,7 +173,7 @@ export default function JobConfigHistoryCard({
                 ? `Chạy lại đúng nguyên cấu hình hiện tại thành v${nextVer}`
                 : "Không còn tệp nguồn gốc để chạy lại trực tiếp"
             }
-            className="btn-ghost px-3 py-2 text-xs"
+            className="btn-ghost whitespace-nowrap px-3 py-2 text-xs"
           >
             {rerunExact.isPending && <Spinner className="h-3.5 w-3.5" />}
             ↻ Chạy lại (v{nextVer})
@@ -181,7 +181,7 @@ export default function JobConfigHistoryCard({
           <button
             type="button"
             onClick={() => setShowRawJson((v) => !v)}
-            className="btn-ghost px-2.5 py-2 text-xs text-ink-soft"
+            className="btn-ghost whitespace-nowrap px-2.5 py-2 text-xs text-ink-soft"
           >
             {showRawJson ? "Ẩn JSON" : "{ } JSON"}
           </button>
@@ -202,32 +202,32 @@ export default function JobConfigHistoryCard({
       )}
 
       {/* Structured 5-Section Config Breakdown Grid */}
-      <div className="grid gap-3.5 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:gap-3.5 md:grid-cols-2">
         {/* 1. Source & Engine */}
-        <div className="rounded-xl border border-line bg-slate-50/70 p-4">
-          <div className="mb-2.5 flex items-center justify-between gap-2">
+        <div className="min-w-0 rounded-xl border border-line bg-slate-50/70 p-3 sm:p-4">
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
             <span className="text-[11px] font-bold uppercase tracking-wider text-ink-soft">
               1. Nguồn & Động cơ xử lý
             </span>
             <Link
               to={`${editUrl}&step=source`}
-              className="text-[11px] font-semibold text-primary hover:underline"
+              className="shrink-0 whitespace-nowrap text-[11px] font-semibold text-primary hover:underline"
             >
               Chỉnh bước này →
             </Link>
           </div>
           <dl className="space-y-1.5 text-xs">
-            <div className="flex justify-between gap-2">
-              <dt className="text-ink-soft">Động cơ AI:</dt>
-              <dd className="font-semibold text-ink">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+              <dt className="shrink-0 text-ink-soft">Động cơ AI:</dt>
+              <dd className="min-w-0 break-words text-right font-semibold text-ink">
                 {opts.execution_mode === "GPU_LOCAL"
                   ? "🖥️ GPU trên máy (Local)"
                   : "⚡ Cloud Free API (Groq + Gemini)"}
               </dd>
             </div>
-            <div className="flex justify-between gap-2">
-              <dt className="text-ink-soft">Loại nguồn:</dt>
-              <dd className="font-semibold text-ink">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+              <dt className="shrink-0 text-ink-soft">Loại nguồn:</dt>
+              <dd className="min-w-0 break-words text-right font-semibold text-ink">
                 {config.source_mode === "download"
                   ? `Tải từ URL (${opts.source?.download?.quality || "best"})`
                   : config.source_file_exists
@@ -238,7 +238,7 @@ export default function JobConfigHistoryCard({
             {config.source_url && (
               <div className="pt-1">
                 <dt className="mb-1 text-ink-soft">Đường dẫn gốc:</dt>
-                <dd className="flex items-center gap-1.5 rounded-lg border border-line bg-white px-2.5 py-1.5">
+                <dd className="flex min-w-0 items-center gap-1.5 rounded-lg border border-line bg-white px-2.5 py-1.5">
                   <a
                     href={config.source_url}
                     target="_blank"
@@ -251,16 +251,16 @@ export default function JobConfigHistoryCard({
                   <button
                     type="button"
                     onClick={() => copyText("url", config.source_url!)}
-                    className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-200"
+                    className="shrink-0 whitespace-nowrap rounded bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-200"
                   >
                     {copiedKey === "url" ? "Đã copy" : "Copy"}
                   </button>
                 </dd>
               </div>
             )}
-            <div className="flex justify-between gap-2">
-              <dt className="text-ink-soft">Ngôn ngữ:</dt>
-              <dd className="font-semibold text-ink">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+              <dt className="shrink-0 text-ink-soft">Ngôn ngữ:</dt>
+              <dd className="min-w-0 break-words text-right font-semibold text-ink">
                 {opts.source?.source_language
                   ? languageName(opts.source.source_language)
                   : "Tự nhận diện"}{" "}
@@ -270,9 +270,9 @@ export default function JobConfigHistoryCard({
                   : "Chỉ phụ đề"}
               </dd>
             </div>
-            <div className="flex justify-between gap-2">
-              <dt className="text-ink-soft">Phạm vi cắt:</dt>
-              <dd className="font-semibold text-ink">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+              <dt className="shrink-0 text-ink-soft">Phạm vi cắt:</dt>
+              <dd className="min-w-0 break-words text-right font-semibold text-ink">
                 {opts.source?.trim_seconds
                   ? `Chạy thử ${opts.source.trim_seconds} giây đầu`
                   : "Toàn bộ video"}
@@ -282,33 +282,33 @@ export default function JobConfigHistoryCard({
         </div>
 
         {/* 2. Voice & Dubbing */}
-        <div className="rounded-xl border border-line bg-slate-50/70 p-4">
-          <div className="mb-2.5 flex items-center justify-between gap-2">
+        <div className="min-w-0 rounded-xl border border-line bg-slate-50/70 p-3 sm:p-4">
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
             <span className="text-[11px] font-bold uppercase tracking-wider text-ink-soft">
               2. Giọng đọc & Lồng tiếng
             </span>
             <Link
               to={`${editUrl}&step=voice`}
-              className="text-[11px] font-semibold text-primary hover:underline"
+              className="shrink-0 whitespace-nowrap text-[11px] font-semibold text-primary hover:underline"
             >
               Đổi giọng →
             </Link>
           </div>
           <dl className="space-y-1.5 text-xs">
-            <div className="flex justify-between gap-2">
-              <dt className="text-ink-soft">Trạng thái lồng tiếng:</dt>
-              <dd className="font-semibold text-ink">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+              <dt className="shrink-0 text-ink-soft">Trạng thái lồng tiếng:</dt>
+              <dd className="min-w-0 text-right font-semibold text-ink">
                 {opts.dubbing?.enabled ? "Bật" : "Tắt (chỉ xuất phụ đề)"}
               </dd>
             </div>
-            <div className="flex justify-between gap-2">
-              <dt className="text-ink-soft">Giọng đọc:</dt>
-              <dd className="text-right font-semibold text-ink">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+              <dt className="shrink-0 text-ink-soft">Giọng đọc:</dt>
+              <dd className="min-w-0 break-words text-right font-semibold text-ink">
                 {voiceDisplayName(opts.dubbing?.voice, opts.dubbing?.custom_voice_id)}
               </dd>
             </div>
-            <div className="flex justify-between gap-2">
-              <dt className="text-ink-soft">Tốc độ / Cao độ:</dt>
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+              <dt className="shrink-0 text-ink-soft">Tốc độ / Cao độ:</dt>
               <dd className="font-mono font-semibold text-ink">
                 {(opts.dubbing?.rate_percent ?? 0) >= 0 ? "+" : ""}
                 {opts.dubbing?.rate_percent ?? 0}% ·{" "}
@@ -316,9 +316,9 @@ export default function JobConfigHistoryCard({
                 {opts.dubbing?.pitch_hz ?? 0}Hz
               </dd>
             </div>
-            <div className="flex justify-between gap-2">
-              <dt className="text-ink-soft">Mã giọng (ID):</dt>
-              <dd className="font-mono text-[11px] text-ink-soft">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+              <dt className="shrink-0 text-ink-soft">Mã giọng (ID):</dt>
+              <dd className="min-w-0 break-all text-right font-mono text-[11px] text-ink-soft">
                 {opts.dubbing?.custom_voice_id || opts.dubbing?.voice || "mặc định"}
               </dd>
             </div>
@@ -326,22 +326,22 @@ export default function JobConfigHistoryCard({
         </div>
 
         {/* 3. Translation & Pronunciation */}
-        <div className="rounded-xl border border-line bg-slate-50/70 p-4">
-          <div className="mb-2.5 flex items-center justify-between gap-2">
+        <div className="min-w-0 rounded-xl border border-line bg-slate-50/70 p-3 sm:p-4">
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
             <span className="text-[11px] font-bold uppercase tracking-wider text-ink-soft">
               3. Dịch thuật & Thuật ngữ
             </span>
             <Link
               to={`${editUrl}&step=translate`}
-              className="text-[11px] font-semibold text-primary hover:underline"
+              className="shrink-0 whitespace-nowrap text-[11px] font-semibold text-primary hover:underline"
             >
               Chỉnh dịch →
             </Link>
           </div>
           <dl className="space-y-2 text-xs">
-            <div className="flex justify-between gap-2">
-              <dt className="text-ink-soft">Ngắt dòng phụ đề:</dt>
-              <dd className="font-semibold text-ink">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+              <dt className="shrink-0 text-ink-soft">Ngắt dòng phụ đề:</dt>
+              <dd className="text-right font-semibold text-ink">
                 Tối đa {opts.translation?.max_chars_per_line ?? 42} ký tự ·{" "}
                 {opts.translation?.max_lines ?? 2} dòng
               </dd>
@@ -363,8 +363,8 @@ export default function JobConfigHistoryCard({
                 )}
               </dd>
             </div>
-            <div className="flex items-center justify-between gap-2">
-              <dt className="text-ink-soft">Từ điển / Cách đọc riêng:</dt>
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+              <dt className="shrink-0 text-ink-soft">Từ điển / Cách đọc riêng:</dt>
               <dd className="flex items-center gap-2 font-semibold text-ink">
                 <span>
                   {glossaryPairs.length} thuật ngữ · {pronPairs.length} cách đọc
@@ -373,7 +373,7 @@ export default function JobConfigHistoryCard({
                   <button
                     type="button"
                     onClick={() => setShowGlossary((v) => !v)}
-                    className="text-[11px] font-semibold text-primary hover:underline"
+                    className="shrink-0 text-[11px] font-semibold text-primary hover:underline"
                   >
                     {showGlossary ? "Ẩn" : "Xem"}
                   </button>
@@ -383,13 +383,13 @@ export default function JobConfigHistoryCard({
             {showGlossary && (glossaryPairs.length > 0 || pronPairs.length > 0) && (
               <div className="max-h-32 space-y-1 overflow-y-auto rounded-lg border border-line bg-white p-2 font-mono text-[11px] text-slate-700">
                 {glossaryPairs.map((p, idx) => (
-                  <div key={`g-${idx}`}>
+                  <div key={`g-${idx}`} className="break-words">
                     <span className="text-slate-400">[Dịch]</span> {p.left} ={" "}
                     <strong>{p.right}</strong>
                   </div>
                 ))}
                 {pronPairs.map((p, idx) => (
-                  <div key={`p-${idx}`}>
+                  <div key={`p-${idx}`} className="break-words">
                     <span className="text-slate-400">[Đọc]</span> {p.left} ={" "}
                     <strong>{p.right}</strong>
                   </div>
@@ -400,39 +400,39 @@ export default function JobConfigHistoryCard({
         </div>
 
         {/* 4. Subtitle & Animation */}
-        <div className="rounded-xl border border-line bg-slate-50/70 p-4">
-          <div className="mb-2.5 flex items-center justify-between gap-2">
+        <div className="min-w-0 rounded-xl border border-line bg-slate-50/70 p-3 sm:p-4">
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
             <span className="text-[11px] font-bold uppercase tracking-wider text-ink-soft">
               4. Phụ đề & Hiệu ứng động
             </span>
             <Link
               to={`${editUrl}&step=subtitle`}
-              className="text-[11px] font-semibold text-primary hover:underline"
+              className="shrink-0 whitespace-nowrap text-[11px] font-semibold text-primary hover:underline"
             >
               Chỉnh phụ đề →
             </Link>
           </div>
           <dl className="space-y-1.5 text-xs">
-            <div className="flex justify-between gap-2">
-              <dt className="text-ink-soft">Gắn phụ đề cứng (Hardsub):</dt>
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+              <dt className="shrink-0 text-ink-soft">Gắn phụ đề cứng (Hardsub):</dt>
               <dd className="font-semibold text-ink">
                 {opts.subtitle?.burn_in ? (
-                  <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] text-emerald-800">
-                    Bật — gắn trực tiếp vào video
+                  <span className="inline-block whitespace-nowrap rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] text-emerald-800">
+                    Bật · gắn vào video
                   </span>
                 ) : (
-                  <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[11px] text-slate-700">
-                    Tắt — chỉ xuất tệp phụ đề rời
+                  <span className="inline-block whitespace-nowrap rounded-full bg-slate-200 px-2.5 py-0.5 text-[11px] text-slate-700">
+                    Tắt · phụ đề rời
                   </span>
                 )}
               </dd>
             </div>
-            <div className="flex justify-between gap-2">
-              <dt className="text-ink-soft">Hiệu ứng & Màu nhấn:</dt>
-              <dd className="inline-flex items-center gap-1.5 font-semibold text-ink">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+              <dt className="shrink-0 text-ink-soft">Hiệu ứng & Màu nhấn:</dt>
+              <dd className="inline-flex flex-wrap items-center justify-end gap-1.5 font-semibold text-ink">
                 <span>{animationDisplayName(style?.animation)}</span>
                 <span
-                  className="inline-block h-3.5 w-3.5 rounded-full border border-slate-300"
+                  className="inline-block h-3.5 w-3.5 shrink-0 rounded-full border border-slate-300"
                   style={{ backgroundColor: style?.highlight_color || "#FACC15" }}
                   title={style?.highlight_color || "#FACC15"}
                 />
@@ -441,29 +441,29 @@ export default function JobConfigHistoryCard({
                 </span>
               </dd>
             </div>
-            <div className="flex justify-between gap-2">
-              <dt className="text-ink-soft">Phông chữ & Cỡ chữ:</dt>
-              <dd className="font-semibold text-ink">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+              <dt className="shrink-0 text-ink-soft">Phông chữ & Cỡ chữ:</dt>
+              <dd className="text-right font-semibold text-ink">
                 {style?.font || "Arial"} · {style?.font_size ?? 48}px
               </dd>
             </div>
-            <div className="flex justify-between gap-2">
-              <dt className="text-ink-soft">Kiểu chữ:</dt>
-              <dd className="font-semibold text-ink">{fontStyles.join(" · ")}</dd>
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+              <dt className="shrink-0 text-ink-soft">Kiểu chữ:</dt>
+              <dd className="text-right font-semibold text-ink">{fontStyles.join(" · ")}</dd>
             </div>
-            <div className="flex justify-between gap-2">
-              <dt className="text-ink-soft">Chiều ngang & Vị trí:</dt>
-              <dd className="font-mono font-semibold text-ink">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+              <dt className="shrink-0 text-ink-soft">Chiều ngang & Vị trí:</dt>
+              <dd className="text-right font-mono font-semibold text-ink">
                 Ngang {Math.round(style?.box_width_pct ?? 84)}% · X{" "}
                 {Math.round(style?.position_x ?? 50)}% · Y {Math.round(style?.position_y ?? 90)}%
               </dd>
             </div>
-            <div className="flex justify-between gap-2">
-              <dt className="text-ink-soft">Màu chữ / Hộp nền:</dt>
-              <dd className="inline-flex items-center gap-2 font-mono text-[11px] text-ink">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+              <dt className="shrink-0 text-ink-soft">Màu chữ / Hộp nền:</dt>
+              <dd className="inline-flex flex-wrap items-center justify-end gap-1.5 font-mono text-[11px] text-ink">
                 <span className="inline-flex items-center gap-1">
                   <span
-                    className="h-3 w-3 rounded border border-slate-300"
+                    className="h-3 w-3 shrink-0 rounded border border-slate-300"
                     style={{ backgroundColor: style?.text_color || "#FFFFFF" }}
                   />
                   {style?.text_color || "#FFFFFF"}
@@ -476,20 +476,20 @@ export default function JobConfigHistoryCard({
         </div>
 
         {/* 5. Audio, Output & TikTok (Full width) */}
-        <div className="rounded-xl border border-line bg-slate-50/70 p-4 md:col-span-2">
-          <div className="mb-2.5 flex items-center justify-between gap-2">
+        <div className="min-w-0 rounded-xl border border-line bg-slate-50/70 p-3 sm:p-4 md:col-span-2">
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
             <span className="text-[11px] font-bold uppercase tracking-wider text-ink-soft">
-              5. Phối âm, Chất lượng xuất & Tự động đăng TikTok
+              5. Phối âm, Chất lượng xuất & TikTok
             </span>
             <Link
               to={`${editUrl}&step=audio`}
-              className="text-[11px] font-semibold text-primary hover:underline"
+              className="shrink-0 whitespace-nowrap text-[11px] font-semibold text-primary hover:underline"
             >
               Chỉnh âm thanh & xuất →
             </Link>
           </div>
-          <div className="grid gap-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-lg bg-white p-3 ring-1 ring-line/70">
+          <div className="grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-2 sm:gap-3 lg:grid-cols-4">
+            <div className="min-w-0 rounded-lg bg-white p-3 ring-1 ring-line/70">
               <p className="text-[11px] text-ink-soft">Phối âm lượng</p>
               <p className="mt-0.5 font-semibold text-ink">
                 Âm gốc {Math.round((opts.audio?.original_volume ?? 0) * 100)}% · Giọng{" "}
@@ -500,7 +500,7 @@ export default function JobConfigHistoryCard({
                 {(opts.audio?.broadcast_mastering ?? true) ? "✓ Broadcast -14 LUFS" : "Không master"}
               </p>
             </div>
-            <div className="rounded-lg bg-white p-3 ring-1 ring-line/70">
+            <div className="min-w-0 rounded-lg bg-white p-3 ring-1 ring-line/70">
               <p className="text-[11px] text-ink-soft">Nhạc nền (BGM)</p>
               <p className="mt-0.5 truncate font-semibold text-ink">
                 {opts.background_music?.enabled

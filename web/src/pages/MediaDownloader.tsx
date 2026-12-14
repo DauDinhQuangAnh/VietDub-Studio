@@ -88,16 +88,16 @@ export default function Downloader() {
   return (
     <div className="min-h-screen bg-cream/50 text-ink">
       <NavBar />
-      <main className="mx-auto max-w-4xl px-4 py-8">
-        <div className="rounded-2xl border border-line bg-white p-6 shadow-sm sm:p-8">
-          <div className="mb-6 flex items-center justify-between">
-            <div>
-              <h1 className="text-2xl font-bold text-ink">📥 Tải video và âm thanh</h1>
-              <p className="mt-1 text-sm text-ink-soft">
+      <main className="mx-auto max-w-4xl px-3.5 py-5 sm:px-4 sm:py-8">
+        <div className="rounded-2xl border border-line bg-white p-4 shadow-sm sm:p-8">
+          <div className="mb-5 flex items-start justify-between gap-2 sm:mb-6 sm:items-center">
+            <div className="min-w-0">
+              <h1 className="text-xl font-bold text-ink sm:text-2xl">📥 Tải video và âm thanh</h1>
+              <p className="mt-1 text-xs text-ink-soft sm:text-sm">
                 Tải video hoặc tách âm thanh MP3 từ YouTube, TikTok, Bilibili, Douyin...
               </p>
             </div>
-            <span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
+            <span className="shrink-0 whitespace-nowrap rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
               Tải nhanh
             </span>
           </div>
@@ -105,7 +105,7 @@ export default function Downloader() {
           <form onSubmit={handleAnalyze} className="mb-6 space-y-4">
             <div>
               <label className="label">Đường dẫn video</label>
-              <div className="flex gap-2">
+              <div className="flex flex-col gap-2.5 sm:flex-row sm:gap-2">
                 <input
                   type="url"
                   className="input flex-1"
@@ -117,7 +117,7 @@ export default function Downloader() {
                 <button
                   type="submit"
                   disabled={loadingInfo || !url.trim()}
-                  className="btn-primary flex items-center gap-2"
+                  className="btn-primary flex w-full shrink-0 items-center justify-center gap-2 whitespace-nowrap sm:w-auto"
                 >
                   {loadingInfo && <Spinner />}
                   {loadingInfo ? "Đang đọc thông tin..." : "🔍 Kiểm tra video"}
@@ -133,13 +133,13 @@ export default function Downloader() {
           )}
 
           {videoInfo && (
-            <div className="space-y-6 rounded-xl border border-line/80 bg-cream/20 p-5">
-              <div className="flex flex-col gap-4 sm:flex-row">
+            <div className="space-y-5 rounded-xl border border-line/80 bg-cream/20 p-3.5 sm:space-y-6 sm:p-5">
+              <div className="flex flex-col gap-3.5 sm:flex-row sm:gap-4">
                 {videoInfo.thumbnail && (
                   <img
                     src={videoInfo.thumbnail}
                     alt={videoInfo.title}
-                    className="h-36 w-60 rounded-lg object-cover shadow-sm"
+                    className="aspect-video w-full rounded-lg object-cover shadow-sm sm:h-36 sm:w-60 sm:shrink-0"
                   />
                 )}
                 <div className="flex-1 space-y-2">

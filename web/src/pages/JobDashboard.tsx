@@ -872,11 +872,11 @@ export default function Studio() {
                     )}
                   </div>
 
-                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  <div className="grid grid-cols-2 gap-2 sm:flex sm:shrink-0 sm:flex-wrap sm:items-center">
                     {job.status === "done" && (
                       <Link
                         to={`/studio/jobs/${job.id}`}
-                        className="btn-primary px-3.5 py-1.5 text-xs"
+                        className="btn-primary col-span-2 whitespace-nowrap px-3.5 py-2 text-xs sm:col-span-1 sm:py-1.5"
                       >
                         Xem & Tải
                       </Link>
@@ -884,7 +884,7 @@ export default function Studio() {
                     {job.status !== "done" && (
                       <Link
                         to={`/studio/jobs/${job.id}`}
-                        className="btn-ghost px-3 py-1.5 text-xs"
+                        className="btn-ghost col-span-2 whitespace-nowrap px-3 py-2 text-xs sm:col-span-1 sm:py-1.5"
                       >
                         Chi tiết
                       </Link>
@@ -892,7 +892,7 @@ export default function Studio() {
                     <button
                       type="button"
                       className={
-                        "btn-ghost px-3 py-1.5 text-xs " +
+                        "btn-ghost whitespace-nowrap px-3 py-1.5 text-xs " +
                         (expandedConfigJobId === job.id
                           ? "border-primary bg-primary-soft text-primary"
                           : "")
@@ -905,20 +905,20 @@ export default function Studio() {
                     </button>
                     <Link
                       to={`/studio/new?fromJob=${encodeURIComponent(job.id)}`}
-                      className="btn-ghost px-3 py-1.5 text-xs font-semibold text-primary hover:border-primary/50"
+                      className="btn-ghost whitespace-nowrap px-3 py-1.5 text-xs font-semibold text-primary hover:border-primary/50"
                     >
-                      ✏️ Chỉnh → Tạo v{(job.current_version ?? 1) + 1}
+                      ✏️ Tạo v{(job.current_version ?? 1) + 1}
                     </Link>
                     {job.status === "done" && (
                       <Link
                         to={`/studio/jobs/${job.id}/edit`}
-                        className="btn-ghost px-3 py-1.5 text-xs"
+                        className="btn-ghost whitespace-nowrap px-3 py-1.5 text-xs"
                       >
                         Sửa phụ đề
                       </Link>
                     )}
                     <button
-                      className="btn-ghost px-3 py-1.5 text-xs"
+                      className="btn-ghost whitespace-nowrap px-3 py-1.5 text-xs"
                       disabled={rerunJob.isPending && rerunJob.variables === job.id}
                       onClick={() => rerunJob.mutate(job.id)}
                     >
@@ -928,7 +928,7 @@ export default function Studio() {
                       Chạy lại
                     </button>
                     <button
-                      className="btn-ghost px-3 py-1.5 text-xs text-rose-600 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700"
+                      className="btn-ghost whitespace-nowrap px-3 py-1.5 text-xs text-rose-600 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700"
                       disabled={deleteJob.isPending && deleteJob.variables === job.id}
                       onClick={() => {
                         if (confirm(`Bạn có chắc muốn xóa vĩnh viễn tác vụ "${job.filename}"?`))
@@ -944,7 +944,7 @@ export default function Studio() {
                 </div>
 
                 {expandedConfigJobId === job.id && (
-                  <div className="mt-4 border-t border-line/70 pt-4">
+                  <div className="mt-4 min-w-0 border-t border-line/70 pt-4">
                     <JobConfigHistoryCard jobId={job.id} />
                   </div>
                 )}

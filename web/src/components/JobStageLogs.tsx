@@ -78,7 +78,7 @@ export default function JobStageLogs({
   return (
     <section className="mb-6 overflow-hidden rounded-2xl border border-slate-800 bg-slate-950 text-slate-100 shadow-card">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/90 px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/90 px-3.5 py-2.5 sm:px-4 sm:py-3">
         <div className="flex min-w-0 items-center gap-2">
           <span
             className={
@@ -87,16 +87,16 @@ export default function JobStageLogs({
             }
           />
           <h2 className="text-xs font-bold uppercase tracking-wider text-white">
-            Nhật ký chi tiết theo từng công đoạn
+            Nhật ký công đoạn
           </h2>
           <span className="shrink-0 whitespace-nowrap rounded-full bg-slate-800 px-2 py-0.5 font-mono text-[11px] text-slate-300">
             {entries.length} dòng
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           {expanded && (
-            <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-300">
+            <label className="flex cursor-pointer items-center gap-1.5 whitespace-nowrap text-[11px] text-slate-300">
               <input
                 type="checkbox"
                 checked={autoScroll}
@@ -109,7 +109,7 @@ export default function JobStageLogs({
           <button
             type="button"
             onClick={() => setExpanded((v) => !v)}
-            className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-200 transition hover:bg-slate-700"
+            className="whitespace-nowrap rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-200 transition hover:bg-slate-700"
           >
             {expanded ? "Thu gọn" : "Xem nhật ký"}
           </button>
@@ -170,7 +170,7 @@ export default function JobStageLogs({
           {/* Scrollable Log Console */}
           <div
             ref={logBoxRef}
-            className="max-h-72 overflow-y-auto px-4 py-3 font-mono text-[12px] leading-relaxed"
+            className="max-h-72 overflow-y-auto px-3 py-2.5 font-mono text-[11px] leading-relaxed sm:px-4 sm:py-3 sm:text-[12px]"
           >
             {filteredEntries.length === 0 ? (
               <p className="py-4 text-center text-xs text-slate-400">
@@ -179,7 +179,7 @@ export default function JobStageLogs({
                   : "Chưa có dữ liệu nhật ký chi tiết cho tác vụ này."}
               </p>
             ) : (
-              <div className="space-y-1.5">
+              <div className="space-y-2 sm:space-y-1.5">
                 {filteredEntries.map((item, idx) => {
                   const msgCls =
                     item.level === "error"
@@ -192,14 +192,16 @@ export default function JobStageLogs({
                   return (
                     <div
                       key={`${item.ts}-${idx}`}
-                      className="flex items-start gap-2.5 rounded px-1.5 py-0.5 hover:bg-slate-900/70"
+                      className="flex flex-col gap-0.5 rounded px-1.5 py-1 hover:bg-slate-900/70 sm:flex-row sm:items-start sm:gap-2.5 sm:py-0.5"
                     >
-                      <span className="shrink-0 text-[11px] text-slate-500">
-                        {formatTime(item.ts)}
-                      </span>
-                      <span className="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold text-sky-300">
-                        {item.stage_label}
-                      </span>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <span className="shrink-0 text-[10px] text-slate-500 sm:text-[11px]">
+                          {formatTime(item.ts)}
+                        </span>
+                        <span className="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold text-sky-300">
+                          {item.stage_label}
+                        </span>
+                      </div>
                       <span className={`min-w-0 break-words ${msgCls}`}>{item.message}</span>
                     </div>
                   );

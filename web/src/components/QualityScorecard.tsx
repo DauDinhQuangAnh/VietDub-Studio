@@ -137,9 +137,9 @@ export default function QualityScorecard({ report }: QualityScorecardProps) {
       aria-label="Điểm chất lượng đầu ra"
       className="mt-5 overflow-hidden rounded-2xl border border-line bg-white shadow-card"
     >
-      <div className="flex flex-col gap-5 p-5 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:gap-5 sm:p-5">
         {/* Left: Score Ring + Broadcast Status */}
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-3.5 sm:gap-4">
           <div className="relative flex h-20 w-20 shrink-0 items-center justify-center">
             <svg className="h-20 w-20 -rotate-90" viewBox="0 0 80 80" aria-hidden="true">
               <circle
@@ -223,7 +223,7 @@ export default function QualityScorecard({ report }: QualityScorecardProps) {
             type="button"
             aria-expanded={expanded}
             onClick={() => setExpanded((prev) => !prev)}
-            className="btn-ghost shrink-0 self-start px-3 py-1.5 text-xs sm:self-center"
+            className="btn-ghost w-full shrink-0 justify-center px-3 py-2 text-xs sm:w-auto sm:self-center sm:py-1.5"
           >
             <span>
               Kiểm định tự động ({passedCount}/{checks.length})
@@ -246,7 +246,7 @@ export default function QualityScorecard({ report }: QualityScorecardProps) {
 
       {/* 6 Metric Pills */}
       {metricPills.length > 0 && (
-        <div className="grid grid-cols-2 gap-2.5 border-t border-line bg-slate-50/60 px-5 py-3.5 sm:grid-cols-3 lg:grid-cols-6">
+        <div className="grid grid-cols-2 gap-2 border-t border-line bg-slate-50/60 px-4 py-3 sm:grid-cols-3 sm:gap-2.5 sm:px-5 sm:py-3.5 lg:grid-cols-6">
           {metricPills.map((pill) => (
             <div
               key={pill.label}
@@ -268,7 +268,7 @@ export default function QualityScorecard({ report }: QualityScorecardProps) {
 
       {/* Expandable Automated Quality Gate Checklist */}
       {expanded && checks.length > 0 && (
-        <div className="border-t border-line bg-white px-5 py-4">
+        <div className="border-t border-line bg-white px-4 py-3.5 sm:px-5 sm:py-4">
           <p className="mb-2.5 text-xs font-bold uppercase tracking-wide text-ink-soft">
             Chi tiết từng tiêu chí Quality Gate
           </p>
@@ -276,7 +276,7 @@ export default function QualityScorecard({ report }: QualityScorecardProps) {
             {checks.map((check) => (
               <li
                 key={check.name}
-                className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs"
+                className="flex flex-col gap-1.5 px-3 py-2.5 text-xs sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2 sm:px-3.5"
               >
                 <div className="flex items-center gap-2.5">
                   <span

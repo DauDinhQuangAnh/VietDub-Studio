@@ -304,13 +304,13 @@ export default function JobDetail() {
               )}
             </div>
           </div>
-          <div className="flex shrink-0 flex-wrap gap-2">
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:shrink-0 sm:flex-wrap">
             {isJobBusy && (
               <button
                 type="button"
                 disabled={cancelJobMutation.isPending}
                 onClick={() => cancelJobMutation.mutate()}
-                className="rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50"
+                className="col-span-2 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50 sm:col-span-1 sm:py-2"
               >
                 {cancelJobMutation.isPending ? "Đang hủy..." : "🛑 Hủy tác vụ"}
               </button>
@@ -319,15 +319,20 @@ export default function JobDetail() {
               to={`/studio/new?fromJob=${encodeURIComponent(id)}&version=${viewingVersion}`}
               aria-disabled={isJobBusy}
               className={
-                "btn-ghost " + (isJobBusy ? "pointer-events-none opacity-50" : "")
+                "btn-ghost whitespace-nowrap px-3 text-xs sm:px-3.5 sm:text-sm " +
+                (viewingStatus !== "done" || !isViewingLatest ? "col-span-2 sm:col-span-1 " : "") +
+                (isJobBusy ? "pointer-events-none opacity-50" : "")
               }
             >
-              ✏️ Chỉnh cấu hình → Tạo v{activeVersion + 1}
+              ✏️ Chỉnh → Tạo v{activeVersion + 1}
             </Link>
             {viewingStatus === "done" && (
               <>
                 {isViewingLatest && (
-                  <Link to={`/studio/jobs/${id}/edit`} className="btn-ghost">
+                  <Link
+                    to={`/studio/jobs/${id}/edit`}
+                    className="btn-ghost whitespace-nowrap px-3 text-xs sm:px-3.5 sm:text-sm"
+                  >
                     Sửa phụ đề
                   </Link>
                 )}
@@ -335,7 +340,7 @@ export default function JobDetail() {
                   <a
                     href={fileUrl(id, resultVideo.name, viewingVersion)}
                     download
-                    className="btn-primary"
+                    className="btn-primary col-span-2 whitespace-nowrap text-xs sm:col-span-1 sm:text-sm"
                   >
                     Tải v{viewingVersion} ({(resultVideo.size_bytes / 1024 / 1024).toFixed(1)} MB)
                   </a>
@@ -419,9 +424,9 @@ export default function JobDetail() {
         )}
 
         {(viewingStatus === "done" || Boolean(viewingVersionMeta?.has_video)) && (
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          <div className="grid grid-cols-1 gap-5 sm:gap-6 lg:grid-cols-12">
             {/* Left: Video Player */}
-            <div className="lg:col-span-8">
+            <div className="min-w-0 lg:col-span-8">
               {resultVideo ? (
                 <section className="overflow-hidden rounded-2xl border border-line bg-white shadow-card">
                   <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3.5 sm:px-5">
@@ -445,11 +450,11 @@ export default function JobDetail() {
                       src={fileUrl(id, resultVideo.name, viewingVersion)}
                     />
                   </div>
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-5 py-3.5">
-                    <div className="flex flex-wrap gap-2">
+                  <div className="flex flex-col gap-2.5 border-t border-line px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5 sm:py-3.5">
+                    <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
                       <button
                         type="button"
-                        className="btn-ghost px-3 py-1.5 text-xs"
+                        className="btn-ghost whitespace-nowrap px-3 py-1.5 text-xs"
                         disabled={isSaving}
                         onClick={() => saveVideoAs(resultVideo.name)}
                       >
@@ -458,7 +463,7 @@ export default function JobDetail() {
                       </button>
                       <button
                         type="button"
-                        className="btn-ghost px-3 py-1.5 text-xs"
+                        className="btn-ghost whitespace-nowrap px-3 py-1.5 text-xs"
                         disabled={sendEmail.isPending}
                         onClick={() => sendEmail.mutate()}
                       >
@@ -469,7 +474,7 @@ export default function JobDetail() {
                     <a
                       href={fileUrl(id, resultVideo.name, viewingVersion)}
                       download
-                      className="btn-primary px-4 py-1.5 text-xs"
+                      className="btn-primary w-full whitespace-nowrap px-4 py-2 text-xs sm:w-auto sm:py-1.5"
                     >
                       Tải MP4 v{viewingVersion} ({(resultVideo.size_bytes / 1024 / 1024).toFixed(1)} MB)
                     </a>
@@ -503,13 +508,13 @@ export default function JobDetail() {
             </div>
 
             {/* Right: TikTok Publish + Subtitle Groups */}
-            <aside className="space-y-4 lg:col-span-4">
-              <div className="card">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-sm font-bold text-ink">Đăng lên TikTok</h2>
+            <aside className="min-w-0 space-y-4 lg:col-span-4">
+              <div className="card min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="shrink-0 text-sm font-bold text-ink">Đăng lên TikTok</h2>
                   <span
                     className={
-                      "rounded-full px-2 py-0.5 text-[11px] font-semibold " +
+                      "max-w-[60%] truncate rounded-full px-2.5 py-0.5 text-[11px] font-semibold " +
                       (tiktokStatus?.connected
                         ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200"
                         : "bg-slate-100 text-slate-600")
@@ -545,15 +550,20 @@ export default function JobDetail() {
                         value={tiktokCaption}
                         onChange={(e) => setTiktokCaption(e.target.value)}
                         placeholder="Để trống AI sẽ tự tạo caption + hashtag từ phụ đề tiếng Việt..."
-                        className="input text-xs"
+                        className="input text-base sm:text-xs"
                       />
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2">
+                    <div
+                      className={
+                        "grid gap-2 " +
+                        (tiktokMode === "direct" ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-1")
+                      }
+                    >
                       <select
                         value={tiktokMode}
                         onChange={(e) => setTiktokMode(e.target.value as "inbox" | "direct")}
-                        className="input py-2 text-xs"
+                        className="input py-2 text-base sm:text-xs"
                       >
                         <option value="inbox">Gửi vào Nháp (Inbox)</option>
                         <option value="direct">Đăng trực tiếp</option>
@@ -564,7 +574,7 @@ export default function JobDetail() {
                           onChange={(e) =>
                             setTiktokPrivacy(e.target.value as "SELF_ONLY" | "PUBLIC_TO_EVERYONE")
                           }
-                          className="input py-2 text-xs"
+                          className="input py-2 text-base sm:text-xs"
                         >
                           <option value="SELF_ONLY">Riêng tư (Sandbox)</option>
                           <option value="PUBLIC_TO_EVERYONE">Công khai</option>
@@ -635,11 +645,11 @@ export default function JobDetail() {
                       <p className="mt-0.5 text-[11px] text-ink-soft">
                         Tự cắt theo đúng ranh giới câu (vd. 10p → 2 phần × 5p) và tự đăng đúng giờ.
                       </p>
-                      <div className="mt-2 grid grid-cols-2 gap-2">
+                      <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
                         <select
                           value={schedParts}
                           onChange={(e) => setSchedParts(Number(e.target.value))}
-                          className="input py-1.5 text-xs"
+                          className="input py-2 text-base sm:py-1.5 sm:text-xs"
                         >
                           <option value={1}>Giữ nguyên 1 phần</option>
                           <option value={2}>Chia 2 phần (Phần 1/2, 2/2)</option>
@@ -648,7 +658,7 @@ export default function JobDetail() {
                         <select
                           value={schedInterval}
                           onChange={(e) => setSchedInterval(Number(e.target.value))}
-                          className="input py-1.5 text-xs"
+                          className="input py-2 text-base sm:py-1.5 sm:text-xs"
                         >
                           <option value={5}>Cách nhau 5 phút (Test nhanh)</option>
                           <option value={15}>Cách nhau 15 phút</option>
@@ -658,17 +668,17 @@ export default function JobDetail() {
                           <option value={1440}>Cách nhau 1 ngày</option>
                         </select>
                       </div>
-                      <div className="mt-2 grid grid-cols-2 gap-2">
+                      <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
                         <input
                           type="datetime-local"
                           value={schedAt}
                           onChange={(e) => setSchedAt(e.target.value)}
-                          className="input py-1.5 text-xs"
+                          className="input py-2 text-base sm:py-1.5 sm:text-xs"
                         />
                         <select
                           value={schedStyle}
                           onChange={(e) => setSchedStyle(e.target.value)}
-                          className="input py-1.5 text-xs"
+                          className="input py-2 text-base sm:py-1.5 sm:text-xs"
                         >
                           <option value="lifestyle">Chủ đề Đời sống</option>
                           <option value="info">Thông tin / Kiến thức</option>
@@ -696,9 +706,9 @@ export default function JobDetail() {
                           {schedules.map((sc) => (
                             <div
                               key={sc.id}
-                              className="flex items-center justify-between rounded-lg bg-slate-50 px-2.5 py-1.5 text-[11px]"
+                              className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 px-2.5 py-1.5 text-[11px]"
                             >
-                              <span className="font-semibold text-ink">
+                              <span className="min-w-0 truncate font-semibold text-ink">
                                 {sc.part_label || "1 phần"} ·{" "}
                                 {new Date(sc.scheduled_at).toLocaleString("vi-VN", {
                                   hour: "2-digit",
@@ -707,7 +717,7 @@ export default function JobDetail() {
                                   month: "2-digit",
                                 })}
                               </span>
-                              <span className="rounded-full bg-white px-2 py-0.5 font-semibold text-slate-700 ring-1 ring-line">
+                              <span className="shrink-0 whitespace-nowrap rounded-full bg-white px-2 py-0.5 font-semibold text-slate-700 ring-1 ring-line">
                                 {sc.status === "done"
                                   ? "✓ Đã đăng"
                                   : sc.status === "running"

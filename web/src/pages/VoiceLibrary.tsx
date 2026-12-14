@@ -106,8 +106,8 @@ export default function Voices() {
   return (
     <div className="min-h-screen">
       <NavBar />
-      <main className="mx-auto max-w-3xl px-4 py-8">
-        <h1 className="mb-1 text-2xl font-bold">Giọng của tôi</h1>
+      <main className="mx-auto max-w-3xl px-3.5 py-5 sm:px-4 sm:py-8">
+        <h1 className="mb-1 text-xl font-bold sm:text-2xl">Giọng của tôi</h1>
         <p className="mb-6 text-sm text-ink-soft">
           Đọc đoạn văn mẫu (hoặc tải lên tệp ghi âm) để tạo bản sao giọng nói dùng khi lồng tiếng.
           Bản ghi cần rõ ràng, ít tiếng ồn; đọc khoảng 20–30 giây thường cho kết quả tốt hơn.
@@ -151,17 +151,17 @@ export default function Voices() {
                   {MIN_SECONDS} giây để tạo bản sao giọng chính xác hơn.
                 </p>
               )}
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
                 <input
                   type="text"
-                  className="input max-w-xs"
+                  className="input w-full sm:max-w-xs"
                   placeholder="Đặt tên cho giọng (ví dụ: Giọng của tôi)"
                   value={voiceName}
                   onChange={(e) => setVoiceName(e.target.value)}
                 />
                 <button
                   type="button"
-                  className="btn-primary"
+                  className="btn-primary w-full sm:w-auto"
                   disabled={uploadVoice.isPending}
                   onClick={() => uploadVoice.mutate()}
                 >

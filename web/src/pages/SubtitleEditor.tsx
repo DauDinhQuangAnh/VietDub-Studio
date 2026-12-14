@@ -178,21 +178,21 @@ export default function Editor() {
   return (
     <div className="min-h-screen">
       <NavBar />
-      <main className="mx-auto max-w-5xl px-4 py-8">
-        <Link to={`/studio/jobs/${id}`} className="text-sm text-ink-soft hover:text-primary">
+      <main className="mx-auto max-w-5xl px-3.5 py-5 sm:px-4 sm:py-8">
+        <Link to={`/studio/jobs/${id}`} className="text-xs font-semibold text-ink-soft hover:text-primary sm:text-sm">
           ← Quay lại chi tiết tác vụ
         </Link>
-        <h1 className="mb-1 mt-2 break-all text-2xl font-bold">
+        <h1 className="mb-1 mt-2 break-words text-lg font-bold sm:text-2xl">
           Chỉnh sửa phụ đề: {job.filename}
         </h1>
 
-        <div className="mb-6 mt-4 flex gap-2 border-b border-line">
+        <div className="no-scrollbar -mx-3.5 mb-5 mt-3 flex flex-nowrap gap-1.5 overflow-x-auto border-b border-line px-3.5 sm:mx-0 sm:mb-6 sm:mt-4 sm:gap-2 sm:px-0">
           {TABS.map((t) => (
             <button
               key={t.key}
               type="button"
               onClick={() => setTab(t.key)}
-              className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium transition ${
+              className={`-mb-px shrink-0 whitespace-nowrap border-b-2 px-3 py-2 text-xs font-semibold transition sm:text-sm sm:font-medium ${
                 tab === t.key
                   ? "border-primary text-primary"
                   : "border-transparent text-ink-soft hover:text-ink"
@@ -204,9 +204,15 @@ export default function Editor() {
         </div>
 
         {tab === "edit" && (
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">
-            <div className="lg:col-span-2">
-              <video controls className="aspect-video w-full rounded-lg bg-black" src={videoSrc} />
+          <div className="grid grid-cols-1 gap-5 sm:gap-6 lg:grid-cols-5">
+            <div className="min-w-0 lg:col-span-2">
+              <video
+                controls
+                playsInline
+                preload="metadata"
+                className="aspect-video w-full rounded-xl bg-black"
+                src={videoSrc}
+              />
               {files && files.subtitles.length > 0 && (
                 <div className="mt-4">
                   <label className="label">Ngôn ngữ phụ đề</label>
@@ -225,7 +231,7 @@ export default function Editor() {
               )}
             </div>
 
-            <div className="lg:col-span-3">
+            <div className="min-w-0 lg:col-span-3">
               {segmentsLoading && (
                 <div className="flex items-center gap-2 text-ink-soft">
                   <Spinner /> Đang tải phụ đề...
@@ -251,8 +257,8 @@ export default function Editor() {
                           (activeRowIndex === i ? "border-primary/60 ring-2 ring-primary/10" : "")
                         }
                       >
-                        <div className="flex gap-2">
-                          <div className="flex-1">
+                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                          <div className="min-w-0">
                             <label className="label">Bắt đầu (s)</label>
                             <input
                               type="number"
@@ -262,7 +268,7 @@ export default function Editor() {
                               onChange={(e) => updateRow(i, { start: Number(e.target.value) })}
                             />
                           </div>
-                          <div className="flex-1">
+                          <div className="min-w-0">
                             <label className="label">Kết thúc (s)</label>
                             <input
                               type="number"
@@ -272,7 +278,7 @@ export default function Editor() {
                               onChange={(e) => updateRow(i, { end: Number(e.target.value) })}
                             />
                           </div>
-                          <div className="flex-1">
+                          <div className="col-span-2 min-w-0 sm:col-span-1">
                             <label className="label">Người nói</label>
                             <input
                               type="text"
@@ -301,22 +307,22 @@ export default function Editor() {
                       </div>
                     ))}
                   </div>
-                  <div className="mt-4 flex items-center gap-3">
+                  <div className="mt-4 grid grid-cols-2 gap-2.5 sm:flex sm:items-center sm:gap-3">
                     <button
                       type="button"
-                      className="btn-ghost"
+                      className="btn-ghost whitespace-nowrap"
                       onClick={() => setRows((prev) => [...prev, emptySegment()])}
                     >
                       + Thêm dòng
                     </button>
                     <button
                       type="button"
-                      className="btn-primary"
+                      className="btn-primary whitespace-nowrap"
                       disabled={saveSegments.isPending}
                       onClick={() => saveSegments.mutate()}
                     >
                       {saveSegments.isPending && <Spinner className="h-3 w-3" />}
-                      {saveSegments.isPending ? "Đang lưu..." : "Lưu và xuất lại tệp"}
+                      {saveSegments.isPending ? "Đang lưu..." : "Lưu phụ đề"}
                     </button>
                   </div>
                   {saveMessage && <p className="mt-2 text-sm text-ink-soft">{saveMessage}</p>}
