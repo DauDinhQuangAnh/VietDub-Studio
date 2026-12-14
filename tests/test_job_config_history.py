@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from api.job_helpers import (
+from pipeline.application.job_helpers import (
     attach_lineage_meta,
     collect_related_versions,
     read_job_config,

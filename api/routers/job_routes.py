@@ -33,7 +33,7 @@ from api.api_schemas import (
     VideoOut,
 )
 from api.database import job_repo
-from api.job_helpers import (
+from pipeline.application.job_helpers import (
     MAX_BATCH_URLS,
     QUALITY_REPORT_FILENAME,
     build_batch_job_options,
@@ -82,19 +82,12 @@ def _dispatch_video_job(job_dir, job_id, rid, options):
 
 
 def _safe_options(raw: dict, rerun=False):
-    opts = dict(raw)
-    tk = dict(opts.get("tiktok") or {})
-    if rerun:
-        tk["auto_publish"] = False
-    if tk.get("auto_publish") and (
-        tk.get("mode", "inbox") != "inbox" or tk.get("privacy_level", "SELF_ONLY") != "SELF_ONLY"
-    ):
-        raise HTTPException(422, "Sandbox chỉ hỗ trợ hộp thư.")
-    opts["tiktok"] = {**tk, "mode": "inbox", "privacy_level": "SELF_ONLY"}
-    style = (opts.get("subtitle") or {}).get("style") or {}
-    if style.get("animation") == "pop_scale":
-        style["animation"] = "karaoke_pop"
-    return opts
+    from pipeline.domain.job_options import normalize_options
+
+    try:
+        return normalize_options(raw, disarm=rerun)
+    except ValueError as exc:
+        raise HTTPException(422, "Cấu hình không hợp lệ. Sandbox chỉ hỗ trợ hộp thư.") from exc
 
 
 def _protect_schedules(job_id, folder, deleting=False):
@@ -126,6 +119,23 @@ def _get_job(job_id: str) -> Job:
     return job
 
 
+def _stream_upload(upload, target, limit_mb):
+    tmp = target.with_name(uuid.uuid4().hex + ".part")
+    size = 0
+    try:
+        with tmp.open("xb") as stream:
+            while chunk := upload.file.read(1024 * 1024):
+                size += len(chunk)
+                if size > limit_mb * 1024 * 1024:
+                    raise HTTPException(400, f"Tệp vượt quá giới hạn {limit_mb} MB.")
+                stream.write(chunk)
+        if not size:
+            raise HTTPException(400, "Tệp rỗng.")
+        tmp.replace(target)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 def _save_bgm_upload(job_dir: Path, bgm_upload: UploadFile) -> tuple[str, str]:
     raw_name = Path(bgm_upload.filename or "bgm.mp3").name
     ext = raw_name.rsplit(".", 1)[-1].lower() if "." in raw_name else ""
@@ -134,18 +144,10 @@ def _save_bgm_upload(job_dir: Path, bgm_upload: UploadFile) -> tuple[str, str]:
             status_code=400,
             detail=f"Định dạng nhạc nền '.{ext}' chưa hỗ trợ (dùng mp3, wav, m4a, aac, ogg, flac).",
         )
-    data = bgm_upload.file.read()
-    if not data:
-        raise HTTPException(status_code=400, detail="Tệp nhạc nền rỗng.")
-    if len(data) > MAX_BGM_FILE_SIZE_MB * 1024 * 1024:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Tệp nhạc nền vượt quá giới hạn {MAX_BGM_FILE_SIZE_MB} MB.",
-        )
     clean_name = sanitize_filename(raw_name)
     stored_name = f"bgm_{uuid.uuid4().hex[:8]}_{clean_name}"
     job_dir.mkdir(parents=True, exist_ok=True)
-    (job_dir / stored_name).write_bytes(data)
+    _stream_upload(bgm_upload, job_dir / stored_name, MAX_BGM_FILE_SIZE_MB)
     return stored_name, clean_name
 
 
@@ -176,14 +178,9 @@ def _create_job_from_options(
             raise HTTPException(
                 status_code=400, detail=f"Định dạng '.{extension}' không được hỗ trợ."
             )
-        data = upload.file.read()
-        if len(data) > MAX_FILE_SIZE_MB * 1024 * 1024:
-            raise HTTPException(
-                status_code=400, detail=f"Tệp vượt quá giới hạn {MAX_FILE_SIZE_MB} MB."
-            )
         filename = sanitize_filename(Path(upload.filename).name)
         input_path = job_dir / filename
-        input_path.write_bytes(data)
+        _stream_upload(upload, input_path, MAX_FILE_SIZE_MB)
         source["input_mode"] = "upload"
         source.pop("download", None)
         options["source"] = source
@@ -301,7 +298,7 @@ def create_batch_jobs(body: BatchCreateJobsIn) -> BatchCreateJobsOut:
         if not is_valid_media_url(url):
             errors.append(BatchJobErrorOut(url=url, error="Đường dẫn video không hợp lệ."))
             continue
-        job_options = build_batch_job_options(body.options, url)
+        job_options = build_batch_job_options(body.options.model_dump(), url)
         try:
             job = _create_job_from_options(job_options)
             created.append(JobOut.from_job(job))
@@ -479,7 +476,7 @@ def _start_new_version_in_place(job: Job, edited_options: dict) -> JobOut:
 def recreate_job_with_config(job_id: str, body: RecreateJobIn) -> JobOut:
     """Tao phien ban moi (v2, v3...) trong CUNG 1 job voi cau hinh da chinh sua."""
     job = _get_job(job_id)
-    return _start_new_version_in_place(job, body.options)
+    return _start_new_version_in_place(job, body.options.model_dump())
 
 
 @router.post("/{job_id}/cancel", response_model=JobOut)

@@ -10,7 +10,7 @@ import ast
 import json
 from pathlib import Path
 
-from api.job_helpers import (
+from pipeline.application.job_helpers import (
     MAX_BATCH_URLS,
     QUALITY_REPORT_FILENAME,
     build_batch_job_options,
@@ -129,7 +129,8 @@ def test_read_quality_report_handles_missing_invalid_and_valid(tmp_path: Path):
 def test_v3_api_and_worker_modules_parse_cleanly():
     files = [
         REPO_ROOT / "api" / "api_schemas.py",
-        REPO_ROOT / "api" / "job_helpers.py",
+        REPO_ROOT / "pipeline" / "application" / "job_helpers.py",
+        REPO_ROOT / "worker" / "jobs" / "run_orchestrator.py",
         REPO_ROOT / "api" / "routers" / "catalog_routes.py",
         REPO_ROOT / "api" / "routers" / "job_routes.py",
         REPO_ROOT / "worker" / "jobs" / "job_tasks.py",

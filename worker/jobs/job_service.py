@@ -10,6 +10,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from pipeline.domain.job_options import normalize_options
 from pipeline.infrastructure.media_downloader import sanitize_filename
 from worker.config import AppConfig
 from worker.db.database_models import JobStatus
@@ -33,46 +34,17 @@ def default_download_job_options(
     trim_seconds: int | None = None,
 ) -> dict[str, Any]:
     """Return the same options shape used by the web wizard, for URL jobs."""
-    return {
-        "source": {
-            "trim_seconds": trim_seconds,
-            "source_language": source_language,
-            "input_mode": "download",
-            "download": {
-                "url": url,
-                "quality": quality,
-                "title": title,
+    return normalize_options(
+        {
+            "source": {
+                "trim_seconds": trim_seconds,
+                "source_language": source_language,
+                "input_mode": "download",
+                "download": {"url": url, "quality": quality, "title": title},
             },
-        },
-        "dubbing": {
-            "enabled": True,
-            "target_language": target_language,
-            "voice": None,
-            "rate_percent": 0,
-            "pitch_hz": 0,
-        },
-        "translation": {
-            "glossary": "",
-            "pronunciation": "",
-            "max_chars_per_line": 42,
-            "max_lines": 2,
-        },
-        "subtitle": {
-            "burn_in": False,
-            "style": {
-                "font": "Arial",
-                "font_size": 48,
-                "text_color": "#FFFFFF",
-                "background_color": "#000000",
-                "outline_width": 2,
-                "position_x": 50,
-                "position_y": 90,
-                "opaque_box": False,
-            },
-        },
-        "audio": {"original_volume": 0, "dub_volume": 1, "ducking": False},
-        "output": {"format": "mp4", "quality": "balanced"},
-    }
+            "dubbing": {"target_language": target_language},
+        }
+    )
 
 
 def write_job_config(job_dir: Path, options: dict[str, Any]) -> None:
@@ -113,6 +85,7 @@ def create_download_job(
     source["input_mode"] = "download"
     source["download"] = {"url": url, "quality": quality, "title": title}
 
+    job_options = normalize_options(job_options)
     write_job_config(job_dir, job_options)
     repo = job_repo_factory()
     job = repo.create(

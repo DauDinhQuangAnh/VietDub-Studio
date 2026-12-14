@@ -25,6 +25,7 @@ from pipeline.domain.pipeline_contracts import Aligner, Denoiser, Diarizer, Tran
 from pipeline.domain.subtitle_types import SubtitleSegment
 from pipeline.infrastructure.deepfilternet_denoiser import DeepFilterNetDenoiser
 from pipeline.infrastructure.faster_whisper_transcriber import FasterWhisperTranscriber
+from pipeline.infrastructure.gpu_guard import gpu_slot
 from pipeline.infrastructure.media_audio import extract_audio
 from pipeline.infrastructure.pyannote_diarizer import PyannoteDiarizer
 from pipeline.infrastructure.whisperx_aligner import WhisperXAligner
@@ -80,14 +81,14 @@ class TranscriptionPipeline:
         denoised_audio = self.work_dir / "audio_denoised.wav"
         notify("denoise")
         try:
-            with self.denoiser_factory() as denoiser:
+            with gpu_slot(self.config.device), self.denoiser_factory() as denoiser:
                 self._stage("denoise", denoiser.denoise, raw_audio, denoised_audio)
         except Exception as exc:
             print(f"[denoise] Bước khử ồn DeepFilterNet thất bại ({exc}); dùng âm thanh gốc.")
             shutil.copy(raw_audio, denoised_audio)
 
         notify("transcribe")
-        with self.transcriber_factory() as transcriber:
+        with gpu_slot(self.config.device), self.transcriber_factory() as transcriber:
             transcript, detected_language = self._stage(
                 "transcribe", transcriber.transcribe, denoised_audio
             )
@@ -97,7 +98,7 @@ class TranscriptionPipeline:
 
         notify("align")
         try:
-            with self.aligner_factory(detected_language) as aligner:
+            with gpu_slot(self.config.device), self.aligner_factory(detected_language) as aligner:
                 aligned = self._stage("align", aligner.align, denoised_audio, transcript)
         except Exception:
             # WhisperX khong co align model san cho moi ngon ngu Whisper co
@@ -110,7 +111,7 @@ class TranscriptionPipeline:
         speaker_turns = []
         if self.config.hf_token:
             try:
-                with self.diarizer_factory() as diarizer:
+                with gpu_slot(self.config.device), self.diarizer_factory() as diarizer:
                     speaker_turns = self._stage("diarize", diarizer.diarize, denoised_audio)
             except Exception as exc:
                 print(f"[diarize] Bước nhận diện người nói thất bại ({exc}); dùng nhãn mặc định.")

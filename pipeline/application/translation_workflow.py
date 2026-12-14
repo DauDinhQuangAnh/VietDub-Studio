@@ -9,7 +9,6 @@ truoc. Gemini loi giua chung (mat mang/het quota) thi fallback ve NLLB ngay
 trong cung lan dich - khong lam fail job, chi mat chat luong ngu canh.
 """
 
-import os
 from dataclasses import replace
 from pathlib import Path
 
@@ -22,7 +21,8 @@ from pipeline.application.subtitle_optimizer import (
 from pipeline.application.translation_glossary import mask_terms, parse_glossary, restore_terms
 from pipeline.domain.subtitle_types import SubtitleSegment
 from pipeline.export.subtitle_export import FORMAT_WRITERS
-from pipeline.infrastructure.gemini_translator import GeminiTranslator
+from pipeline.infrastructure.gemini_translator import GeminiTranslator, resolve_gemini_api_keys
+from pipeline.infrastructure.gpu_guard import gpu_slot
 from pipeline.infrastructure.nllb_translator import NLLBTranslator
 
 _LANGUAGE_ALIASES = {
@@ -61,13 +61,13 @@ def _translate_segments(
     """
     src = normalize_language_code(source_language)
     tgt = normalize_language_code(target_language)
-    if os.environ.get("GEMINI_API_KEY"):
+    if resolve_gemini_api_keys():
         try:
             with GeminiTranslator(src, tgt) as translator:
                 return translator.translate(sentences)
         except Exception as exc:
             print(f"[translate] Gemini lỗi ({exc}) - chuyển sang NLLB chạy máy")
-    with NLLBTranslator(src, tgt, device) as translator:
+    with gpu_slot(device), NLLBTranslator(src, tgt, device) as translator:
         return translator.translate(sentences)
 
 

@@ -1,0 +1,153 @@
+"""Versioned options shared by the web API, batch adapter and worker."""
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+
+class Options(BaseModel):
+    model_config = ConfigDict(extra="allow", allow_inf_nan=False)
+
+
+class Download(Options):
+    url: str
+    quality: Literal["best", "1080p", "720p", "480p"] = "best"
+    title: str | None = None
+
+
+class Source(Options):
+    trim_seconds: int | None = Field(None, ge=0)
+    source_language: str | None = None
+    input_mode: Literal["download", "upload"] | None = None
+    download: Download | None = None
+
+
+class Dubbing(Options):
+    enabled: bool = True
+    target_language: str = Field("vi", pattern=r"^[a-zA-Z0-9_-]{1,24}$")
+    voice: str | None = "vi-preset:tiktok_review"
+    rate_percent: int = 8
+    pitch_hz: int = 10
+    custom_voice_id: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def language_default(cls, v):
+        if isinstance(v, dict) and v.get("target_language", "vi") != "vi":
+            return {"voice": None, "rate_percent": 0, "pitch_hz": 0, **v}
+        return v
+
+
+class Translation(Options):
+    glossary: str = ""
+    pronunciation: str = ""
+    pronunciation_domains: list[str] = ["it", "hardware"]
+    max_chars_per_line: int = Field(42, ge=1, le=500)
+    max_lines: int = Field(2, ge=1, le=20)
+
+
+class SubtitleStyleConfig(Options):
+    font: str = "Be Vietnam Pro"
+    font_size: int = Field(48, gt=0)
+    text_color: str = "#FFFFFF"
+    background_color: str = "#000000"
+    outline_width: float = 2
+    position_x: float = 50
+    position_y: float = 90
+    opaque_box: bool = False
+    background_opacity: float = 0.5
+    animation: Literal[
+        "classic", "karaoke_pop", "hormozi_bold", "typewriter_tech", "cinema_fade", "neon_glow"
+    ] = "classic"
+    highlight_color: str = "#FACC15"
+    box_width_pct: float = 84
+    font_weight: Literal["auto", "normal", "bold"] = "auto"
+    italic: bool = False
+    uppercase: bool = False
+
+    @field_validator("animation", mode="before")
+    @classmethod
+    def legacy(cls, v):
+        return "karaoke_pop" if v == "pop_scale" else v
+
+
+class Subtitle(Options):
+    burn_in: bool = False
+    style: SubtitleStyleConfig = SubtitleStyleConfig()
+
+
+class Audio(Options):
+    original_volume: float = 0.12
+    dub_volume: float = 1
+    ducking: bool = True
+    broadcast_mastering: bool = True
+    preserve_original_music: bool = False
+    original_music_volume: float = Field(0.95, ge=0, le=1.25)
+    original_music_ducking: bool = True
+
+
+class BackgroundMusicConfig(Options):
+    enabled: bool = False
+    filename: str | None = None
+    stored_name: str | None = None
+    volume: float = 0.22
+    ducking: bool = True
+    ducking_strength: Literal["light", "medium", "strong"] = "medium"
+    trim_start_sec: float = 0
+    trim_end_sec: float | None = None
+    loop: bool = True
+    insert_at_sec: float = 0
+    fade_in_sec: float = 1.5
+    fade_out_sec: float = 2.5
+
+
+class Output(Options):
+    format: Literal["mp4", "mkv"] = "mp4"
+    quality: Literal["fast", "balanced", "high"] = "balanced"
+
+
+class TikTok(Options):
+    auto_publish: bool = False
+    mode: Literal["inbox"] = "inbox"
+    privacy_level: Literal["SELF_ONLY"] = "SELF_ONLY"
+    convert_vertical: bool = True
+    title: str = ""
+
+    @model_validator(mode="before")
+    @classmethod
+    def sandbox(cls, v):
+        if isinstance(v, dict) and not v.get("auto_publish"):
+            return {**v, "mode": "inbox", "privacy_level": "SELF_ONLY"}
+        return v
+
+
+class Meta(Options):
+    version: int = 1
+    parent_job_id: str | None = None
+    root_job_id: str | None = None
+    parent_filename: str | None = None
+    recreated_at: str | None = None
+
+
+class JobOptions(Options):
+    schema_version: Literal[1] = 1
+    execution_mode: Literal["CLOUD_FREE_API", "GPU_LOCAL"] = "CLOUD_FREE_API"
+    source: Source = Source()
+    dubbing: Dubbing = Dubbing()
+    translation: Translation = Translation()
+    subtitle: Subtitle = Subtitle()
+    audio: Audio = Audio()
+    background_music: BackgroundMusicConfig = BackgroundMusicConfig()
+    output: Output = Output()
+    tiktok: TikTok = TikTok()
+    meta: Meta = Meta()
+
+
+def normalize_options(raw, *, disarm=False):
+    if disarm and isinstance(raw, dict) and isinstance(raw.get("tiktok"), dict):
+        raw = {**raw, "tiktok": {**raw["tiktok"], "auto_publish": False}}
+    data = JobOptions.model_validate(raw).model_dump()
+    for key in ("download", "input_mode"):
+        if data["source"].get(key) is None:
+            data["source"].pop(key, None)
+    return data

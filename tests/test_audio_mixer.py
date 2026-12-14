@@ -200,7 +200,7 @@ def test_read_job_config_cache_invalidates_on_update(tmp_path: Path):
     import json
     import os
 
-    from api.job_helpers import read_job_config
+    from pipeline.application.job_helpers import read_job_config
 
     cfg_file = tmp_path / "job_config.json"
     cfg_file.write_text(json.dumps({"version": 1}), encoding="utf-8")
@@ -283,7 +283,7 @@ def test_mux_command_subtle_ducking_allows_original_music_boost():
 
 
 def test_bgm_config_summary_and_version_diff():
-    from api.job_helpers import summarize_job_config
+    from pipeline.application.job_helpers import summarize_job_config
     from pipeline.application.job_versioning import compute_config_changes
 
     raw_v1 = {"background_music": {"enabled": False}}

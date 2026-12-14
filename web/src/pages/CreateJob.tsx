@@ -1,3 +1,7 @@
+import type { Download } from "../lib/options.generated";
+function downloadQuality(value?: string): Download["quality"] {
+  return value === "1080p" || value === "720p" || value === "480p" ? value : "best";
+}
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -152,7 +156,7 @@ export default function NewJob() {
             sourceMode === "download"
               ? {
                   url: videoMetadata?.url ?? videoUrl.trim(),
-                  quality: selectedQuality,
+                  quality: downloadQuality(selectedQuality),
                   title: videoMetadata?.title,
                 }
               : undefined,

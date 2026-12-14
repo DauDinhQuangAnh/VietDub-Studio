@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from pipeline.application.preset_store import delete_preset, list_presets, save_preset
+from pipeline.domain.job_options import normalize_options
 
 router = APIRouter(prefix="/presets", tags=["presets"])
 
@@ -42,7 +43,7 @@ def create_or_update_preset(body: SavePresetIn) -> dict[str, Any]:
             description=body.description,
             preset_id=body.preset_id,
             badge=body.badge,
-            options=body.options,
+            options=normalize_options(body.options, disarm=True),
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

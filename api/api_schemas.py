@@ -7,11 +7,12 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from api.job_helpers import read_job_config, summarize_job_config
+from pipeline.application.job_helpers import read_job_config, summarize_job_config
 from pipeline.application.job_versioning import (
     get_active_version_number,
     get_version_count,
 )
+from pipeline.domain.job_options import JobOptions
 from worker.db.database_models import CustomVoice, Job
 from worker.jobs.job_progress import stage_progress
 
@@ -115,7 +116,7 @@ class JobConfigOut(BaseModel):
 
 
 class RecreateJobIn(BaseModel):
-    options: dict[str, Any]
+    options: JobOptions
 
 
 class JobOut(BaseModel):
@@ -267,7 +268,7 @@ class QualityReportOut(BaseModel):
 
 class BatchCreateJobsIn(BaseModel):
     urls: list[str]
-    options: dict[str, Any] = Field(default_factory=dict)
+    options: JobOptions = Field(default_factory=JobOptions)
 
 
 class BatchJobErrorOut(BaseModel):

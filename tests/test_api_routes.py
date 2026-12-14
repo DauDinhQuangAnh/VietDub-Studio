@@ -232,7 +232,7 @@ def test_batch_create_jobs_endpoint(client):
 
 
 def test_worker_build_dub_options_filters_subtitle_style_and_defaults_mastering():
-    from worker.jobs.job_tasks import _build_dub_options
+    from worker.jobs.run_orchestrator import _build_dub_options
 
     opts = _build_dub_options(
         {
@@ -336,7 +336,7 @@ def test_01_02_03_required_outputs(client, monkeypatch, enabled, fault):
     from types import SimpleNamespace
 
     from pipeline.domain.subtitle_types import SubtitleSegment
-    from worker.jobs import job_tasks as tasks
+    from worker.jobs import run_orchestrator as tasks
 
     job = _create_job(client)
     jid = job["id"]
@@ -359,9 +359,9 @@ def test_01_02_03_required_outputs(client, monkeypatch, enabled, fault):
     options = {"dubbing": {"enabled": enabled, "target_language": "vi"}}
     if fault:
         with pytest.raises(RuntimeError):
-            tasks.process_video_job.run(jid, options)
+            tasks.run(jid, options)
     else:
-        tasks.process_video_job.run(jid, options)
+        tasks.run(jid, options)
     assert client.get("/api/jobs/" + jid).json()["status"] == ("failed" if fault else "done")
     assert (client.storage_dir / jid / "output" / "video.srt").exists()
 
@@ -402,7 +402,7 @@ def test_08_09_10_parts_survive_two_schedules_and_rerun(client, monkeypatch):
 
 def test_18_19_legacy_and_preview(client, monkeypatch):
     from api.routers.job_routes import _safe_options
-    from worker.jobs.job_tasks import _build_dub_options
+    from worker.jobs.run_orchestrator import _build_dub_options
 
     opts = _safe_options({"subtitle": {"style": {"animation": "pop_scale"}}})
     dub = _build_dub_options(opts)
@@ -413,3 +413,54 @@ def test_18_19_legacy_and_preview(client, monkeypatch):
         "pipeline.infrastructure.edge_tts.synthesize_sample", lambda **kw: kw["text"].encode()
     )
     assert client.post("/api/jobs/j/subtitles/preview-tts", data={"text": "abc"}).content == b"abc"
+
+
+def test_stream_upload_boundaries(tmp_path):
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    from api.routers.job_routes import _stream_upload
+
+    class Broken:
+        calls = 0
+
+        def read(self, size):
+            assert size == 1024**2
+            self.calls += 1
+            if self.calls > 1:
+                raise ConnectionError
+            return b"abc"
+
+    dst = tmp_path / "clip"
+    for stream, error in [
+        (Broken(), ConnectionError),
+        (io.BytesIO(bytes(1024**2 + 1)), HTTPException),
+    ]:
+        with pytest.raises(error):
+            _stream_upload(SimpleNamespace(file=stream), dst, 1)
+        assert not list(tmp_path.iterdir())
+    _stream_upload(SimpleNamespace(file=io.BytesIO(bytes(1024**2))), dst, 1)
+    assert dst.stat().st_size == 1024**2
+
+
+def test_job_options_contract(client):
+    from api.main import app
+    from pipeline.domain.job_options import normalize_options
+
+    assert "JobOptions" in app.openapi()["components"]["schemas"]
+    raw = {
+        "dubbing": {"pitch_hz": 0, "rate_percent": 0},
+        "audio": {"original_music_volume": 0, "ducking": False},
+    }
+    data = normalize_options(raw)
+    assert not data["audio"]["ducking"] and not data["audio"]["original_music_volume"]
+    assert not data["dubbing"]["pitch_hz"] and not data["dubbing"]["rate_percent"]
+    assert data == normalize_options(data)
+    assert (
+        client.post(
+            "/api/jobs/batch",
+            json={"urls": ["https://example.com/1"], "options": {"output": {"format": "x"}}},
+        ).status_code
+        == 422
+    )
