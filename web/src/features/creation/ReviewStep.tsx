@@ -107,7 +107,7 @@ export default function ReviewStep({
             <span>
               {options.subtitle.burn_in ? "Gắn phụ đề vào video" : "Xuất tệp phụ đề riêng"}
             </span>
-            <span className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-ink ring-1 ring-line">
+            <span className="inline-flex items-center gap-1 rounded-full bg-surface px-2 py-0.5 text-[11px] font-semibold text-ink ring-1 ring-line">
               <span
                 className="h-2 w-2 rounded-full"
                 style={{
@@ -152,9 +152,9 @@ export default function ReviewStep({
       </div>
 
       {/* Lưu cấu hình hiện tại thành bộ lưu mới dùng lại về sau */}
-      <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/50 p-3.5">
+      <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/50 p-3.5 dark:border-indigo-500/30 dark:bg-indigo-500/10">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-indigo-950">
+          <span className="text-xs font-semibold text-indigo-950 dark:text-indigo-200">
             💾 Muốn dùng lại cấu hình này cho các video sau?
           </span>
           <button
@@ -163,13 +163,13 @@ export default function ReviewStep({
               setSavePresetOpen((v) => !v);
               setSavePresetNotice(null);
             }}
-            className="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-indigo-800 shadow-xs ring-1 ring-indigo-200 hover:bg-indigo-50"
+            className="rounded-lg bg-surface px-3 py-1.5 text-xs font-semibold text-indigo-800 shadow-xs ring-1 ring-indigo-200 hover:bg-indigo-50 dark:text-indigo-200 dark:ring-indigo-500/35 dark:hover:bg-indigo-500/20"
           >
             {savePresetOpen ? "Đóng" : "+ Lưu thành bộ lưu mới"}
           </button>
         </div>
         {savePresetNotice && (
-          <p className="mt-2 text-xs font-semibold text-emerald-700">✓ {savePresetNotice}</p>
+          <p className="mt-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400">✓ {savePresetNotice}</p>
         )}
         {savePresetOpen && (
           <div className="mt-3 space-y-2.5">
@@ -200,12 +200,12 @@ export default function ReviewStep({
       </div>
 
       {!sourceValid && (
-        <p className="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-800">
+        <p className="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:bg-amber-500/15 dark:text-amber-200">
           Chưa có nguồn hợp lệ. Hãy quay lại Bước 1 để chọn tệp hoặc kiểm tra đường dẫn.
         </p>
       )}
       {createJob.isError && (
-        <p className="text-sm text-red-600">
+        <p className="text-sm text-red-600 dark:text-rose-400">
           {createJob.error instanceof Error ? createJob.error.message : "Không tạo được tác vụ."}
         </p>
       )}

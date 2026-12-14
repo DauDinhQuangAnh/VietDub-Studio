@@ -20,16 +20,16 @@ export default function Downloads({
           {files.subtitles.map((group) => (
             <div
               key={group.language}
-              className="rounded-xl border border-line bg-slate-50/70 p-3.5"
+              className="rounded-xl border border-line bg-cream-soft/70 p-3.5"
             >
               <div className="mb-2 flex items-center justify-between">
                 <span className="text-xs font-bold text-ink">{group.label}</span>
-                <span className="rounded-md bg-white px-2 py-0.5 text-[11px] font-semibold uppercase text-ink-soft ring-1 ring-line">
+                <span className="rounded-md bg-surface px-2 py-0.5 text-[11px] font-semibold uppercase text-ink-soft ring-1 ring-line">
                   {group.language}
                 </span>
               </div>
               {group.preview_text && (
-                <p className="mb-3 line-clamp-4 whitespace-pre-line rounded-lg bg-white p-2.5 text-xs leading-relaxed text-slate-600 ring-1 ring-line/70">
+                <p className="mb-3 line-clamp-4 whitespace-pre-line rounded-lg bg-surface p-2.5 text-xs leading-relaxed text-ink-soft ring-1 ring-line/70">
                   {group.preview_text}
                 </p>
               )}
@@ -39,7 +39,7 @@ export default function Downloads({
                     key={f.name}
                     href={fileUrl(id, f.name, viewingVersion)}
                     download
-                    className="rounded-lg border border-line bg-white px-2.5 py-1 text-[11px] font-semibold uppercase text-ink transition hover:border-primary hover:text-primary"
+                    className="rounded-lg border border-line bg-surface px-2.5 py-1 text-[11px] font-semibold uppercase text-ink transition hover:border-primary hover:text-primary"
                   >
                     {f.format}
                   </a>

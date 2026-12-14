@@ -372,7 +372,7 @@ export default function JobDetail() {
               <h1 className="break-words text-lg font-extrabold tracking-tight text-ink sm:text-2xl">
                 {job.filename}
               </h1>
-              <span className="rounded-full bg-indigo-100 px-2.5 py-0.5 font-mono text-xs font-bold text-indigo-800 ring-1 ring-indigo-200">
+              <span className="rounded-full bg-indigo-100 px-2.5 py-0.5 font-mono text-xs font-bold text-indigo-800 ring-1 ring-indigo-200 dark:bg-indigo-500/20 dark:text-indigo-300 dark:ring-indigo-500/35">
                 v{viewingVersion}
                 {(job.version_count ?? 1) > 1 ? ` / ${job.version_count}` : ""}
               </span>
@@ -386,7 +386,7 @@ export default function JobDetail() {
                 <button
                   type="button"
                   onClick={() => setSelectedVersion(activeVersion)}
-                  className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-200"
+                  className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-200 dark:bg-amber-500/20 dark:text-amber-200 dark:hover:bg-amber-500/30"
                 >
                   Đang xem bản cũ v{viewingVersion} · Quay lại mới nhất (v{activeVersion})
                 </button>
@@ -399,7 +399,7 @@ export default function JobDetail() {
                 type="button"
                 disabled={cancelJobMutation.isPending}
                 onClick={() => cancelJobMutation.mutate()}
-                className="col-span-2 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50 sm:col-span-1 sm:py-2"
+                className="col-span-2 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50 dark:border-rose-500/40 dark:bg-rose-500/15 dark:text-rose-300 dark:hover:bg-rose-500/25 sm:col-span-1 sm:py-2"
               >
                 {cancelJobMutation.isPending ? "Đang hủy..." : "🛑 Hủy tác vụ"}
               </button>
@@ -460,7 +460,7 @@ export default function JobDetail() {
         />
 
         {isViewingLatest && job.error_message && (
-          <div className="mb-6 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <div className="mb-6 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-200">
             {job.error_message}
           </div>
         )}

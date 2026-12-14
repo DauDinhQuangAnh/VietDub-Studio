@@ -54,7 +54,7 @@ export default function Player({
         </label>
       )}
       {resultVideo ? (
-        <section className="overflow-hidden rounded-2xl border border-line bg-white shadow-card">
+        <section className="overflow-hidden rounded-2xl border border-line bg-surface shadow-card">
           <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3.5 sm:px-5">
             <div className="min-w-0">
               <h2 className="text-sm font-bold text-ink">
@@ -62,7 +62,7 @@ export default function Player({
               </h2>
               <p className="truncate text-xs text-ink-soft">{resultVideo.name}</p>
             </div>
-            <span className="shrink-0 whitespace-nowrap rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200">
+            <span className="shrink-0 whitespace-nowrap rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30">
               Sẵn sàng
             </span>
           </div>
@@ -97,7 +97,7 @@ export default function Player({
             </a>
           </div>
           {saveMessage && (
-            <div className="border-t border-line bg-slate-50 px-5 py-2.5 text-xs text-ink-soft">
+            <div className="border-t border-line bg-cream-soft px-5 py-2.5 text-xs text-ink-soft">
               {saveMessage && <p>{saveMessage}</p>}
             </div>
           )}

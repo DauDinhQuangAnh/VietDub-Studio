@@ -86,10 +86,10 @@ export default function Downloader() {
   };
 
   return (
-    <div className="min-h-screen bg-cream/50 text-ink">
+    <div className="min-h-screen bg-cream text-ink">
       <NavBar />
       <main className="mx-auto max-w-4xl px-3.5 py-5 sm:px-4 sm:py-8">
-        <div className="rounded-2xl border border-line bg-white p-4 shadow-sm sm:p-8">
+        <div className="rounded-2xl border border-line bg-surface p-4 shadow-card sm:p-8">
           <div className="mb-5 flex items-start justify-between gap-2 sm:mb-6 sm:items-center">
             <div className="min-w-0">
               <h1 className="text-xl font-bold text-ink sm:text-2xl">📥 Tải video và âm thanh</h1>
@@ -127,13 +127,13 @@ export default function Downloader() {
           </form>
 
           {error && (
-            <div className="mb-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+            <div className="mb-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-200">
               ⚠ {error}
             </div>
           )}
 
           {videoInfo && (
-            <div className="space-y-5 rounded-xl border border-line/80 bg-cream/20 p-3.5 sm:space-y-6 sm:p-5">
+            <div className="space-y-5 rounded-xl border border-line/80 bg-cream-soft/50 p-3.5 sm:space-y-6 sm:p-5">
               <div className="flex flex-col gap-3.5 sm:flex-row sm:gap-4">
                 {videoInfo.thumbnail && (
                   <img
@@ -177,7 +177,7 @@ export default function Downloader() {
                         "flex-1 rounded-xl border p-3 text-center transition " +
                         (!audioOnly
                           ? "border-primary bg-primary-soft font-semibold text-primary"
-                          : "border-line bg-white hover:border-primary/40")
+                          : "border-line bg-surface hover:border-primary/40")
                       }
                     >
                       🎬 Video MP4
@@ -189,7 +189,7 @@ export default function Downloader() {
                         "flex-1 rounded-xl border p-3 text-center transition " +
                         (audioOnly
                           ? "border-primary bg-primary-soft font-semibold text-primary"
-                          : "border-line bg-white hover:border-primary/40")
+                          : "border-line bg-surface hover:border-primary/40")
                       }
                     >
                       🎵 Tách âm thanh MP3

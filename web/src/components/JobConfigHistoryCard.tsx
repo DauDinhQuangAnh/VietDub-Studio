@@ -87,10 +87,10 @@ export default function JobConfigHistoryCard({
   if (isLoading) {
     return (
       <section className="card animate-pulse">
-        <div className="h-5 w-56 rounded bg-slate-200" />
+        <div className="h-5 w-56 rounded bg-cream-dark" />
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          <div className="h-24 rounded-xl bg-slate-100" />
-          <div className="h-24 rounded-xl bg-slate-100" />
+          <div className="h-24 rounded-xl bg-cream-soft" />
+          <div className="h-24 rounded-xl bg-cream-soft" />
         </div>
       </section>
     );
@@ -144,7 +144,7 @@ export default function JobConfigHistoryCard({
             <h2 className="text-base font-extrabold text-ink">
               Cấu hình đã dùng — Phiên bản v{curVer}
             </h2>
-            <span className="shrink-0 whitespace-nowrap rounded-full bg-indigo-50 px-2.5 py-0.5 font-mono text-[11px] font-bold text-indigo-700 ring-1 ring-indigo-200">
+            <span className="shrink-0 whitespace-nowrap rounded-full bg-indigo-50 px-2.5 py-0.5 font-mono text-[11px] font-bold text-indigo-700 ring-1 ring-indigo-200 dark:bg-indigo-500/15 dark:text-indigo-300 dark:ring-indigo-500/30">
               v{curVer} / {config.versions.length}
             </span>
           </div>
@@ -189,13 +189,13 @@ export default function JobConfigHistoryCard({
       </div>
 
       {rerunError && (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800">
+        <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-200">
           {rerunError}
         </div>
       )}
 
       {!config.can_reuse_source && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-200">
           Tệp nguồn tải lên ban đầu không còn lưu trên máy. Bạn vẫn có thể bấm{" "}
           <strong>Chỉnh cấu hình & Tạo lại</strong> để giữ nguyên toàn bộ cài đặt giọng đọc / phụ đề và chỉ cần chọn lại tệp video ở Bước 1.
         </div>
@@ -204,7 +204,7 @@ export default function JobConfigHistoryCard({
       {/* Structured 5-Section Config Breakdown Grid */}
       <div className="grid grid-cols-1 gap-3 sm:gap-3.5 md:grid-cols-2">
         {/* 1. Source & Engine */}
-        <div className="min-w-0 rounded-xl border border-line bg-slate-50/70 p-3 sm:p-4">
+        <div className="min-w-0 rounded-xl border border-line bg-cream-soft/60 p-3 sm:p-4">
           <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
             <span className="text-[11px] font-bold uppercase tracking-wider text-ink-soft">
               1. Nguồn & Động cơ xử lý
@@ -238,7 +238,7 @@ export default function JobConfigHistoryCard({
             {config.source_url && (
               <div className="pt-1">
                 <dt className="mb-1 text-ink-soft">Đường dẫn gốc:</dt>
-                <dd className="flex min-w-0 items-center gap-1.5 rounded-lg border border-line bg-white px-2.5 py-1.5">
+                <dd className="flex min-w-0 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1.5">
                   <a
                     href={config.source_url}
                     target="_blank"
@@ -251,7 +251,7 @@ export default function JobConfigHistoryCard({
                   <button
                     type="button"
                     onClick={() => copyText("url", config.source_url!)}
-                    className="shrink-0 whitespace-nowrap rounded bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-200"
+                    className="shrink-0 whitespace-nowrap rounded bg-cream-soft px-2 py-0.5 text-[10px] font-semibold text-ink hover:bg-cream-dark"
                   >
                     {copiedKey === "url" ? "Đã copy" : "Copy"}
                   </button>
@@ -282,7 +282,7 @@ export default function JobConfigHistoryCard({
         </div>
 
         {/* 2. Voice & Dubbing */}
-        <div className="min-w-0 rounded-xl border border-line bg-slate-50/70 p-3 sm:p-4">
+        <div className="min-w-0 rounded-xl border border-line bg-cream-soft/60 p-3 sm:p-4">
           <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
             <span className="text-[11px] font-bold uppercase tracking-wider text-ink-soft">
               2. Giọng đọc & Lồng tiếng
@@ -326,7 +326,7 @@ export default function JobConfigHistoryCard({
         </div>
 
         {/* 3. Translation & Pronunciation */}
-        <div className="min-w-0 rounded-xl border border-line bg-slate-50/70 p-3 sm:p-4">
+        <div className="min-w-0 rounded-xl border border-line bg-cream-soft/60 p-3 sm:p-4">
           <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
             <span className="text-[11px] font-bold uppercase tracking-wider text-ink-soft">
               3. Dịch thuật & Thuật ngữ
@@ -353,7 +353,7 @@ export default function JobConfigHistoryCard({
                   domainMeta.map((label) => (
                     <span
                       key={label}
-                      className="rounded-full bg-white px-2 py-0.5 text-[11px] font-medium text-ink ring-1 ring-line"
+                      className="rounded-full bg-surface px-2 py-0.5 text-[11px] font-medium text-ink ring-1 ring-line"
                     >
                       {label}
                     </span>
@@ -381,7 +381,7 @@ export default function JobConfigHistoryCard({
               </dd>
             </div>
             {showGlossary && (glossaryPairs.length > 0 || pronPairs.length > 0) && (
-              <div className="max-h-32 space-y-1 overflow-y-auto rounded-lg border border-line bg-white p-2 font-mono text-[11px] text-slate-700">
+              <div className="max-h-32 space-y-1 overflow-y-auto rounded-lg border border-line bg-surface p-2 font-mono text-[11px] text-ink">
                 {glossaryPairs.map((p, idx) => (
                   <div key={`g-${idx}`} className="break-words">
                     <span className="text-slate-400">[Dịch]</span> {p.left} ={" "}
@@ -400,7 +400,7 @@ export default function JobConfigHistoryCard({
         </div>
 
         {/* 4. Subtitle & Animation */}
-        <div className="min-w-0 rounded-xl border border-line bg-slate-50/70 p-3 sm:p-4">
+        <div className="min-w-0 rounded-xl border border-line bg-cream-soft/60 p-3 sm:p-4">
           <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
             <span className="text-[11px] font-bold uppercase tracking-wider text-ink-soft">
               4. Phụ đề & Hiệu ứng động
@@ -417,11 +417,11 @@ export default function JobConfigHistoryCard({
               <dt className="shrink-0 text-ink-soft">Gắn phụ đề cứng (Hardsub):</dt>
               <dd className="font-semibold text-ink">
                 {opts.subtitle?.burn_in ? (
-                  <span className="inline-block whitespace-nowrap rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] text-emerald-800">
+                  <span className="inline-block whitespace-nowrap rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300">
                     Bật · gắn vào video
                   </span>
                 ) : (
-                  <span className="inline-block whitespace-nowrap rounded-full bg-slate-200 px-2.5 py-0.5 text-[11px] text-slate-700">
+                  <span className="inline-block whitespace-nowrap rounded-full bg-cream-dark px-2.5 py-0.5 text-[11px] text-ink-soft">
                     Tắt · phụ đề rời
                   </span>
                 )}
@@ -476,7 +476,7 @@ export default function JobConfigHistoryCard({
         </div>
 
         {/* 5. Audio, Output & TikTok (Full width) */}
-        <div className="min-w-0 rounded-xl border border-line bg-slate-50/70 p-3 sm:p-4 md:col-span-2">
+        <div className="min-w-0 rounded-xl border border-line bg-cream-soft/60 p-3 sm:p-4 md:col-span-2">
           <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
             <span className="text-[11px] font-bold uppercase tracking-wider text-ink-soft">
               5. Phối âm, Chất lượng xuất & TikTok
@@ -489,7 +489,7 @@ export default function JobConfigHistoryCard({
             </Link>
           </div>
           <div className="grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-2 sm:gap-3 lg:grid-cols-4">
-            <div className="min-w-0 rounded-lg bg-white p-3 ring-1 ring-line/70">
+            <div className="min-w-0 rounded-lg bg-surface p-3 ring-1 ring-line/70">
               <p className="text-[11px] text-ink-soft">Phối âm lượng</p>
               <p className="mt-0.5 font-semibold text-ink">
                 Âm gốc {Math.round((opts.audio?.original_volume ?? 0) * 100)}% · Giọng{" "}
@@ -500,7 +500,7 @@ export default function JobConfigHistoryCard({
                 {(opts.audio?.broadcast_mastering ?? true) ? "✓ Broadcast -14 LUFS" : "Không master"}
               </p>
             </div>
-            <div className="min-w-0 rounded-lg bg-white p-3 ring-1 ring-line/70">
+            <div className="min-w-0 rounded-lg bg-surface p-3 ring-1 ring-line/70">
               <p className="text-[11px] text-ink-soft">Nhạc nền (BGM)</p>
               <p className="mt-0.5 truncate font-semibold text-ink">
                 {opts.background_music?.enabled
@@ -517,7 +517,7 @@ export default function JobConfigHistoryCard({
                     : "Có thể bật ở bước Âm thanh khi tạo v2"}
               </p>
             </div>
-            <div className="rounded-lg bg-white p-3 ring-1 ring-line/70">
+            <div className="rounded-lg bg-surface p-3 ring-1 ring-line/70">
               <p className="text-[11px] text-ink-soft">Định dạng & Dựng hình</p>
               <p className="mt-0.5 font-semibold text-ink">
                 {(opts.output?.format || "mp4").toUpperCase()} · Chất lượng{" "}
@@ -527,7 +527,7 @@ export default function JobConfigHistoryCard({
                 Tạo lúc {new Date(config.created_at).toLocaleString("vi-VN")}
               </p>
             </div>
-            <div className="rounded-lg bg-white p-3 ring-1 ring-line/70">
+            <div className="rounded-lg bg-surface p-3 ring-1 ring-line/70">
               <p className="text-[11px] text-ink-soft">Tự động đăng TikTok</p>
               <p className="mt-0.5 font-semibold text-ink">
                 {opts.tiktok?.auto_publish
@@ -548,12 +548,12 @@ export default function JobConfigHistoryCard({
 
       {/* In-Place Versions Timeline with Config Diffs */}
       {config.versions.length > 1 && (
-        <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/40 p-4">
+        <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/40 p-4 dark:border-indigo-500/30 dark:bg-indigo-500/10">
           <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-indigo-900">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-indigo-900 dark:text-indigo-200">
               Lịch sử phiên bản trong tác vụ này ({config.versions.length} phiên bản)
             </h3>
-            <span className="text-[11px] text-indigo-700">
+            <span className="text-[11px] text-indigo-700 dark:text-indigo-300">
               Bấm chọn từng phiên bản để xem lại video, điểm chất lượng và cấu hình tương ứng
             </span>
           </div>
@@ -575,8 +575,8 @@ export default function JobConfigHistoryCard({
                   className={
                     "flex w-full flex-col gap-1.5 rounded-lg border px-3 py-2.5 text-left text-xs transition " +
                     (isSelected
-                      ? "border-indigo-400 bg-white font-semibold text-ink shadow-xs"
-                      : "border-transparent bg-white/70 text-ink-soft hover:border-indigo-200 hover:bg-white hover:text-ink")
+                      ? "border-indigo-400 bg-surface font-semibold text-ink shadow-xs dark:border-indigo-400/70"
+                      : "border-transparent bg-surface/75 text-ink-soft hover:border-indigo-200 hover:bg-surface hover:text-ink dark:hover:border-indigo-500/40")
                   }
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -586,7 +586,7 @@ export default function JobConfigHistoryCard({
                           "rounded-md px-1.5 py-0.5 font-mono text-[11px] font-bold " +
                           (isSelected
                             ? "bg-indigo-600 text-white"
-                            : "bg-slate-200 text-slate-700")
+                            : "bg-cream-dark text-ink")
                         }
                       >
                         v{ver.version}
@@ -610,23 +610,23 @@ export default function JobConfigHistoryCard({
                         </span>
                       )}
                       {ver.is_latest && (
-                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300">
                           Mới nhất
                         </span>
                       )}
                       {isSelected && (
-                        <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-bold text-indigo-800">
+                        <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-bold text-indigo-800 dark:bg-indigo-500/25 dark:text-indigo-200">
                           Đang xem
                         </span>
                       )}
                     </div>
                     <div className="flex items-center gap-1.5">
                       {ver.quality_score != null && (
-                        <span className="rounded-full bg-slate-900 px-2 py-0.5 font-mono text-[10px] font-bold text-white">
+                        <span className="rounded-full bg-slate-900 px-2 py-0.5 font-mono text-[10px] font-bold text-white dark:bg-slate-700">
                           {ver.quality_score}/100 ({ver.quality_grade})
                         </span>
                       )}
-                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                      <span className="rounded-full bg-cream-soft px-2 py-0.5 text-[10px] font-semibold text-ink">
                         {STATUS_LABELS[ver.status] ?? ver.status}
                       </span>
                     </div>
@@ -636,7 +636,7 @@ export default function JobConfigHistoryCard({
                       {ver.changes.map((chg, idx) => (
                         <span
                           key={idx}
-                          className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-900 ring-1 ring-amber-200/80"
+                          className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-900 ring-1 ring-amber-200/80 dark:bg-amber-500/15 dark:text-amber-200 dark:ring-amber-500/30"
                         >
                           Δ {chg}
                         </span>

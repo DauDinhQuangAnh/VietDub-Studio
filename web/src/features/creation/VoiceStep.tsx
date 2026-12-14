@@ -83,7 +83,7 @@ export default function VoiceStep({
                   "rounded-lg border px-3 py-2 text-sm transition " +
                   (!usingClonedVoice
                     ? "border-primary bg-primary-soft"
-                    : "border-line bg-white hover:border-primary/40")
+                    : "border-line bg-surface hover:border-primary/40")
                 }
               >
                 Giọng có sẵn
@@ -103,7 +103,7 @@ export default function VoiceStep({
                   "rounded-lg border px-3 py-2 text-sm transition disabled:cursor-not-allowed disabled:opacity-40 " +
                   (usingClonedVoice
                     ? "border-primary bg-primary-soft"
-                    : "border-line bg-white hover:border-primary/40")
+                    : "border-line bg-surface hover:border-primary/40")
                 }
               >
                 Giọng đã tạo
@@ -161,7 +161,7 @@ export default function VoiceStep({
                         "rounded-lg border px-3 py-2 text-left text-sm transition " +
                         ((options.dubbing.voice ?? voices[0]?.id) === v.id
                           ? "border-primary bg-primary-soft"
-                          : "border-line bg-white hover:border-primary/40")
+                          : "border-line bg-surface hover:border-primary/40")
                       }
                     >
                       <span className="font-medium">
@@ -235,7 +235,7 @@ export default function VoiceStep({
                 {sampleUrl && <audio ref={audioRef} controls src={sampleUrl} />}
               </div>
               {previewVoice.isError && (
-                <p className="text-sm text-red-600">Không tạo được mẫu giọng (cần internet).</p>
+                <p className="text-sm text-red-600 dark:text-rose-400">Không tạo được mẫu giọng (cần internet).</p>
               )}
             </>
           )}

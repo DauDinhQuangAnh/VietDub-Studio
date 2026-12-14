@@ -20,7 +20,7 @@ export default function SubtitleStep({
             16:9 hoặc 9:16.
           </p>
         </div>
-        <label className="inline-flex cursor-pointer items-center gap-2.5 rounded-xl border border-line bg-slate-50 px-3.5 py-2 text-sm font-medium text-ink">
+        <label className="inline-flex cursor-pointer items-center gap-2.5 rounded-xl border border-line bg-cream-soft px-3.5 py-2 text-sm font-medium text-ink">
           <input
             type="checkbox"
             className="h-4 w-4 accent-primary"
@@ -49,7 +49,7 @@ export default function SubtitleStep({
       />
 
       {/* Typography & Color Fine-Tuning */}
-      <div className="rounded-xl border border-line bg-slate-50/50 p-4">
+      <div className="rounded-xl border border-line bg-cream-soft/50 p-4">
         <p className="mb-3 text-xs font-bold uppercase tracking-wide text-ink-soft">
           Tinh chỉnh kiểu chữ & Màu cơ bản
         </p>
@@ -98,7 +98,7 @@ export default function SubtitleStep({
             <label className="label">Màu chữ chính</label>
             <input
               type="color"
-              className="h-10 w-full cursor-pointer rounded-lg border border-line bg-white p-1"
+              className="h-10 w-full cursor-pointer rounded-lg border border-line bg-surface p-1"
               value={options.subtitle.style.text_color}
               onChange={(e) =>
                 patch({
@@ -114,7 +114,7 @@ export default function SubtitleStep({
             <label className="label">Màu hộp nền</label>
             <input
               type="color"
-              className="h-10 w-full cursor-pointer rounded-lg border border-line bg-white p-1"
+              className="h-10 w-full cursor-pointer rounded-lg border border-line bg-surface p-1"
               value={options.subtitle.style.background_color}
               onChange={(e) =>
                 patch({

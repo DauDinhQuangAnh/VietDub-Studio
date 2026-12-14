@@ -128,7 +128,7 @@ export default function TranslationStep({
                             "flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition " +
                             (selected
                               ? "border-primary bg-primary text-white shadow-sm"
-                              : "border-line bg-white text-ink hover:border-primary/50")
+                              : "border-line bg-surface text-ink hover:border-primary/50")
                           }
                         >
                           <span>{dom.icon}</span>

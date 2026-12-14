@@ -70,7 +70,7 @@ export default function AudioStep({
               <span className="text-sm text-ink-soft">(tự giảm âm nền khi có lời)</span>
             </span>
           </label>
-          <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-3.5 space-y-3">
+          <div className="space-y-3 rounded-xl border border-indigo-200 bg-indigo-50/60 p-3.5 dark:border-indigo-500/30 dark:bg-indigo-500/10">
             <label className="flex cursor-pointer items-start gap-3">
               <input
                 type="checkbox"
@@ -91,19 +91,19 @@ export default function AudioStep({
                 }}
               />
               <span className="text-sm">
-                <strong className="text-indigo-950">
+                <strong className="text-indigo-950 dark:text-indigo-200">
                   🎼 Tách lời gốc bằng AI & giữ nhạc nền gốc của video (UVR MDX-Net)
                 </strong>
-                <span className="mt-0.5 block text-xs text-indigo-900/80">
+                <span className="mt-0.5 block text-xs text-indigo-900/80 dark:text-indigo-300/80">
                   Tự động xóa giọng nói nước ngoài gốc, giữ nguyên nhạc nền & hiệu ứng âm thanh
                   (SFX) của video rồi hạ nhẹ (~4 dB) khi giọng lồng tiếng Việt đọc.
                 </span>
               </span>
             </label>
             {options.audio.preserve_original_music && (
-              <div className="space-y-2.5 border-t border-indigo-200/70 pt-2.5">
+              <div className="space-y-2.5 border-t border-indigo-200/70 pt-2.5 dark:border-indigo-500/25">
                 <div>
-                  <label className="label text-indigo-950">
+                  <label className="label text-indigo-950 dark:text-indigo-200">
                     Âm lượng nhạc nền gốc:{" "}
                     {Math.round((options.audio.original_music_volume ?? 0.95) * 100)}%
                   </label>
@@ -123,12 +123,12 @@ export default function AudioStep({
                       })
                     }
                   />
-                  <p className="text-[11px] text-indigo-900/75">
+                  <p className="text-[11px] text-indigo-900/75 dark:text-indigo-300/80">
                     Khuyên dùng 90–100% (chỉ hạ nhẹ ~4 dB khi có giọng đọc để giữ trọn không khí &
                     SFX gốc).
                   </p>
                 </div>
-                <label className="flex cursor-pointer items-center gap-2.5 text-xs font-medium text-indigo-950">
+                <label className="flex cursor-pointer items-center gap-2.5 text-xs font-medium text-indigo-950 dark:text-indigo-200">
                   <input
                     type="checkbox"
                     className="h-4 w-4 accent-indigo-600"
@@ -147,7 +147,7 @@ export default function AudioStep({
               </div>
             )}
           </div>
-          <label className="flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50/50 p-3">
+          <label className="flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 dark:border-emerald-500/30 dark:bg-emerald-500/10">
             <input
               type="checkbox"
               className="mt-0.5 h-5 w-5 accent-emerald-600"
@@ -159,8 +159,8 @@ export default function AudioStep({
               }
             />
             <span className="text-sm">
-              <strong className="text-emerald-900">Chuẩn hóa phát sóng Broadcast (-14 LUFS)</strong>
-              <span className="mt-0.5 block text-xs text-emerald-800/80">
+              <strong className="text-emerald-900 dark:text-emerald-200">Chuẩn hóa phát sóng Broadcast (-14 LUFS)</strong>
+              <span className="mt-0.5 block text-xs text-emerald-800/80 dark:text-emerald-300/80">
                 Lọc tạp âm trầm 75Hz, nâng EQ giọng ấm/sắc nét và cân bằng âm lượng chuẩn
                 YouTube/TikTok.
               </span>

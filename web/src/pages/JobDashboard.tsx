@@ -26,7 +26,7 @@ export default function Studio() {
       <NavBar />
       <main className="mx-auto max-w-6xl px-3.5 py-5 sm:px-4 sm:py-9">
         {/* Quick-Start + Channel Batch Builder Hero */}
-        <section className="relative mb-6 overflow-hidden rounded-2xl border border-slate-200/80 bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 p-4 text-white shadow-lg sm:mb-8 sm:rounded-3xl sm:p-8">
+        <section className="relative mb-6 overflow-hidden rounded-2xl border border-slate-200/80 bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 p-4 text-white shadow-lg dark:border-line sm:mb-8 sm:rounded-3xl sm:p-8">
           <div className="pointer-events-none absolute -right-20 -top-20 h-64 w-64 rounded-full bg-orange-500/20 blur-3xl" />
 
           <div className="relative z-10">
@@ -86,25 +86,25 @@ export default function Studio() {
             {
               label: "Tổng số tác vụ",
               value: counts.all,
-              accent: "bg-slate-100 text-slate-700",
+              accent: "bg-cream-soft text-ink",
               icon: "M3.75 6A2.25 2.25 0 0 1 6 3.75h2.25A2.25 2.25 0 0 1 10.5 6v2.25a2.25 2.25 0 0 1-2.25 2.25H6a2.25 2.25 0 0 1-2.25-2.25V6ZM3.75 15.75A2.25 2.25 0 0 1 6 13.5h2.25a2.25 2.25 0 0 1 2.25 2.25V18a2.25 2.25 0 0 1-2.25 2.25H6A2.25 2.25 0 0 1 3.75 18v-2.25ZM13.5 6a2.25 2.25 0 0 1 2.25-2.25H18A2.25 2.25 0 0 1 20.25 6v2.25A2.25 2.25 0 0 1 18 10.5h-2.25a2.25 2.25 0 0 1-2.25-2.25V6ZM13.5 15.75a2.25 2.25 0 0 1 2.25-2.25H18a2.25 2.25 0 0 1 2.25 2.25V18A2.25 2.25 0 0 1 18 20.25h-2.25A2.25 2.25 0 0 1 13.5 18v-2.25Z",
             },
             {
               label: "Đang xử lý",
               value: counts.active,
-              accent: "bg-blue-50 text-blue-600",
+              accent: "bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-400",
               icon: "M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z",
             },
             {
               label: "Hoàn thành",
               value: counts.done,
-              accent: "bg-emerald-50 text-emerald-600",
+              accent: "bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400",
               icon: "M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z",
             },
             {
               label: "Thất bại",
               value: counts.failed,
-              accent: "bg-rose-50 text-rose-600",
+              accent: "bg-rose-50 text-rose-600 dark:bg-rose-500/15 dark:text-rose-400",
               icon: "M12 9v3.75m9-.75a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9 3.75h.008v.008H12v-.008Z",
             },
           ].map((stat) => (
@@ -142,15 +142,15 @@ export default function Studio() {
                   className={
                     "inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-medium transition " +
                     (active
-                      ? "bg-ink text-white shadow-xs"
-                      : "border border-line bg-white text-ink-soft hover:border-slate-300 hover:text-ink")
+                      ? "bg-primary text-white shadow-xs"
+                      : "border border-line bg-surface text-ink-soft hover:border-slate-300 hover:text-ink dark:hover:border-slate-600")
                   }
                 >
                   <span>{f.label}</span>
                   <span
                     className={
                       "rounded-full px-1.5 py-0.5 text-[11px] font-bold " +
-                      (active ? "bg-white/20 text-white" : "bg-slate-100 text-ink-soft")
+                      (active ? "bg-white/20 text-white" : "bg-cream-soft text-ink-soft")
                     }
                   >
                     {f.count}
@@ -188,7 +188,7 @@ export default function Studio() {
         {isLoading && (
           <div className="space-y-3.5">
             {[0, 1, 2].map((i) => (
-              <div key={i} className="card h-28 animate-pulse bg-slate-100/80" />
+              <div key={i} className="card h-28 animate-pulse bg-cream-soft/80" />
             ))}
           </div>
         )}

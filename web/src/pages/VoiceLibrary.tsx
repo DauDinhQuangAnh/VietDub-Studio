@@ -146,7 +146,7 @@ export default function Voices() {
             <div className="space-y-3 rounded-lg border border-line p-4">
               <audio controls src={recordedUrl} className="w-full" />
               {recordedSeconds > 0 && recordedSeconds < MIN_SECONDS && (
-                <p className="text-sm text-amber-700">
+                <p className="text-sm text-amber-700 dark:text-amber-300">
                   Bản ghi hơi ngắn ({recordedSeconds.toFixed(0)} giây). Nên thu âm tối thiểu{" "}
                   {MIN_SECONDS} giây để tạo bản sao giọng chính xác hơn.
                 </p>
@@ -171,7 +171,7 @@ export default function Voices() {
               </div>
             </div>
           )}
-          {errorMessage && <p className="text-sm text-red-600">{errorMessage}</p>}
+          {errorMessage && <p className="text-sm text-red-600 dark:text-rose-400">{errorMessage}</p>}
         </div>
 
         <h2 className="mb-3 text-lg font-semibold">Danh sách giọng đã tạo</h2>
@@ -197,7 +197,7 @@ export default function Voices() {
               </div>
               <button
                 type="button"
-                className="text-sm text-red-600 hover:underline"
+                className="text-sm text-red-600 hover:underline dark:text-rose-400"
                 disabled={deleteVoice.isPending && deleteVoice.variables === v.id}
                 onClick={() => deleteVoice.mutate(v.id)}
               >

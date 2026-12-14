@@ -48,20 +48,20 @@ export default function NewJob() {
         </div>
 
         {fromJobId && (
-          <div className="mb-6 rounded-2xl border border-indigo-200 bg-indigo-50/70 p-4">
+          <div className="mb-6 rounded-2xl border border-indigo-200 bg-indigo-50/70 p-4 dark:border-indigo-500/30 dark:bg-indigo-500/10">
             {sourceConfigLoading ? (
-              <p className="flex items-center gap-2 text-xs font-medium text-indigo-900">
+              <p className="flex items-center gap-2 text-xs font-medium text-indigo-900 dark:text-indigo-200">
                 <Spinner className="h-3.5 w-3.5" /> Đang nạp toàn bộ cấu hình cũ từ lịch sử...
               </p>
             ) : sourceConfigError || !sourceJobConfig?.available ? (
-              <p className="text-xs text-rose-700">
+              <p className="text-xs text-rose-700 dark:text-rose-300">
                 Không tải được cấu hình cũ của tác vụ này. Bạn vẫn có thể cấu hình lại từ đầu bên
                 dưới.
               </p>
             ) : (
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="min-w-0">
-                  <p className="text-xs font-bold text-indigo-950">
+                  <p className="text-xs font-bold text-indigo-950 dark:text-indigo-100">
                     📋 Đang tạo phiên bản{" "}
                     <span className="rounded bg-indigo-600 px-1.5 py-0.5 font-mono text-white">
                       v{nextVersionNumber}
@@ -70,7 +70,7 @@ export default function NewJob() {
                     <span className="underline">{sourceJobConfig.filename}</span> (nạp từ v
                     {sourceJobConfig.current_version ?? 1})
                   </p>
-                  <p className="mt-0.5 text-xs text-indigo-900/80">
+                  <p className="mt-0.5 text-xs text-indigo-900/80 dark:text-indigo-200/80">
                     Bản v{sourceJobConfig.current_version ?? 1} cũ vẫn được giữ nguyên để so sánh —
                     hãy nhảy thẳng sang bước cần chỉnh rồi bấm{" "}
                     <strong>Tạo phiên bản v{nextVersionNumber}</strong>.
@@ -79,7 +79,7 @@ export default function NewJob() {
                 <div className="flex shrink-0 flex-wrap items-center gap-2">
                   <Link
                     to={`/studio/jobs/${fromJobId}`}
-                    className="rounded-xl border border-indigo-200 bg-white px-3 py-2 text-xs font-semibold text-indigo-800 hover:bg-indigo-100/60"
+                    className="rounded-xl border border-indigo-200 bg-surface px-3 py-2 text-xs font-semibold text-indigo-800 hover:bg-indigo-100/60 dark:border-indigo-500/35 dark:text-indigo-200 dark:hover:bg-indigo-500/20"
                   >
                     Quay lại v{sourceJobConfig.current_version ?? 1}
                   </Link>
@@ -120,8 +120,8 @@ export default function NewJob() {
                         (i === step
                           ? "border-primary bg-primary-soft shadow-xs"
                           : locked
-                            ? "cursor-not-allowed border-line bg-white opacity-50"
-                            : "border-line bg-white hover:border-primary/40")
+                            ? "cursor-not-allowed border-line bg-surface opacity-50"
+                            : "border-line bg-surface hover:border-primary/40")
                       }
                     >
                       <span
@@ -174,7 +174,7 @@ export default function NewJob() {
             </div>
 
             {/* Prev/next: sticky thumb-bar on mobile right above Bottom Nav */}
-            <div className="sticky bottom-[4.4rem] z-20 mt-4 flex items-center justify-between gap-2.5 rounded-2xl border border-line/90 bg-white/95 p-2.5 shadow-lg backdrop-blur-md md:static md:mt-4 md:border-0 md:bg-transparent md:p-0 md:shadow-none md:backdrop-blur-none">
+            <div className="sticky bottom-[4.4rem] z-20 mt-4 flex items-center justify-between gap-2.5 rounded-2xl border border-line/90 bg-surface/95 p-2.5 shadow-lg backdrop-blur-md md:static md:mt-4 md:border-0 md:bg-transparent md:p-0 md:shadow-none md:backdrop-blur-none">
               <button
                 className="btn-ghost flex-1 whitespace-nowrap px-4 md:flex-none"
                 disabled={step === 0}

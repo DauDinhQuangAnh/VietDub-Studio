@@ -32,12 +32,18 @@ const POWER_WORD_PATTERN =
   /^(ASIC|AI|NVIDIA|GPU|CPU|CHIP|TỐC|GẤP|MƯỜI|LẦN|CHUẨN|PHÁT|SÓNG|TIKTOK|10X|PRO|V3|LLM)$/i;
 
 const BADGE_STYLE: Record<string, string> = {
-  classic: "bg-slate-100 text-slate-700 ring-1 ring-slate-200",
-  karaoke_pop: "bg-orange-50 text-orange-700 ring-1 ring-orange-200",
-  hormozi_bold: "bg-amber-50 text-amber-800 ring-1 ring-amber-200",
-  typewriter_tech: "bg-cyan-50 text-cyan-800 ring-1 ring-cyan-200",
-  cinema_fade: "bg-slate-100 text-slate-700 ring-1 ring-slate-300",
-  neon_glow: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200",
+  classic:
+    "bg-cream-soft text-ink ring-1 ring-line",
+  karaoke_pop:
+    "bg-orange-50 text-orange-700 ring-1 ring-orange-200 dark:bg-orange-500/15 dark:text-orange-300 dark:ring-orange-500/30",
+  hormozi_bold:
+    "bg-amber-50 text-amber-800 ring-1 ring-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30",
+  typewriter_tech:
+    "bg-cyan-50 text-cyan-800 ring-1 ring-cyan-200 dark:bg-cyan-500/15 dark:text-cyan-300 dark:ring-cyan-500/30",
+  cinema_fade:
+    "bg-cream-soft text-ink ring-1 ring-line",
+  neon_glow:
+    "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30",
 };
 
 function splitIntoChunks(words: string[], chunkSize: number): string[][] {
@@ -436,7 +442,7 @@ export default function SubtitlePlayground({
               Chọn phong cách hiển thị — đồng bộ trực tiếp với bộ dựng ASS FFmpeg.
             </p>
           </div>
-          <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-ink-soft">
+          <span className="rounded-full bg-cream-soft px-2.5 py-1 text-[11px] font-semibold text-ink-soft">
             Đang chọn: <strong className="text-ink">{activePreset.name}</strong>
           </span>
         </div>
@@ -455,7 +461,7 @@ export default function SubtitlePlayground({
                   "group relative flex flex-col gap-2 rounded-xl border p-3 text-left transition-all " +
                   (selected
                     ? "border-primary bg-primary-soft/60 ring-2 ring-primary/20 shadow-xs"
-                    : "border-line bg-white hover:border-slate-300 hover:bg-slate-50/70")
+                    : "border-line bg-surface hover:border-slate-300 hover:bg-cream-soft/70 dark:hover:border-slate-600")
                 }
               >
                 <MiniPresetPreview
@@ -485,7 +491,7 @@ export default function SubtitlePlayground({
         </div>
 
         {burnIn === false && activeAnimation !== "classic" && onEnableBurnIn && (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-200">
             <span>
               Hiệu ứng <strong>{activePreset.name}</strong> sẽ hiển thị trực tiếp trên video khi bật{" "}
               <strong>Gắn phụ đề cứng</strong>.
@@ -502,7 +508,7 @@ export default function SubtitlePlayground({
       </div>
 
       {/* Highlight Accent Color Swatches */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-slate-50/70 px-3.5 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-cream-soft/60 px-3.5 py-3">
         <div>
           <p className="text-xs font-bold text-ink">Màu nhấn hiệu ứng (Highlight)</p>
           <p className="text-[11px] text-ink-soft">
@@ -541,7 +547,7 @@ export default function SubtitlePlayground({
             );
           })}
           <label
-            className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-line bg-white px-2 py-1 text-[11px] font-semibold text-ink hover:border-slate-300"
+            className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-line bg-surface px-2 py-1 text-[11px] font-semibold text-ink hover:border-slate-300 dark:hover:border-slate-600"
             title="Chọn màu tùy chỉnh"
           >
             <input

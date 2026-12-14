@@ -69,13 +69,13 @@ export default function SourceStep({
   return (
     <div className="space-y-5">
       {/* Bộ lưu cấu hình (Saved Presets) — đồng bộ PC & Mobile */}
-      <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 space-y-3">
+      <div className="space-y-3 rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 dark:border-emerald-500/30 dark:bg-emerald-500/10">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <p className="text-sm font-bold text-emerald-950">
+            <p className="text-sm font-bold text-emerald-950 dark:text-emerald-200">
               📦 Bộ lưu cấu hình sẵn (áp dụng 1 chạm)
             </p>
-            <p className="mt-0.5 text-xs text-emerald-900/80">
+            <p className="mt-0.5 text-xs text-emerald-900/80 dark:text-emerald-300/80">
               Chọn bộ lưu đã tối ưu để tự động điền toàn bộ giọng đọc, phụ đề, âm thanh & nhạc nền.
             </p>
           </div>
@@ -101,8 +101,8 @@ export default function SourceStep({
                 className={
                   "flex flex-col justify-between gap-2.5 rounded-xl border p-3 transition " +
                   (isSelected
-                    ? "border-emerald-600 bg-white shadow-sm ring-2 ring-emerald-500/20"
-                    : "border-emerald-200/80 bg-white/80 hover:border-emerald-400 hover:bg-white")
+                    ? "border-emerald-600 bg-surface shadow-sm ring-2 ring-emerald-500/20 dark:border-emerald-400"
+                    : "border-emerald-200/80 bg-surface/85 hover:border-emerald-400 hover:bg-surface dark:border-emerald-500/25")
                 }
               >
                 <div>
@@ -114,7 +114,9 @@ export default function SourceStep({
                     <span
                       className={
                         "shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-bold " +
-                        (isHtx ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-700")
+                        (isHtx
+                          ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300"
+                          : "bg-cream-soft text-ink-soft")
                       }
                     >
                       {preset.badge}
@@ -134,7 +136,7 @@ export default function SourceStep({
                       "flex-1 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition " +
                       (isSelected
                         ? "bg-emerald-600 text-white"
-                        : "bg-emerald-100 text-emerald-900 hover:bg-emerald-200")
+                        : "bg-emerald-100 text-emerald-900 hover:bg-emerald-200 dark:bg-emerald-500/20 dark:text-emerald-200 dark:hover:bg-emerald-500/30")
                     }
                   >
                     {isSelected ? "✓ Đang áp dụng bộ lưu này" : "Áp dụng bộ lưu"}
@@ -145,7 +147,7 @@ export default function SourceStep({
                       title="Xóa bộ lưu này"
                       disabled={deletePresetMutation.isPending}
                       onClick={() => deletePresetMutation.mutate(preset.id)}
-                      className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                      className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 dark:border-rose-500/35 dark:bg-rose-500/15 dark:text-rose-300 dark:hover:bg-rose-500/25"
                     >
                       Xóa
                     </button>
@@ -156,7 +158,7 @@ export default function SourceStep({
           })}
         </div>
 
-        <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-emerald-950">
+        <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-emerald-950 dark:text-emerald-200">
           <input
             type="checkbox"
             checked={Boolean(options.tiktok?.auto_publish)}
@@ -206,7 +208,7 @@ export default function SourceStep({
               "rounded-lg border px-4 py-3 text-left transition " +
               (sourceMode === mode
                 ? "border-primary bg-primary-soft"
-                : "border-line bg-white hover:border-primary/40")
+                : "border-line bg-surface hover:border-primary/40")
             }
             onClick={() => {
               if (sourceMode === mode) return;
@@ -229,7 +231,7 @@ export default function SourceStep({
       {sourceMode === "upload" && (
         <div className="space-y-2.5">
           {reusedUploadSource && !file && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs text-emerald-900">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs text-emerald-900 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-200">
               <span>
                 ✓ Đang dùng lại tệp gốc từ lịch sử: <strong>{reusedUploadSource.filename}</strong>{" "}
                 (không cần tải lên lại).
@@ -237,7 +239,7 @@ export default function SourceStep({
               <button
                 type="button"
                 onClick={() => setReusedUploadSource(null)}
-                className="font-semibold text-emerald-800 underline hover:text-emerald-950"
+                className="font-semibold text-emerald-800 underline hover:text-emerald-950 dark:text-emerald-300 dark:hover:text-emerald-100"
               >
                 Đổi tệp khác
               </button>
@@ -301,7 +303,7 @@ export default function SourceStep({
           </div>
 
           {analyzeSource.isError && (
-            <p className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">
+            <p className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700 dark:bg-rose-500/15 dark:text-rose-200">
               {analyzeSource.error instanceof Error
                 ? analyzeSource.error.message
                 : "Không phân tích được đường dẫn video."}

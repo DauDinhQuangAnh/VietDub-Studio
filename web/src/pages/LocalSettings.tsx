@@ -7,6 +7,7 @@ import Spinner from "../components/Spinner";
 import { api, ApiError } from "../lib/api_client";
 import type { JobOut } from "../lib/api_models";
 import { STATUS_LABELS } from "../lib/job_options";
+import { useTheme, type ThemeMode } from "../lib/theme";
 
 type TikTokStatus = {
   configured: boolean;
@@ -18,6 +19,7 @@ type TikTokStatus = {
 };
 
 export default function Admin() {
+  const { mode: themeMode, resolvedTheme, setMode: setThemeMode } = useTheme();
   const queryClient = useQueryClient();
   const [searchParams] = useSearchParams();
   const [refreshMessage, setRefreshMessage] = useState<string | null>(null);
@@ -73,6 +75,56 @@ export default function Admin() {
           Cài đặt & Kết nối
         </h1>
 
+        {/* Theme Appearance (Light / Dark / System) */}
+        <section className="card mb-5 sm:mb-6">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="text-base font-bold text-ink sm:text-lg">Giao diện hiển thị</h2>
+              <p className="mt-0.5 text-xs text-ink-soft sm:text-sm">
+                Chọn chế độ Sáng, Tối (dịu mắt khi dựng video ban đêm) hoặc tự động theo thiết bị.
+                Hiện đang hiển thị:{" "}
+                <span className="font-semibold text-ink">
+                  {resolvedTheme === "dark" ? "Chế độ Tối" : "Chế độ Sáng"}
+                </span>
+                .
+              </p>
+            </div>
+            <div
+              role="radiogroup"
+              aria-label="Chế độ giao diện"
+              className="grid grid-cols-3 gap-1.5 rounded-xl border border-line bg-cream-soft p-1 sm:inline-grid sm:shrink-0"
+            >
+              {(
+                [
+                  { id: "light", label: "Sáng", icon: "☀️" },
+                  { id: "dark", label: "Tối", icon: "🌙" },
+                  { id: "system", label: "Hệ thống", icon: "🖥️" },
+                ] as { id: ThemeMode; label: string; icon: string }[]
+              ).map((opt) => {
+                const active = themeMode === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => setThemeMode(opt.id)}
+                    className={
+                      "inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-all " +
+                      (active
+                        ? "bg-surface text-primary shadow-xs ring-1 ring-primary/30"
+                        : "text-ink-soft hover:text-ink")
+                    }
+                  >
+                    <span>{opt.icon}</span>
+                    <span>{opt.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
         {/* TikTok Auto-Publish Connection */}
         <section className="card mb-5 sm:mb-6">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -85,8 +137,8 @@ export default function Admin() {
                   className={
                     "shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold " +
                     (tiktok?.connected
-                      ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200"
-                      : "bg-slate-100 text-slate-600")
+                      ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30"
+                      : "bg-cream-soft text-ink-soft")
                   }
                 >
                   {tiktok?.connected ? "Đã kết nối" : "Chưa kết nối"}
@@ -96,7 +148,7 @@ export default function Admin() {
                 Ủy quyền qua TikTok Content Posting API (OAuth 2.0) để tự động đẩy video đã lồng tiếng vào Nháp hoặc Đăng trực tiếp lên kênh.
               </p>
               {tiktok?.connected && tiktok.display_name && (
-                <p className="mt-2 text-xs font-semibold text-emerald-700">
+                <p className="mt-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                   Tài khoản đang liên kết: {tiktok.display_name}
                 </p>
               )}
@@ -113,7 +165,7 @@ export default function Admin() {
                     Kết nối lại
                   </button>
                   <button
-                    className="btn-ghost text-xs text-rose-600 hover:border-rose-300 hover:bg-rose-50"
+                    className="btn-ghost text-xs text-rose-600 hover:border-rose-300 hover:bg-rose-50 dark:text-rose-400 dark:hover:border-rose-500/40 dark:hover:bg-rose-500/10"
                     disabled={disconnectTikTok.isPending}
                     onClick={() => disconnectTikTok.mutate()}
                   >
@@ -134,17 +186,17 @@ export default function Admin() {
           </div>
 
           {tiktokConnectedBanner && (
-            <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-800">
+            <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-200">
               Kết nối tài khoản TikTok thành công! Bạn đã có thể bật tự động đăng hoặc bấm Đăng lên TikTok ở trang Xem kết quả.
             </div>
           )}
           {tiktokError && (
-            <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-800">
+            <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-200">
               Lỗi kết nối TikTok: {tiktokError}
             </div>
           )}
           {tiktok && !tiktok.configured && (
-            <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
+            <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-200">
               Chưa có <code>TIKTOK_CLIENT_KEY</code> / <code>TIKTOK_CLIENT_SECRET</code> trong <code>.env</code>.
             </div>
           )}
@@ -157,7 +209,7 @@ export default function Admin() {
           </h2>
           <p className="mb-3 text-xs leading-relaxed text-ink-soft sm:text-sm">
             Làm mới dữ liệu xác thực (cookie) từ trình duyệt đã đăng nhập (cần chạy{" "}
-            <code className="break-all rounded bg-slate-100 px-1.5 py-0.5 text-[11px] sm:text-xs">
+            <code className="break-all rounded bg-cream-soft px-1.5 py-0.5 text-[11px] text-ink sm:text-xs">
               python -m pipeline.infrastructure.browser_cookie_manager --setup
             </code>{" "}
             một lần trên máy tính trước). Dùng khi YouTube báo lỗi yêu cầu xác thực.
@@ -195,13 +247,13 @@ export default function Admin() {
               <Link
                 key={j.id}
                 to={`/studio/jobs/${j.id}`}
-                className="block rounded-xl border border-line bg-slate-50/70 p-3 transition hover:border-primary/40"
+                className="block rounded-xl border border-line bg-cream-soft/70 p-3 transition hover:border-primary/40"
               >
                 <div className="flex items-start justify-between gap-2">
                   <p className="line-clamp-2 min-w-0 text-sm font-semibold text-ink">
                     {j.filename}
                   </p>
-                  <span className="shrink-0 whitespace-nowrap rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-ink ring-1 ring-line">
+                  <span className="shrink-0 whitespace-nowrap rounded-full bg-surface px-2 py-0.5 text-[11px] font-semibold text-ink ring-1 ring-line">
                     {STATUS_LABELS[j.status] ?? j.status}
                   </span>
                 </div>

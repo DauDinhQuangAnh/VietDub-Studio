@@ -43,7 +43,7 @@ export default function ExecutionEngineToggle({
   }
 
   return (
-    <div className="rounded-2xl border border-line bg-white p-4 shadow-xs transition-all hover:shadow-md sm:p-5">
+    <div className="rounded-2xl border border-line bg-surface p-4 shadow-xs transition-all hover:shadow-md sm:p-5">
       <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           <h3 className="flex items-center gap-2 text-base font-bold text-ink">
@@ -56,8 +56,8 @@ export default function ExecutionEngineToggle({
         <span
           className={`inline-flex w-fit shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-bold ${
             mode === "CLOUD_FREE_API"
-              ? "border border-emerald-300 bg-emerald-100 text-emerald-800"
-              : "border border-indigo-300 bg-indigo-100 text-indigo-800"
+              ? "border border-emerald-300 bg-emerald-100 text-emerald-800 dark:border-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300"
+              : "border border-indigo-300 bg-indigo-100 text-indigo-800 dark:border-indigo-500/35 dark:bg-indigo-500/15 dark:text-indigo-300"
           }`}
         >
           {mode === "CLOUD_FREE_API" ? "⚡ Đang dùng dịch vụ đám mây" : "🖥️ Đang dùng GPU trên máy"}
@@ -70,8 +70,8 @@ export default function ExecutionEngineToggle({
           onClick={() => onChange("CLOUD_FREE_API")}
           className={`cursor-pointer rounded-xl border-2 p-3.5 transition-all sm:p-4 ${
             mode === "CLOUD_FREE_API"
-              ? "border-primary bg-primary/5 shadow-sm"
-              : "border-line bg-cream/30 hover:border-primary/50 hover:bg-cream/60"
+              ? "border-primary bg-primary/5 shadow-sm dark:bg-primary/10"
+              : "border-line bg-cream/40 hover:border-primary/50 hover:bg-cream-soft/60"
           }`}
         >
           <div className="flex items-start justify-between gap-2">
@@ -81,7 +81,7 @@ export default function ExecutionEngineToggle({
               </span>
               <div className="min-w-0 flex-1">
                 <h4 className="text-sm font-bold text-ink">Dịch vụ đám mây (Khuyên dùng)</h4>
-                <span className="mt-1 inline-block max-w-full rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold leading-snug text-emerald-700 whitespace-normal break-words">
+                <span className="mt-1 inline-block max-w-full rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold leading-snug text-emerald-700 whitespace-normal break-words dark:bg-emerald-500/15 dark:text-emerald-300">
                   Gemini STT + Dịch thuật ngữ + Giọng nam đồng nhất
                 </span>
               </div>
@@ -115,8 +115,8 @@ export default function ExecutionEngineToggle({
           onClick={() => onChange("GPU_LOCAL")}
           className={`cursor-pointer rounded-xl border-2 p-3.5 transition-all sm:p-4 ${
             mode === "GPU_LOCAL"
-              ? "border-primary bg-primary/5 shadow-sm"
-              : "border-line bg-cream/30 hover:border-primary/50 hover:bg-cream/60"
+              ? "border-primary bg-primary/5 shadow-sm dark:bg-primary/10"
+              : "border-line bg-cream/40 hover:border-primary/50 hover:bg-cream-soft/60"
           }`}
         >
           <div className="flex items-start justify-between gap-2">
@@ -126,7 +126,7 @@ export default function ExecutionEngineToggle({
               </span>
               <div className="min-w-0 flex-1">
                 <h4 className="text-sm font-bold text-ink">GPU trên máy tính</h4>
-                <span className="mt-1 inline-block max-w-full rounded-md bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold leading-snug text-indigo-700 whitespace-normal break-words">
+                <span className="mt-1 inline-block max-w-full rounded-md bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold leading-snug text-indigo-700 whitespace-normal break-words dark:bg-indigo-500/15 dark:text-indigo-300">
                   Cần GPU NVIDIA (từ 6 GB bộ nhớ)
                 </span>
               </div>

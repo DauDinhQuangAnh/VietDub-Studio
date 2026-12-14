@@ -66,13 +66,13 @@ export default function StageProgress({
       : "Đang xử lý. Trang sẽ tự cập nhật khi có tiến độ mới.";
 
   return (
-    <section className="mb-6 overflow-hidden rounded-xl border border-line bg-white shadow-sm">
-      <div className="border-b border-line bg-gradient-to-r from-primary-soft via-white to-white px-5 py-4">
+    <section className="mb-6 overflow-hidden rounded-xl border border-line bg-surface shadow-sm">
+      <div className="border-b border-line bg-gradient-to-r from-primary-soft via-surface to-surface px-5 py-4">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <div className="mb-2 flex items-center gap-2">
-              <span className="inline-flex h-2.5 w-2.5 rounded-full bg-primary shadow-[0_0_0_6px_rgba(232,89,12,0.12)]" />
-              <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-primary shadow-sm">
+              <span className="inline-flex h-2.5 w-2.5 rounded-full bg-primary shadow-[0_0_0_6px_rgba(249,115,22,0.16)]" />
+              <span className="rounded-full bg-surface px-3 py-1 text-xs font-semibold text-primary shadow-sm ring-1 ring-line/70">
                 {STATUS_LABELS[status] ?? status}
               </span>
             </div>
@@ -83,10 +83,10 @@ export default function StageProgress({
           <div
             className="grid h-20 w-20 shrink-0 place-items-center rounded-full"
             style={{
-              background: `conic-gradient(#E8590C ${percent * 3.6}deg, #F1E9DF 0deg)`,
+              background: `conic-gradient(rgb(var(--c-primary)) ${percent * 3.6}deg, rgb(var(--c-cream-dark)) 0deg)`,
             }}
           >
-            <div className="grid h-16 w-16 place-items-center rounded-full bg-white text-center shadow-sm">
+            <div className="grid h-16 w-16 place-items-center rounded-full bg-surface text-center shadow-sm">
               <span className="text-xl font-bold text-ink">{percent}%</span>
             </div>
           </div>
@@ -125,8 +125,8 @@ export default function StageProgress({
                   (isActive
                     ? "border-primary bg-primary-soft text-primary shadow-sm"
                     : isDone
-                      ? "border-orange-100 bg-orange-50 text-ink"
-                      : "border-line bg-white text-ink-soft")
+                      ? "border-orange-200/70 bg-primary-soft/60 text-ink dark:border-primary/25"
+                      : "border-line bg-surface text-ink-soft")
                 }
               >
                 <span

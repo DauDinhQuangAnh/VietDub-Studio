@@ -6,13 +6,26 @@ import {
 } from "../../lib/api_models";
 
 export const STATUS_STYLE: Record<string, { badge: string; dot: string }> = {
-  queued: { badge: "bg-amber-50 text-amber-700 ring-1 ring-amber-200", dot: "bg-amber-500" },
+  queued: {
+    badge:
+      "bg-amber-50 text-amber-700 ring-1 ring-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30",
+    dot: "bg-amber-500",
+  },
   running: {
-    badge: "bg-blue-50 text-blue-700 ring-1 ring-blue-200",
+    badge:
+      "bg-blue-50 text-blue-700 ring-1 ring-blue-200 dark:bg-blue-500/15 dark:text-blue-300 dark:ring-blue-500/30",
     dot: "bg-blue-500 animate-pulse",
   },
-  done: { badge: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200", dot: "bg-emerald-500" },
-  failed: { badge: "bg-rose-50 text-rose-700 ring-1 ring-rose-200", dot: "bg-rose-500" },
+  done: {
+    badge:
+      "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30",
+    dot: "bg-emerald-500",
+  },
+  failed: {
+    badge:
+      "bg-rose-50 text-rose-700 ring-1 ring-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:ring-rose-500/30",
+    dot: "bg-rose-500",
+  },
 };
 
 export type HeroMode = "single" | "batch";

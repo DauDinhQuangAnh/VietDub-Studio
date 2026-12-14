@@ -12,27 +12,32 @@ const GRADE_STYLE: Record<
 > = {
   S: {
     ring: "#10B981",
-    badge: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200",
+    badge:
+      "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30",
     label: "Hạng S · Xuất sắc",
   },
   A: {
     ring: "#10B981",
-    badge: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200",
+    badge:
+      "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30",
     label: "Hạng A · Chuẩn Studio",
   },
   B: {
     ring: "#F59E0B",
-    badge: "bg-amber-50 text-amber-800 ring-1 ring-amber-200",
+    badge:
+      "bg-amber-50 text-amber-800 ring-1 ring-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30",
     label: "Hạng B · Khá tốt",
   },
   C: {
     ring: "#EA580C",
-    badge: "bg-orange-50 text-orange-800 ring-1 ring-orange-200",
+    badge:
+      "bg-orange-50 text-orange-800 ring-1 ring-orange-200 dark:bg-orange-500/15 dark:text-orange-300 dark:ring-orange-500/30",
     label: "Hạng C · Cần lưu ý",
   },
   D: {
     ring: "#E11D48",
-    badge: "bg-rose-50 text-rose-700 ring-1 ring-rose-200",
+    badge:
+      "bg-rose-50 text-rose-700 ring-1 ring-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:ring-rose-500/30",
     label: "Hạng D · Chưa đạt",
   },
 };
@@ -135,7 +140,7 @@ export default function QualityScorecard({ report }: QualityScorecardProps) {
   return (
     <section
       aria-label="Điểm chất lượng đầu ra"
-      className="mt-5 overflow-hidden rounded-2xl border border-line bg-white shadow-card"
+      className="mt-5 overflow-hidden rounded-2xl border border-line bg-surface shadow-card"
     >
       <div className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:gap-5 sm:p-5">
         {/* Left: Score Ring + Broadcast Status */}
@@ -147,7 +152,7 @@ export default function QualityScorecard({ report }: QualityScorecardProps) {
                 cy="40"
                 r={radius}
                 fill="none"
-                stroke="#E2E8F0"
+                stroke="rgb(var(--c-cream-dark))"
                 strokeWidth="7"
               />
               <circle
@@ -186,8 +191,8 @@ export default function QualityScorecard({ report }: QualityScorecardProps) {
                 className={
                   "inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold " +
                   (passed
-                    ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200"
-                    : "bg-amber-50 text-amber-800 ring-1 ring-amber-200")
+                    ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30"
+                    : "bg-amber-50 text-amber-800 ring-1 ring-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30")
                 }
               >
                 <svg className="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
@@ -209,7 +214,7 @@ export default function QualityScorecard({ report }: QualityScorecardProps) {
               </span>
 
               {metrics?.tts_engine && (
-                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-ink-soft">
+                <span className="rounded-full bg-cream-soft px-2.5 py-0.5 text-[11px] font-medium text-ink-soft">
                   {formatEngineLabel(metrics.tts_engine)}
                 </span>
               )}
@@ -246,11 +251,11 @@ export default function QualityScorecard({ report }: QualityScorecardProps) {
 
       {/* 6 Metric Pills */}
       {metricPills.length > 0 && (
-        <div className="grid grid-cols-2 gap-2 border-t border-line bg-slate-50/60 px-4 py-3 sm:grid-cols-3 sm:gap-2.5 sm:px-5 sm:py-3.5 lg:grid-cols-6">
+        <div className="grid grid-cols-2 gap-2 border-t border-line bg-cream-soft/50 px-4 py-3 sm:grid-cols-3 sm:gap-2.5 sm:px-5 sm:py-3.5 lg:grid-cols-6">
           {metricPills.map((pill) => (
             <div
               key={pill.label}
-              className="rounded-xl border border-line/80 bg-white px-3 py-2 shadow-xs"
+              className="rounded-xl border border-line/80 bg-surface px-3 py-2 shadow-xs"
             >
               <p className="text-[11px] font-medium text-ink-soft">{pill.label}</p>
               <div className="mt-0.5 flex items-center gap-1.5">
@@ -268,7 +273,7 @@ export default function QualityScorecard({ report }: QualityScorecardProps) {
 
       {/* Expandable Automated Quality Gate Checklist */}
       {expanded && checks.length > 0 && (
-        <div className="border-t border-line bg-white px-4 py-3.5 sm:px-5 sm:py-4">
+        <div className="border-t border-line bg-surface px-4 py-3.5 sm:px-5 sm:py-4">
           <p className="mb-2.5 text-xs font-bold uppercase tracking-wide text-ink-soft">
             Chi tiết từng tiêu chí Quality Gate
           </p>
@@ -283,8 +288,8 @@ export default function QualityScorecard({ report }: QualityScorecardProps) {
                     className={
                       "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold " +
                       (check.passed
-                        ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200"
-                        : "bg-rose-50 text-rose-700 ring-1 ring-rose-200")
+                        ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30"
+                        : "bg-rose-50 text-rose-700 ring-1 ring-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:ring-rose-500/30")
                     }
                     aria-label={check.passed ? "Đạt" : "Không đạt"}
                   >
@@ -300,8 +305,8 @@ export default function QualityScorecard({ report }: QualityScorecardProps) {
                     className={
                       "rounded-md px-2 py-0.5 font-bold " +
                       (check.passed
-                        ? "bg-emerald-50 text-emerald-700"
-                        : "bg-rose-50 text-rose-700")
+                        ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
+                        : "bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300")
                     }
                   >
                     {formatCheckValue(check)}

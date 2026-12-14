@@ -3,6 +3,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import StudioApp from "./StudioApp";
+import { ThemeProvider } from "./lib/theme";
 import "./index.css";
 
 const queryClient = new QueryClient({
@@ -18,8 +19,10 @@ const queryClient = new QueryClient({
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <StudioApp />
-    </QueryClientProvider>
+    <ThemeProvider>
+      <QueryClientProvider client={queryClient}>
+        <StudioApp />
+      </QueryClientProvider>
+    </ThemeProvider>
   </StrictMode>,
 );

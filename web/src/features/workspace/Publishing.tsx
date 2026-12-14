@@ -68,8 +68,8 @@ export default function Publishing({
           className={
             "max-w-[60%] truncate rounded-full px-2.5 py-0.5 text-[11px] font-semibold " +
             (tiktokStatus?.connected
-              ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200"
-              : "bg-slate-100 text-slate-600")
+              ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30"
+              : "bg-cream-soft text-ink-soft")
           }
         >
           {tiktokStatus?.connected ? tiktokStatus.display_name || "Đã kết nối" : "Chưa kết nối"}
@@ -82,7 +82,7 @@ export default function Publishing({
           {schedules.map((sc) => (
             <div
               key={sc.id}
-              className="flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 p-2 text-xs"
+              className="flex flex-wrap items-center gap-2 rounded-lg bg-cream-soft p-2 text-xs text-ink"
             >
               <span>
                 {sc.version ? "v" + sc.version : "Bản cũ"} · {sc.part_label || "Video"} ·{" "}
@@ -92,7 +92,7 @@ export default function Publishing({
               {["pending", "held", "unknown"].includes(sc.status) && (
                 <button
                   type="button"
-                  className="ml-auto text-rose-700"
+                  className="ml-auto text-rose-700 hover:underline dark:text-rose-400"
                   disabled={state.cancelSchedule.isPending}
                   onClick={() => {
                     if (
@@ -114,7 +114,7 @@ export default function Publishing({
         </div>
       )}
       {!tiktokStatus?.connected ? (
-        <div className="mt-3 rounded-xl border border-line bg-slate-50 p-3 text-xs text-ink-soft">
+        <div className="mt-3 rounded-xl border border-line bg-cream-soft p-3 text-xs text-ink-soft">
           <p>Kết nối tài khoản TikTok để gửi bản nháp vào hộp thư.</p>
           <Link to="/admin" className="btn-primary mt-2.5 w-full py-2 text-xs">
             Đi tới Cài đặt kết nối TikTok
@@ -173,10 +173,10 @@ export default function Publishing({
               className={
                 "rounded-xl border p-2.5 text-xs leading-relaxed " +
                 (tiktokTask.status === "done"
-                  ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-200"
                   : tiktokTask.status === "failed"
-                    ? "border-red-200 bg-red-50 text-red-900"
-                    : "border-orange-200 bg-orange-50/70 text-ink")
+                    ? "border-red-200 bg-red-50 text-red-900 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-200"
+                    : "border-orange-200 bg-orange-50/70 text-ink dark:border-primary/35 dark:bg-primary-soft")
               }
             >
               <div className="flex items-center justify-between gap-2 font-semibold">
@@ -184,7 +184,7 @@ export default function Publishing({
                 <span className="shrink-0 font-mono text-[11px]">{tiktokTask.progress}%</span>
               </div>
               {tiktokTask.status === "running" && (
-                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-orange-200/70">
+                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-orange-200/70 dark:bg-primary/25">
                   <div
                     className="h-full rounded-full bg-primary transition-all duration-300"
                     style={{ width: `${Math.max(8, tiktokTask.progress)}%` }}
@@ -195,7 +195,7 @@ export default function Publishing({
           )}
 
           {tiktokResult && !tiktokTask && (
-            <p className="rounded-xl bg-slate-50 p-2.5 text-xs leading-relaxed text-ink">
+            <p className="rounded-xl bg-cream-soft p-2.5 text-xs leading-relaxed text-ink">
               {tiktokResult}
             </p>
           )}
@@ -257,7 +257,7 @@ export default function Publishing({
                 : `Hẹn giờ gửi (${schedParts} phần)`}
             </button>
             {schedMsg && (
-              <p className="mt-2 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-[11px] font-medium text-emerald-800">
+              <p className="mt-2 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-[11px] font-medium text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-200">
                 {schedMsg}
               </p>
             )}

@@ -45,7 +45,7 @@ export default function JobCard({
               <span className={`h-1.5 w-1.5 rounded-full ${st.dot}`} />
               {STATUS_LABELS[job.status] ?? job.status}
             </span>
-            <span className="rounded-full bg-indigo-50 px-2 py-0.5 font-mono text-[11px] font-bold text-indigo-700 ring-1 ring-indigo-200">
+            <span className="rounded-full bg-indigo-50 px-2 py-0.5 font-mono text-[11px] font-bold text-indigo-700 ring-1 ring-indigo-200 dark:bg-indigo-500/15 dark:text-indigo-300 dark:ring-indigo-500/30">
               v{job.current_version ?? 1}
               {(job.version_count ?? 1) > 1 ? ` · ${job.version_count} bản` : ""}
             </span>
@@ -55,10 +55,10 @@ export default function JobCard({
           </p>
           {job.config_summary && (
             <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px]">
-              <span className="rounded-md bg-slate-100 px-2 py-0.5 font-semibold text-slate-700">
+              <span className="rounded-md bg-cream-soft px-2 py-0.5 font-semibold text-ink">
                 {job.config_summary.execution_mode === "GPU_LOCAL" ? "🖥️ GPU Local" : "⚡ Cloud AI"}
               </span>
-              <span className="rounded-md bg-slate-100 px-2 py-0.5 font-medium text-slate-700">
+              <span className="rounded-md bg-cream-soft px-2 py-0.5 font-medium text-ink">
                 {job.config_summary.source_language
                   ? languageName(job.config_summary.source_language)
                   : "Tự nhận"}{" "}
@@ -68,7 +68,7 @@ export default function JobCard({
                   : "Phụ đề"}
               </span>
               {job.config_summary.dubbing_enabled && (
-                <span className="rounded-md bg-orange-50 px-2 py-0.5 font-medium text-orange-800 ring-1 ring-orange-200/70">
+                <span className="rounded-md bg-orange-50 px-2 py-0.5 font-medium text-orange-800 ring-1 ring-orange-200/70 dark:bg-orange-500/15 dark:text-orange-300 dark:ring-orange-500/30">
                   🎙️{" "}
                   {voiceDisplayName(job.config_summary.voice, job.config_summary.custom_voice_id)}
                 </span>
@@ -77,8 +77,8 @@ export default function JobCard({
                 className={
                   "inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium " +
                   (job.config_summary.burn_in
-                    ? "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200/70"
-                    : "bg-slate-100 text-slate-600")
+                    ? "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200/70 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30"
+                    : "bg-cream-soft text-ink-soft")
                 }
               >
                 {job.config_summary.burn_in ? (
@@ -97,22 +97,22 @@ export default function JobCard({
                 )}
               </span>
               {job.config_summary.bgm_enabled ? (
-                <span className="rounded-md bg-indigo-50 px-2 py-0.5 font-medium text-indigo-800 ring-1 ring-indigo-200/70">
+                <span className="rounded-md bg-indigo-50 px-2 py-0.5 font-medium text-indigo-800 ring-1 ring-indigo-200/70 dark:bg-indigo-500/15 dark:text-indigo-300 dark:ring-indigo-500/30">
                   🎵 Nhạc nền {Math.round((job.config_summary.bgm_volume ?? 0.22) * 100)}%
                 </span>
               ) : job.config_summary.preserve_original_music ? (
-                <span className="rounded-md bg-indigo-50 px-2 py-0.5 font-medium text-indigo-800 ring-1 ring-indigo-200/70">
+                <span className="rounded-md bg-indigo-50 px-2 py-0.5 font-medium text-indigo-800 ring-1 ring-indigo-200/70 dark:bg-indigo-500/15 dark:text-indigo-300 dark:ring-indigo-500/30">
                   🎼 Nhạc nền gốc AI{" "}
                   {Math.round((job.config_summary.original_music_volume ?? 0.95) * 100)}%
                 </span>
               ) : null}
               {job.config_summary.trim_seconds && (
-                <span className="rounded-md bg-amber-50 px-2 py-0.5 font-medium text-amber-800 ring-1 ring-amber-200/70">
+                <span className="rounded-md bg-amber-50 px-2 py-0.5 font-medium text-amber-800 ring-1 ring-amber-200/70 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30">
                   ✂️ Cắt thử {job.config_summary.trim_seconds}s
                 </span>
               )}
               {job.config_summary.parent_job_id && (
-                <span className="rounded-md bg-indigo-50 px-2 py-0.5 font-semibold text-indigo-700 ring-1 ring-indigo-200/70">
+                <span className="rounded-md bg-indigo-50 px-2 py-0.5 font-semibold text-indigo-700 ring-1 ring-indigo-200/70 dark:bg-indigo-500/15 dark:text-indigo-300 dark:ring-indigo-500/30">
                   ↳ Bản chỉnh lại
                 </span>
               )}
@@ -170,7 +170,7 @@ export default function JobCard({
             Chạy lại
           </button>
           <button
-            className="btn-ghost whitespace-nowrap px-3 py-1.5 text-xs text-rose-600 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700"
+            className="btn-ghost whitespace-nowrap px-3 py-1.5 text-xs text-rose-600 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 dark:text-rose-400 dark:hover:border-rose-500/40 dark:hover:bg-rose-500/10 dark:hover:text-rose-300"
             disabled={deleteJob.isPending && deleteJob.variables === job.id}
             onClick={() => {
               if (confirm(`Bạn có chắc muốn xóa vĩnh viễn tác vụ "${job.filename}"?`))
@@ -193,7 +193,7 @@ export default function JobCard({
 
       {[deleteJob, rerunJob].map((action, i) =>
         action.variables === job.id && action.error ? (
-          <p className="text-rose-700 text-sm" role="alert" key={i}>
+          <p className="mt-2 text-sm text-rose-700 dark:text-rose-400" role="alert" key={i}>
             {action.error.message}
           </p>
         ) : null,
@@ -205,7 +205,7 @@ export default function JobCard({
       )}
 
       {job.error_message && (
-        <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs leading-relaxed text-amber-900">
+        <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs leading-relaxed text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-200">
           {job.error_message}
         </div>
       )}

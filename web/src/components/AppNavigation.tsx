@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 
+import { useTheme } from "../lib/theme";
 import ExecutionModeToggle, { type ExecutionMode } from "./ExecutionModeToggle";
 
 const NAV_ITEMS = [
@@ -11,7 +12,7 @@ const NAV_ITEMS = [
 ];
 
 function NavIcon({ to, active }: { to: string; active: boolean }) {
-  const cls = "h-5 w-5 " + (active ? "text-primary" : "text-slate-500");
+  const cls = "h-5 w-5 " + (active ? "text-primary" : "text-ink-soft");
   if (to === "/") {
     return (
       <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -41,6 +42,42 @@ function NavIcon({ to, active }: { to: string; active: boolean }) {
   );
 }
 
+function ThemeToggleButton({ compact = false }: { compact?: boolean }) {
+  const { resolvedTheme, toggleTheme } = useTheme();
+  const isDark = resolvedTheme === "dark";
+
+  return (
+    <button
+      type="button"
+      onClick={toggleTheme}
+      aria-label={isDark ? "Chuyển sang giao diện sáng" : "Chuyển sang giao diện tối"}
+      title={isDark ? "Đang dùng giao diện tối — bấm để chuyển sáng" : "Đang dùng giao diện sáng — bấm để chuyển tối"}
+      className={
+        "inline-flex items-center justify-center rounded-xl border border-line bg-cream-soft/80 text-ink-soft transition-all hover:border-primary/40 hover:bg-cream-soft hover:text-primary active:scale-95 " +
+        (compact ? "h-8 w-8" : "h-9 w-9")
+      }
+    >
+      {isDark ? (
+        <svg className="h-4 w-4 text-amber-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1">
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            d="M12 3v2.25m6.364.386-1.591 1.591M21 12h-2.25m-.386 6.364-1.591-1.591M12 18.75V21m-4.773-4.227-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0Z"
+          />
+        </svg>
+      ) : (
+        <svg className="h-4 w-4 text-slate-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1">
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            d="M21.752 15.002A9.72 9.72 0 0 1 18 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 0 0 3 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 0 0 9.002-5.998Z"
+          />
+        </svg>
+      )}
+    </button>
+  );
+}
+
 export default function AppNavigation() {
   const { pathname } = useLocation();
   const [executionMode, setExecutionMode] = useState<ExecutionMode>(() => {
@@ -57,7 +94,7 @@ export default function AppNavigation() {
 
   return (
     <>
-      <header className="sticky top-0 z-30 border-b border-line/80 bg-white/90 backdrop-blur-md">
+      <header className="sticky top-0 z-30 border-b border-line/80 bg-surface/90 backdrop-blur-md transition-colors duration-200">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3.5 py-2.5 sm:gap-4 sm:px-4 sm:py-3">
           <div className="flex min-w-0 items-center gap-3 sm:gap-5">
             <Link to="/" className="group flex shrink-0 items-center gap-2">
@@ -81,14 +118,14 @@ export default function AppNavigation() {
             </div>
           </div>
 
-          {/* Mobile compact Cloud/GPU switcher right in the header */}
-          <div className="flex items-center md:hidden">
-            <div className="inline-flex rounded-xl border border-line bg-slate-100/90 p-0.5 text-[11px] font-bold">
+          {/* Mobile compact Cloud/GPU switcher + Theme toggle */}
+          <div className="flex items-center gap-1.5 md:hidden">
+            <div className="inline-flex rounded-xl border border-line bg-cream-soft/90 p-0.5 text-[11px] font-bold">
               <button
                 type="button"
                 onClick={() => handleModeChange("CLOUD_FREE_API")}
                 className={
-                  "rounded-lg px-2.5 py-1.5 transition " +
+                  "rounded-lg px-2 py-1.5 transition " +
                   (executionMode === "CLOUD_FREE_API"
                     ? "bg-primary text-white shadow-xs"
                     : "text-ink-soft")
@@ -100,7 +137,7 @@ export default function AppNavigation() {
                 type="button"
                 onClick={() => handleModeChange("GPU_LOCAL")}
                 className={
-                  "rounded-lg px-2.5 py-1.5 transition " +
+                  "rounded-lg px-2 py-1.5 transition " +
                   (executionMode === "GPU_LOCAL"
                     ? "bg-primary text-white shadow-xs"
                     : "text-ink-soft")
@@ -109,6 +146,7 @@ export default function AppNavigation() {
                 🖥️ GPU
               </button>
             </div>
+            <ThemeToggleButton compact />
           </div>
 
           {/* Desktop nav */}
@@ -123,14 +161,17 @@ export default function AppNavigation() {
                     "rounded-xl px-3 py-2 text-sm font-medium transition-colors " +
                     (active
                       ? "bg-primary-soft font-semibold text-primary"
-                      : "text-ink-soft hover:bg-slate-100 hover:text-ink")
+                      : "text-ink-soft hover:bg-cream-soft hover:text-ink")
                   }
                 >
                   {item.label}
                 </Link>
               );
             })}
-            <Link to="/studio/new" className="btn-primary ml-1.5 px-4 py-2 text-sm">
+            <div className="ml-1">
+              <ThemeToggleButton />
+            </div>
+            <Link to="/studio/new" className="btn-primary ml-1 px-4 py-2 text-sm">
               <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
               </svg>
@@ -143,7 +184,7 @@ export default function AppNavigation() {
       {/* Mobile Bottom Tab Bar (Galaxy S25 Ultra / One UI thumb ergonomics) */}
       <nav
         aria-label="Điều hướng di động"
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-line/90 bg-white/95 backdrop-blur-lg md:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-line/90 bg-surface/95 backdrop-blur-lg transition-colors duration-200 md:hidden"
         style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
       >
         <div className="mx-auto grid max-w-md grid-cols-5 items-center px-1.5 py-1.5">
@@ -173,7 +214,7 @@ export default function AppNavigation() {
               className={
                 "flex h-11 w-11 items-center justify-center rounded-2xl shadow-md transition " +
                 (isCreateActive
-                  ? "bg-orange-600 text-white ring-4 ring-orange-200"
+                  ? "bg-orange-600 text-white ring-4 ring-orange-200 dark:ring-primary/30"
                   : "bg-gradient-to-br from-orange-500 to-orange-600 text-white")
               }
             >

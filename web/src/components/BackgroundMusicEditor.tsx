@@ -132,7 +132,7 @@ export default function BackgroundMusicEditor({
   const playheadPct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
 
   return (
-    <div className="mt-5 rounded-2xl border border-indigo-200/80 bg-indigo-50/40 p-3.5 sm:mt-6 sm:p-5">
+    <div className="mt-5 rounded-2xl border border-indigo-200/80 bg-indigo-50/40 p-3.5 dark:border-indigo-500/30 dark:bg-indigo-500/10 sm:mt-6 sm:p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <label className="flex min-w-0 cursor-pointer items-start gap-3">
           <input
@@ -146,7 +146,7 @@ export default function BackgroundMusicEditor({
               <span className="text-sm font-bold text-ink sm:text-base">
                 🎵 Chèn nhạc nền (tùy chọn)
               </span>
-              <span className="shrink-0 whitespace-nowrap rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] font-semibold text-indigo-800">
+              <span className="shrink-0 whitespace-nowrap rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] font-semibold text-indigo-800 dark:bg-indigo-500/20 dark:text-indigo-200">
                 Smart Auto-Ducking
               </span>
             </div>
@@ -160,7 +160,7 @@ export default function BackgroundMusicEditor({
           <button
             type="button"
             onClick={handleRemoveFile}
-            className="rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-50"
+            className="rounded-lg border border-rose-200 bg-surface px-2.5 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-50 dark:border-rose-500/35 dark:text-rose-300 dark:hover:bg-rose-500/15"
           >
             Gỡ nhạc nền
           </button>
@@ -168,12 +168,12 @@ export default function BackgroundMusicEditor({
       </div>
 
       {value.enabled && (
-        <div className="mt-4 space-y-5 border-t border-indigo-200/60 pt-4">
+        <div className="mt-4 space-y-5 border-t border-indigo-200/60 pt-4 dark:border-indigo-500/25">
           {/* 1. Upload file nhac */}
           <div>
             <label className="label">Tệp nhạc nền (.mp3, .wav, .m4a, .ogg, .flac)</label>
             <div className="flex flex-wrap items-center gap-3">
-              <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-indigo-300 bg-white px-4 py-2.5 text-sm font-semibold text-indigo-800 transition hover:border-primary hover:bg-primary-soft/40">
+              <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-indigo-300 bg-surface px-4 py-2.5 text-sm font-semibold text-indigo-800 transition hover:border-primary hover:bg-primary-soft/40 dark:border-indigo-400/40 dark:text-indigo-200">
                 <span>📂 {file || value.filename ? "Đổi tệp nhạc khác" : "Chọn tệp nhạc từ máy"}</span>
                 <input
                   type="file"
@@ -183,7 +183,7 @@ export default function BackgroundMusicEditor({
                 />
               </label>
               {file || value.filename ? (
-                <div className="min-w-0 flex-1 rounded-xl border border-indigo-200 bg-white px-3 py-2 text-xs">
+                <div className="min-w-0 flex-1 rounded-xl border border-indigo-200 bg-surface px-3 py-2 text-xs dark:border-indigo-500/30">
                   <div className="truncate font-semibold text-ink">
                     🎶 {file?.name ?? value.filename}
                   </div>
@@ -195,7 +195,7 @@ export default function BackgroundMusicEditor({
                   </div>
                 </div>
               ) : (
-                <span className="text-xs text-amber-700">
+                <span className="text-xs text-amber-700 dark:text-amber-300">
                   Hãy chọn 1 tệp nhạc để kích hoạt công đoạn Chèn nhạc nền.
                 </span>
               )}
@@ -204,7 +204,7 @@ export default function BackgroundMusicEditor({
 
           {/* 2. Audio Trimmer & Preview */}
           {previewUrl && (
-            <div className="rounded-xl border border-line bg-white p-4 space-y-3">
+            <div className="space-y-3 rounded-xl border border-line bg-surface p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-bold text-ink">✂️ Cắt ghép & Nghe thử đoạn nhạc</h3>
@@ -240,7 +240,7 @@ export default function BackgroundMusicEditor({
               {/* Visual trim bar */}
               {duration > 0 && (
                 <>
-                  <div className="relative h-3 w-full overflow-hidden rounded-full bg-slate-200">
+                  <div className="relative h-3 w-full overflow-hidden rounded-full bg-cream-dark">
                     <div
                       className="absolute top-0 bottom-0 rounded-full bg-primary/80"
                       style={{
@@ -249,7 +249,7 @@ export default function BackgroundMusicEditor({
                       }}
                     />
                     <div
-                      className="absolute top-0 bottom-0 w-0.5 bg-slate-900"
+                      className="absolute top-0 bottom-0 w-0.5 bg-ink"
                       style={{ left: `${playheadPct}%` }}
                     />
                   </div>
@@ -312,7 +312,7 @@ export default function BackgroundMusicEditor({
                         key={id}
                         type="button"
                         onClick={() => applyQuickTrim(id)}
-                        className="rounded-lg border border-line bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-ink hover:border-primary hover:bg-primary-soft/50"
+                        className="rounded-lg border border-line bg-cream-soft px-2.5 py-1 text-[11px] font-medium text-ink hover:border-primary hover:bg-primary-soft/50"
                       >
                         {label}
                       </button>
@@ -325,7 +325,7 @@ export default function BackgroundMusicEditor({
 
           {/* 3. Smart Mixing & Auto-Ducking controls */}
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-3 rounded-xl border border-line bg-white p-4">
+            <div className="space-y-3 rounded-xl border border-line bg-surface p-4">
               <div>
                 <label className="label">
                   Âm lượng nhạc nền (lúc im lặng): {Math.round(value.volume * 100)}%
@@ -377,7 +377,7 @@ export default function BackgroundMusicEditor({
                           "rounded-lg border px-2 py-1.5 text-xs font-semibold transition " +
                           (value.ducking_strength === id
                             ? "border-primary bg-primary-soft text-primary"
-                            : "border-line bg-slate-50 text-ink-soft hover:border-primary/40")
+                            : "border-line bg-cream-soft text-ink-soft hover:border-primary/40")
                         }
                       >
                         {label}
@@ -388,7 +388,7 @@ export default function BackgroundMusicEditor({
               )}
             </div>
 
-            <div className="space-y-3 rounded-xl border border-line bg-white p-4">
+            <div className="space-y-3 rounded-xl border border-line bg-surface p-4">
               <label className="flex cursor-pointer items-start gap-2.5">
                 <input
                   type="checkbox"
