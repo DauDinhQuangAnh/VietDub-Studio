@@ -215,6 +215,16 @@ export interface BatchCreateJobsOut {
   errors: BatchJobError[];
 }
 
+export interface SavedPresetOut {
+  id: string;
+  name: string;
+  description: string;
+  badge: string;
+  builtin: boolean;
+  created_at: string;
+  options: Partial<JobOptions>;
+}
+
 export interface SubtitleStyleConfig {
   font: string;
   font_size: number;

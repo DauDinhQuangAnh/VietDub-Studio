@@ -1,0 +1,47 @@
+"""Unit tests cho pipeline/application/preset_store.py."""
+
+from pathlib import Path
+
+import pytest
+
+from pipeline.application.preset_store import delete_preset, list_presets, save_preset
+
+
+def test_list_presets_seeds_htx_default_and_persists(tmp_path: Path):
+    presets = list_presets(storage_dir=tmp_path)
+    assert len(presets) >= 2
+    htx = next(p for p in presets if p["id"] == "htx_tech_review")
+    assert htx["name"] == "Bộ lưu Review Công nghệ HTX"
+    assert htx["options"]["execution_mode"] == "GPU_LOCAL"
+    assert htx["options"]["audio"]["preserve_original_music"] is True
+    assert htx["options"]["audio"]["original_music_volume"] == 0.85
+    assert htx["options"]["dubbing"]["pitch_hz"] == 10
+    assert htx["options"]["dubbing"]["rate_percent"] == 8
+    assert htx["options"]["subtitle"]["style"]["animation"] == "pop_scale"
+    assert (tmp_path / "presets.json").is_file()
+
+
+def test_save_and_delete_custom_preset(tmp_path: Path):
+    created = save_preset(
+        name="Review AI Tin Tức",
+        description="Cấu hình tin tức AI nhanh",
+        options={
+            "execution_mode": "CLOUD_FREE_API",
+            "source": {"input_mode": "download", "download": {"url": "https://example.com"}},
+            "meta": {"parent_job_id": "abc"},
+        },
+        storage_dir=tmp_path,
+    )
+    assert created["builtin"] is False
+    # Phai tu dong xoa URL/meta dac thu cua job
+    assert "meta" not in created["options"]
+    assert "download" not in created["options"]["source"]
+
+    all_presets = list_presets(storage_dir=tmp_path)
+    assert any(p["id"] == created["id"] for p in all_presets)
+
+    assert delete_preset(created["id"], storage_dir=tmp_path) is True
+    assert delete_preset(created["id"], storage_dir=tmp_path) is False
+
+    with pytest.raises(ValueError):
+        delete_preset("htx_tech_review", storage_dir=tmp_path)

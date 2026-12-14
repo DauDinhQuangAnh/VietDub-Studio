@@ -20,6 +20,7 @@ from api.routers import (  # noqa: E402
     catalog_routes,
     job_routes,
     media_routes,
+    preset_routes,
     public_download_routes,
     schedule_routes,
     settings_routes,
@@ -77,6 +78,7 @@ app.add_middleware(
 
 app.include_router(job_routes.router, prefix="/api")
 app.include_router(media_routes.router, prefix="/api")
+app.include_router(preset_routes.router, prefix="/api")
 app.include_router(catalog_routes.router, prefix="/api")
 app.include_router(settings_routes.router, prefix="/api")
 app.include_router(public_download_routes.router, prefix="/api")

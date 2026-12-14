@@ -12,6 +12,7 @@ import {
   type BatchCreateJobsOut,
   type JobOptions,
   type JobOut,
+  type SavedPresetOut,
   type SubtitleAnimationId,
 } from "../lib/api_models";
 import {
@@ -33,23 +34,47 @@ const STATUS_STYLE: Record<string, { badge: string; dot: string }> = {
 
 type HeroMode = "single" | "batch";
 type BatchChannelPresetId =
+  | "htx_tech_review"
   | "tech_tiktok_male"
   | "lifestyle_daily_male"
   | "news_knowledge_male"
   | "podcast_story";
-type BatchSubtitleOption = "karaoke_pop" | "hormozi_bold" | "typewriter_tech" | "neon_glow" | "none";
+type BatchSubtitleOption =
+  | "pop_scale"
+  | "karaoke_pop"
+  | "hormozi_bold"
+  | "typewriter_tech"
+  | "neon_glow"
+  | "none";
 
 const BATCH_CHANNEL_PRESETS: {
   id: BatchChannelPresetId;
   label: string;
+  executionMode: "GPU_LOCAL" | "CLOUD_FREE_API";
   sourceLanguage: string | null;
   voice: string;
   domains: string[];
   glossary: string;
+  pronunciation?: string;
+  preserveOriginalMusic?: boolean;
 }[] = [
   {
+    id: "htx_tech_review",
+    label: "⭐ Bộ lưu Review Công nghệ HTX · Giọng Nam + Nhạc nền gốc AI",
+    executionMode: "GPU_LOCAL",
+    sourceLanguage: null,
+    voice: "vi-preset:tiktok_review",
+    domains: ["it", "hardware"],
+    glossary:
+      "HTX Studio=HTX Studio\nCNC=máy CNC\n3D printer=máy in 3D\nservo=động cơ servo\nstepper motor=động cơ bước\nsensor=cảm biến\nPCB=bảng mạch PCB\nLED=đèn LED",
+    pronunciation:
+      "HTX=hát tê ích\nCNC=xi en xi\nPCB=pi xi bi\nservo=sơ vô\nLED=lét\nArduino=a đu i nô\nWi-Fi=oai phai",
+    preserveOriginalMusic: true,
+  },
+  {
     id: "tech_tiktok_male",
-    label: "Review Công nghệ TikTok · Giọng Nam",
+    label: "Review Công nghệ Trung → Việt (Cloud) · Giọng Nam",
+    executionMode: "CLOUD_FREE_API",
     sourceLanguage: "zh",
     voice: "vi-preset:tiktok_review",
     domains: ["it", "hardware"],
@@ -58,6 +83,7 @@ const BATCH_CHANNEL_PRESETS: {
   {
     id: "lifestyle_daily_male",
     label: "Đời sống & Mẹo hay · Giọng Nam Tự nhiên",
+    executionMode: "CLOUD_FREE_API",
     sourceLanguage: null,
     voice: "vi-preset:tiktok_review",
     domains: ["culinary", "fashion", "education"],
@@ -66,6 +92,7 @@ const BATCH_CHANNEL_PRESETS: {
   {
     id: "news_knowledge_male",
     label: "Tin tức & Kiến thức Đa nguồn · Giọng Nam",
+    executionMode: "CLOUD_FREE_API",
     sourceLanguage: null,
     voice: "vi-preset:tiktok_review",
     domains: ["it", "finance", "education"],
@@ -74,6 +101,7 @@ const BATCH_CHANNEL_PRESETS: {
   {
     id: "podcast_story",
     label: "Kể chuyện / Podcast · Giọng Truyền cảm",
+    executionMode: "CLOUD_FREE_API",
     sourceLanguage: null,
     voice: "vi-preset:storyteller",
     domains: ["cinema", "culinary"],
@@ -86,6 +114,7 @@ const BATCH_SUBTITLE_CHOICES: {
   label: string;
   highlight: string;
 }[] = [
+  { id: "pop_scale", label: "Pop Scale (Chuẩn HTX Studio)", highlight: "#FACC15" },
   { id: "karaoke_pop", label: "Karaoke Pop (Hot TikTok)", highlight: "#FACC15" },
   { id: "hormozi_bold", label: "Hormozi Bold (Impact)", highlight: "#FACC15" },
   { id: "typewriter_tech", label: "Tech Slide (Công nghệ)", highlight: "#22D3EE" },
@@ -115,18 +144,26 @@ export default function Studio() {
   const [expandedConfigJobId, setExpandedConfigJobId] = useState<string | null>(null);
   const [heroMode, setHeroMode] = useState<HeroMode>("single");
   const [quickUrl, setQuickUrl] = useState("");
+  const [quickPresetId, setQuickPresetId] = useState("htx_tech_review");
 
   // Channel Batch Builder state
   const [batchText, setBatchText] = useState("");
-  const [batchPresetId, setBatchPresetId] = useState<BatchChannelPresetId>("tech_tiktok_male");
-  const [batchSubtitle, setBatchSubtitle] = useState<BatchSubtitleOption>("karaoke_pop");
+  const [batchPresetId, setBatchPresetId] = useState<BatchChannelPresetId>("htx_tech_review");
+  const [batchSubtitle, setBatchSubtitle] = useState<BatchSubtitleOption>("pop_scale");
   const [batchAutoTikTok, setBatchAutoTikTok] = useState(false);
-  const [batchTikTokMode, setBatchTikTokMode] = useState<"direct" | "inbox">("direct");
+  const [batchTikTokMode, setBatchTikTokMode] = useState<"direct" | "inbox">("inbox");
   const [batchResult, setBatchResult] = useState<BatchCreateJobsOut | null>(null);
   const [batchError, setBatchError] = useState<string | null>(null);
 
   const parsedBatchUrls = useMemo(() => parseBatchUrls(batchText), [batchText]);
   const batchTooMany = parsedBatchUrls.length > 15;
+
+  const { data: savedPresets = [] } = useQuery({
+    queryKey: ["presets"],
+    queryFn: () => api.get<SavedPresetOut[]>("/api/presets"),
+  });
+  const activeQuickPreset =
+    savedPresets.find((p) => p.id === quickPresetId) ?? savedPresets[0] ?? null;
 
   const { data: jobs = [], isLoading } = useQuery({
     queryKey: ["jobs"],
@@ -156,45 +193,59 @@ export default function Studio() {
         ? (batchSubtitle as SubtitleAnimationId)
         : "classic";
 
+      const useOrigMusic = Boolean(preset.preserveOriginalMusic);
       const options: JobOptions = {
         ...base,
-        execution_mode: "CLOUD_FREE_API",
+        execution_mode: preset.executionMode,
         source: {
           ...base.source,
           source_language: preset.sourceLanguage,
           input_mode: "download",
-          download: { url: "", quality: "best", title: null },
+          download: { url: "", quality: "1080p", title: null },
         },
         dubbing: {
           ...base.dubbing,
           enabled: true,
           target_language: "vi",
           voice: preset.voice,
+          rate_percent: 8,
+          pitch_hz: 10,
           custom_voice_id: null,
         },
         translation: {
           ...base.translation,
           pronunciation_domains: preset.domains,
           glossary: preset.glossary,
+          pronunciation: preset.pronunciation ?? "",
+          max_chars_per_line: 38,
+          max_lines: 2,
         },
         subtitle: {
           burn_in: burnIn,
           style: {
             ...base.subtitle.style,
+            font: "Be Vietnam Pro",
+            font_size: 46,
+            font_weight: "bold",
+            outline_width: 3,
+            position_y: 86,
             animation,
             highlight_color: subChoice.highlight,
           },
         },
         audio: {
-          original_volume: 0.12,
+          original_volume: useOrigMusic ? 0.0 : 0.12,
           dub_volume: 1,
-          ducking: true,
+          ducking: !useOrigMusic,
           broadcast_mastering: true,
+          preserve_original_music: useOrigMusic,
+          original_music_volume: 0.85,
+          original_music_ducking: true,
         },
         tiktok: {
           auto_publish: batchAutoTikTok,
           mode: batchTikTokMode,
-          privacy_level: "SELF_ONLY",
+          privacy_level: "PUBLIC_TO_EVERYONE",
           convert_vertical: true,
         },
       };
@@ -244,11 +295,14 @@ export default function Studio() {
   const handleQuickStart = (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = quickUrl.trim();
+    const presetKey = activeQuickPreset?.id ?? quickPresetId;
     if (!cleaned) {
-      navigate("/studio/new?preset=zh_tech");
+      navigate(`/studio/new?preset=${encodeURIComponent(presetKey)}`);
       return;
     }
-    navigate(`/studio/new?url=${encodeURIComponent(cleaned)}&preset=zh_tech`);
+    navigate(
+      `/studio/new?url=${encodeURIComponent(cleaned)}&preset=${encodeURIComponent(presetKey)}`
+    );
   };
 
   const handleBatchSubmit = (e: React.FormEvent) => {
@@ -332,8 +386,36 @@ export default function Studio() {
                   Dịch & lồng tiếng video chỉ trong 1 bước
                 </h1>
                 <p className="mt-2 text-sm leading-relaxed text-slate-300">
-                  Dán đường dẫn YouTube, TikTok hoặc Bilibili để tự động áp dụng Preset Công nghệ Trung → Việt (giọng nam đồng nhất, chuẩn phát sóng -14 LUFS, tự động hạ nhạc nền).
+                  {activeQuickPreset?.description ||
+                    "Dán đường dẫn YouTube, TikTok hoặc Bilibili để tự động áp dụng Bộ lưu Review Công nghệ HTX (GPU RTX, giọng nam +10Hz/+8%, giữ nhạc nền gốc AI 85%, phụ đề Pop Scale, chuẩn -14 LUFS)."}
                 </p>
+
+                {savedPresets.length > 0 && (
+                  <div className="no-scrollbar mt-3 flex items-center gap-2 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible">
+                    <span className="shrink-0 text-[11px] font-semibold text-slate-400">
+                      Bộ lưu:
+                    </span>
+                    {savedPresets.map((preset) => {
+                      const active = (activeQuickPreset?.id ?? quickPresetId) === preset.id;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => setQuickPresetId(preset.id)}
+                          className={
+                            "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold transition " +
+                            (active
+                              ? "bg-emerald-500 text-white shadow-sm ring-1 ring-emerald-300/60"
+                              : "bg-white/10 text-slate-200 ring-1 ring-white/15 hover:bg-white/15")
+                          }
+                        >
+                          <span>{preset.id === "htx_tech_review" ? "⭐" : "📦"}</span>
+                          <span>{preset.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
 
                 <form
                   onSubmit={handleQuickStart}
