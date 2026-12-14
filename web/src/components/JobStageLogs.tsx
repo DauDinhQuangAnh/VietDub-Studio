@@ -79,17 +79,17 @@ export default function JobStageLogs({
     <section className="mb-6 overflow-hidden rounded-2xl border border-slate-800 bg-slate-950 text-slate-100 shadow-card">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/90 px-4 py-3">
-        <div className="flex items-center gap-2.5">
+        <div className="flex min-w-0 items-center gap-2">
           <span
             className={
-              "inline-flex h-2.5 w-2.5 rounded-full " +
+              "inline-flex h-2.5 w-2.5 shrink-0 rounded-full " +
               (isRunning ? "animate-pulse bg-emerald-400" : "bg-slate-500")
             }
           />
           <h2 className="text-xs font-bold uppercase tracking-wider text-white">
             Nhật ký chi tiết theo từng công đoạn
           </h2>
-          <span className="rounded-full bg-slate-800 px-2 py-0.5 font-mono text-[11px] text-slate-300">
+          <span className="shrink-0 whitespace-nowrap rounded-full bg-slate-800 px-2 py-0.5 font-mono text-[11px] text-slate-300">
             {entries.length} dòng
           </span>
         </div>
@@ -120,12 +120,12 @@ export default function JobStageLogs({
         <>
           {/* Per-stage filter pills with live durations */}
           {stages.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-800/90 bg-slate-900/50 px-4 py-2.5">
+            <div className="no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto border-b border-slate-800/90 bg-slate-900/50 px-3.5 py-2.5 sm:flex-wrap sm:overflow-visible sm:px-4">
               <button
                 type="button"
                 onClick={() => setSelectedStage("all")}
                 className={
-                  "rounded-full px-2.5 py-1 text-[11px] font-semibold transition " +
+                  "shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold transition " +
                   (selectedStage === "all"
                     ? "bg-primary text-white"
                     : "bg-slate-800 text-slate-300 hover:bg-slate-700")
@@ -142,7 +142,7 @@ export default function JobStageLogs({
                     type="button"
                     onClick={() => setSelectedStage(st.stage)}
                     className={
-                      "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold transition " +
+                      "inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold transition " +
                       (isSelected
                         ? "bg-primary text-white"
                         : st.has_error

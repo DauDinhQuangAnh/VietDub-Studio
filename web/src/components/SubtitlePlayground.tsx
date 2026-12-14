@@ -706,7 +706,7 @@ export default function SubtitlePlayground({
                   onChange({ position_x: Math.min(maxSafeX, Math.round(clampedPosX + 2)) });
                 }
               }}
-              className="group absolute cursor-grab rounded-lg border border-primary/50 px-3 py-1.5 text-center transition-colors hover:border-primary focus:outline-none focus:ring-2 focus:ring-primary active:cursor-grabbing"
+              className="group touch-none absolute cursor-grab rounded-lg border border-primary/50 px-3 py-1.5 text-center transition-colors hover:border-primary focus:outline-none focus:ring-2 focus:ring-primary active:cursor-grabbing"
               style={{
                 left: `${clampedPosX}%`,
                 top: `${clampedPosY}%`,
@@ -726,7 +726,7 @@ export default function SubtitlePlayground({
                   e.stopPropagation();
                   setResizingSide(null);
                 }}
-                className="absolute -left-1.5 top-1/2 h-7 w-2.5 -translate-y-1/2 cursor-ew-resize rounded-full border border-white/70 bg-primary shadow"
+                className="touch-none absolute -left-2 top-1/2 h-9 w-3.5 -translate-y-1/2 cursor-ew-resize rounded-full border border-white/80 bg-primary shadow sm:-left-1.5 sm:h-7 sm:w-2.5"
               />
               {/* Right horizontal resize handle */}
               <span
@@ -740,7 +740,7 @@ export default function SubtitlePlayground({
                   e.stopPropagation();
                   setResizingSide(null);
                 }}
-                className="absolute -right-1.5 top-1/2 h-7 w-2.5 -translate-y-1/2 cursor-ew-resize rounded-full border border-white/70 bg-primary shadow"
+                className="touch-none absolute -right-2 top-1/2 h-9 w-3.5 -translate-y-1/2 cursor-ew-resize rounded-full border border-white/80 bg-primary shadow sm:-right-1.5 sm:h-7 sm:w-2.5"
               />
               {renderAnimatedText()}
             </div>

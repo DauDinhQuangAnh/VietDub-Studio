@@ -3,26 +3,54 @@
 @tailwind utilities;
 
 @layer base {
+  html,
+  body {
+    overflow-x: clip;
+    -webkit-tap-highlight-color: transparent;
+  }
   body {
     @apply bg-cream text-ink font-sans antialiased selection:bg-primary/15 selection:text-primary;
+  }
+  @media (max-width: 767px) {
+    body {
+      padding-bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));
+    }
   }
 }
 
 @layer components {
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-all duration-150 hover:bg-primary-hover hover:shadow active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 disabled:active:scale-100;
+    @apply inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-all duration-150 hover:bg-primary-hover hover:shadow active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 disabled:active:scale-100;
   }
   .btn-ghost {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-white px-3.5 py-2 text-sm font-medium text-ink shadow-xs transition-all duration-150 hover:border-slate-300 hover:bg-slate-50 hover:text-primary active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45;
+    @apply inline-flex min-h-[40px] items-center justify-center gap-2 rounded-xl border border-line bg-white px-3.5 py-2 text-sm font-medium text-ink shadow-xs transition-all duration-150 hover:border-slate-300 hover:bg-slate-50 hover:text-primary active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45;
   }
   .card {
-    @apply rounded-2xl border border-line/90 bg-white p-5 shadow-card transition-shadow;
+    @apply rounded-2xl border border-line/90 bg-white p-4 shadow-card transition-shadow sm:p-5;
   }
   .input {
-    @apply w-full rounded-xl border border-line bg-white px-3.5 py-2.5 text-sm text-ink placeholder:text-slate-400 outline-none transition focus:border-primary focus:ring-4 focus:ring-primary/10;
+    @apply w-full rounded-xl border border-line bg-white px-3.5 py-2.5 text-base text-ink placeholder:text-slate-400 outline-none transition focus:border-primary focus:ring-4 focus:ring-primary/10 sm:text-sm;
   }
   .label {
     @apply mb-1.5 block text-xs font-semibold uppercase tracking-wide text-ink-soft;
+  }
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  input[type="range"] {
+    height: 28px;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    width: 22px;
+    height: 22px;
   }
 }
 

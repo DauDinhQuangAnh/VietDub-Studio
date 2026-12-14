@@ -268,8 +268,8 @@ export default function JobDetail() {
   return (
     <div className="min-h-screen bg-cream">
       <NavBar />
-      <main className="mx-auto max-w-6xl px-4 py-7">
-        <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <main className="mx-auto max-w-6xl px-3.5 py-5 sm:px-4 sm:py-7">
+        <div className="mb-5 flex flex-col gap-3 sm:mb-6 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
             <Link
               to="/studio"
@@ -278,7 +278,7 @@ export default function JobDetail() {
               ← Quay lại bảng điều khiển
             </Link>
             <div className="mt-1.5 flex flex-wrap items-center gap-2">
-              <h1 className="break-all text-2xl font-extrabold tracking-tight text-ink">
+              <h1 className="break-words text-lg font-extrabold tracking-tight text-ink sm:text-2xl">
                 {job.filename}
               </h1>
               <span className="rounded-full bg-indigo-100 px-2.5 py-0.5 font-mono text-xs font-bold text-indigo-800 ring-1 ring-indigo-200">
@@ -345,9 +345,9 @@ export default function JobDetail() {
 
         {/* Version Switcher Bar (when job has v1, v2, v3...) */}
         {(versionConfig?.versions?.length ?? 0) > 1 && (
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-indigo-200/80 bg-white px-4 py-2.5 shadow-xs">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-bold text-ink-soft">Chọn phiên bản:</span>
+          <div className="mb-5 flex flex-col gap-2 rounded-2xl border border-indigo-200/80 bg-white px-3.5 py-2.5 shadow-xs sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-4">
+            <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible sm:pb-0">
+              <span className="shrink-0 text-xs font-bold text-ink-soft">Phiên bản:</span>
               {versionConfig!.versions.map((ver) => {
                 const active = ver.version === viewingVersion;
                 return (
@@ -422,14 +422,14 @@ export default function JobDetail() {
             <div className="lg:col-span-8">
               {resultVideo ? (
                 <section className="overflow-hidden rounded-2xl border border-line bg-white shadow-card">
-                  <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
-                    <div>
+                  <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3.5 sm:px-5">
+                    <div className="min-w-0">
                       <h2 className="text-sm font-bold text-ink">
                         Video đã lồng tiếng — Phiên bản v{viewingVersion}
                       </h2>
-                      <p className="text-xs text-ink-soft">{resultVideo.name}</p>
+                      <p className="truncate text-xs text-ink-soft">{resultVideo.name}</p>
                     </div>
-                    <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200">
+                    <span className="shrink-0 whitespace-nowrap rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200">
                       Sẵn sàng
                     </span>
                   </div>
@@ -437,6 +437,8 @@ export default function JobDetail() {
                     <video
                       key={`${id}-v${viewingVersion}-${resultVideo.name}`}
                       controls
+                      playsInline
+                      preload="metadata"
                       className="aspect-video w-full rounded-xl bg-black"
                       src={fileUrl(id, resultVideo.name, viewingVersion)}
                     />

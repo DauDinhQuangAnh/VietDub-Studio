@@ -467,22 +467,25 @@ export default function NewJob() {
           </div>
         )}
 
-        <div className="flex flex-col gap-6 lg:flex-row">
-          {/* Stepper sidebar */}
+        <div className="flex flex-col gap-4 sm:gap-6 lg:flex-row">
+          {/* Stepper sidebar: compact scrollable pills on mobile, vertical cards on desktop */}
           <aside className="lg:w-60">
-            <ol className="flex gap-2 overflow-x-auto lg:flex-col">
+            <ol className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1 pb-1 lg:mx-0 lg:flex-col lg:overflow-visible lg:px-0 lg:pb-0">
               {STEPS.map((s, i) => {
                 const locked = i > 0 && !sourceValid;
                 return (
-                  <li key={s.key}>
+                  <li key={s.key} className="shrink-0 lg:shrink">
                     <button
                       disabled={locked}
-                      onClick={() => setStep(i)}
+                      onClick={() => {
+                        setStep(i);
+                        window.scrollTo({ top: 0, behavior: "smooth" });
+                      }}
                       title={locked ? "Hoàn thành các bước trước để mở khóa" : undefined}
                       className={
-                        "w-full rounded-xl border px-4 py-3 text-left transition " +
+                        "flex items-center whitespace-nowrap rounded-xl border px-3 py-2 text-left text-xs transition lg:block lg:w-full lg:whitespace-normal lg:px-4 lg:py-3 lg:text-sm " +
                         (i === step
-                          ? "border-primary bg-primary-soft"
+                          ? "border-primary bg-primary-soft shadow-xs"
                           : locked
                             ? "cursor-not-allowed border-line bg-white opacity-50"
                             : "border-line bg-white hover:border-primary/40")
@@ -490,7 +493,7 @@ export default function NewJob() {
                     >
                       <span
                         className={
-                          "mr-2 inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold " +
+                          "mr-2 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold lg:h-6 lg:w-6 lg:text-xs " +
                           (i < step
                             ? "bg-green-500 text-white"
                             : i === step
@@ -500,8 +503,8 @@ export default function NewJob() {
                       >
                         {i < step ? "✓" : locked ? "🔒" : i + 1}
                       </span>
-                      <span className="font-medium">{s.title}</span>
-                      <p className="ml-8 text-xs text-ink-soft">{s.desc}</p>
+                      <span className="font-semibold">{s.title}</span>
+                      <p className="ml-8 hidden text-xs text-ink-soft lg:block">{s.desc}</p>
                     </button>
                   </li>
                 );
@@ -583,11 +586,11 @@ export default function NewJob() {
                     }}
                   />
 
-                  <div className="flex items-center justify-between rounded-xl border border-primary/20 bg-primary-soft/40 px-4 py-3 text-xs">
+                  <div className="flex flex-col gap-1.5 rounded-xl border border-primary/20 bg-primary-soft/40 px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between">
                     <span>
                       💡 Chỉ muốn tải video hoặc âm thanh về máy, không cần dịch bằng AI?
                     </span>
-                    <Link to="/downloader" className="font-semibold text-primary underline">
+                    <Link to="/downloader" className="shrink-0 whitespace-nowrap font-semibold text-primary underline">
                       👉 Mở công cụ tải video
                     </Link>
                   </div>
@@ -1575,18 +1578,21 @@ export default function NewJob() {
               )}
             </div>
 
-            {/* Prev/next */}
-            <div className="mt-4 flex justify-between">
+            {/* Prev/next: sticky thumb-bar on mobile right above Bottom Nav */}
+            <div className="sticky bottom-[4.4rem] z-20 mt-4 flex items-center justify-between gap-2.5 rounded-2xl border border-line/90 bg-white/95 p-2.5 shadow-lg backdrop-blur-md md:static md:mt-4 md:border-0 md:bg-transparent md:p-0 md:shadow-none md:backdrop-blur-none">
               <button
-                className="btn-ghost"
+                className="btn-ghost flex-1 whitespace-nowrap px-4 md:flex-none"
                 disabled={step === 0}
-                onClick={() => setStep((s) => Math.max(0, s - 1))}
+                onClick={() => {
+                  setStep((s) => Math.max(0, s - 1));
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                }}
               >
                 ← Quay lại
               </button>
               {step < STEPS.length - 1 && (
                 <button
-                  className="btn-primary"
+                  className="btn-primary flex-1 whitespace-nowrap px-4 md:flex-none"
                   disabled={!canAdvanceFromStep(step)}
                   title={
                     canAdvanceFromStep(step)
@@ -1596,6 +1602,7 @@ export default function NewJob() {
                   onClick={() => {
                     setMaxStepReached((m) => Math.max(m, step + 1));
                     setStep((s) => s + 1);
+                    window.scrollTo({ top: 0, behavior: "smooth" });
                   }}
                 >
                   Tiếp tục →

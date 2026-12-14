@@ -274,9 +274,9 @@ export default function Studio() {
   return (
     <div className="min-h-screen bg-cream">
       <NavBar />
-      <main className="mx-auto max-w-6xl px-4 py-7 sm:py-9">
+      <main className="mx-auto max-w-6xl px-3.5 py-5 sm:px-4 sm:py-9">
         {/* Quick-Start + Channel Batch Builder Hero */}
-        <section className="relative mb-8 overflow-hidden rounded-3xl border border-slate-200/80 bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 p-6 text-white shadow-lg sm:p-8">
+        <section className="relative mb-6 overflow-hidden rounded-2xl border border-slate-200/80 bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 p-4 text-white shadow-lg sm:mb-8 sm:rounded-3xl sm:p-8">
           <div className="pointer-events-none absolute -right-20 -top-20 h-64 w-64 rounded-full bg-orange-500/20 blur-3xl" />
 
           <div className="relative z-10">
@@ -345,24 +345,26 @@ export default function Studio() {
                       value={quickUrl}
                       onChange={(e) => setQuickUrl(e.target.value)}
                       placeholder="Dán link YouTube (vd. https://www.youtube.com/watch?v=...)"
-                      className="w-full rounded-xl border border-white/15 bg-white/10 px-4 py-3 text-sm text-white placeholder:text-slate-400 outline-none backdrop-blur transition focus:border-orange-400 focus:bg-white/15 focus:ring-4 focus:ring-orange-500/20"
+                      className="w-full rounded-xl border border-white/15 bg-white/10 px-4 py-3 text-base text-white placeholder:text-slate-400 outline-none backdrop-blur transition focus:border-orange-400 focus:bg-white/15 focus:ring-4 focus:ring-orange-500/20 sm:text-sm"
                     />
                   </div>
-                  <button
-                    type="submit"
-                    className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-white shadow-md transition hover:bg-primary-hover active:scale-[0.98]"
-                  >
-                    <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor">
-                      <path d="M8 5v14l11-7z" />
-                    </svg>
-                    Lồng tiếng ngay
-                  </button>
-                  <Link
-                    to="/studio/new"
-                    className="inline-flex shrink-0 items-center justify-center rounded-xl border border-white/20 bg-white/5 px-4 py-3 text-sm font-medium text-white transition hover:bg-white/10"
-                  >
-                    Tải tệp lên
-                  </Link>
+                  <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+                    <button
+                      type="submit"
+                      className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-primary px-3 py-3 text-xs font-semibold text-white shadow-md transition hover:bg-primary-hover active:scale-[0.98] sm:gap-2 sm:px-5 sm:text-sm"
+                    >
+                      <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M8 5v14l11-7z" />
+                      </svg>
+                      Lồng tiếng ngay
+                    </button>
+                    <Link
+                      to="/studio/new"
+                      className="inline-flex min-h-[44px] shrink-0 items-center justify-center whitespace-nowrap rounded-xl border border-white/20 bg-white/5 px-3 py-3 text-xs font-medium text-white transition hover:bg-white/10 sm:px-4 sm:text-sm"
+                    >
+                      Tải tệp lên
+                    </Link>
+                  </div>
                 </form>
               </div>
             ) : (
@@ -699,7 +701,7 @@ export default function Studio() {
                     <div className="flex flex-wrap items-center gap-2.5">
                       <Link
                         to={`/studio/jobs/${job.id}`}
-                        className="truncate text-base font-bold text-ink transition hover:text-primary"
+                        className="line-clamp-2 text-[15px] font-bold leading-snug text-ink transition hover:text-primary sm:truncate sm:text-base"
                         title={job.filename}
                       >
                         {job.filename}
@@ -764,6 +766,11 @@ export default function Studio() {
                             "Phụ đề rời"
                           )}
                         </span>
+                        {job.config_summary.bgm_enabled && (
+                          <span className="rounded-md bg-indigo-50 px-2 py-0.5 font-medium text-indigo-800 ring-1 ring-indigo-200/70">
+                            🎵 Nhạc nền {Math.round((job.config_summary.bgm_volume ?? 0.22) * 100)}%
+                          </span>
+                        )}
                         {job.config_summary.trim_seconds && (
                           <span className="rounded-md bg-amber-50 px-2 py-0.5 font-medium text-amber-800 ring-1 ring-amber-200/70">
                             ✂️ Cắt thử {job.config_summary.trim_seconds}s

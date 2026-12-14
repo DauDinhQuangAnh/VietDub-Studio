@@ -43,45 +43,45 @@ export default function ExecutionEngineToggle({
   }
 
   return (
-    <div className="rounded-2xl border border-line bg-white p-5 shadow-xs transition-all hover:shadow-md">
-      <div className="mb-4 flex items-center justify-between">
-        <div>
-          <h3 className="text-base font-bold text-ink flex items-center gap-2">
+    <div className="rounded-2xl border border-line bg-white p-4 shadow-xs transition-all hover:shadow-md sm:p-5">
+      <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <h3 className="flex items-center gap-2 text-base font-bold text-ink">
             <span>⚙️</span> Chế độ xử lý AI
           </h3>
-          <p className="text-xs text-ink-soft mt-0.5">
+          <p className="mt-0.5 text-xs text-ink-soft">
             Lựa chọn hạ tầng xử lý AI cho tiến trình dịch và lồng tiếng của bạn
           </p>
         </div>
         <span
-          className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold rounded-full ${
+          className={`inline-flex w-fit shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-bold ${
             mode === "CLOUD_FREE_API"
-              ? "bg-emerald-100 text-emerald-800 border border-emerald-300"
-              : "bg-indigo-100 text-indigo-800 border border-indigo-300"
+              ? "border border-emerald-300 bg-emerald-100 text-emerald-800"
+              : "border border-indigo-300 bg-indigo-100 text-indigo-800"
           }`}
         >
           {mode === "CLOUD_FREE_API" ? "⚡ Đang dùng dịch vụ đám mây" : "🖥️ Đang dùng GPU trên máy"}
         </span>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 gap-3 sm:gap-4 md:grid-cols-2">
         {/* Option 1: Cloud API Free */}
         <div
           onClick={() => onChange("CLOUD_FREE_API")}
-          className={`cursor-pointer rounded-xl border-2 p-4 transition-all ${
+          className={`cursor-pointer rounded-xl border-2 p-3.5 transition-all sm:p-4 ${
             mode === "CLOUD_FREE_API"
               ? "border-primary bg-primary/5 shadow-sm"
               : "border-line bg-cream/30 hover:border-primary/50 hover:bg-cream/60"
           }`}
         >
-          <div className="flex items-start justify-between">
-            <div className="flex items-center gap-2">
-              <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-500 text-white text-lg shadow-xs">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex min-w-0 flex-1 items-start gap-2.5">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-500 text-lg text-white shadow-xs">
                 ⚡
               </span>
-              <div>
-                <h4 className="font-bold text-sm text-ink">Dịch vụ đám mây (Khuyên dùng)</h4>
-                <span className="text-[11px] font-semibold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-md">
+              <div className="min-w-0 flex-1">
+                <h4 className="text-sm font-bold text-ink">Dịch vụ đám mây (Khuyên dùng)</h4>
+                <span className="mt-1 inline-block max-w-full rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold leading-snug text-emerald-700 whitespace-normal break-words">
                   Gemini STT + Dịch thuật ngữ + Giọng nam đồng nhất
                 </span>
               </div>
@@ -91,7 +91,7 @@ export default function ExecutionEngineToggle({
               name="execution_mode"
               checked={mode === "CLOUD_FREE_API"}
               onChange={() => onChange("CLOUD_FREE_API")}
-              className="mt-1 h-4 w-4 text-primary focus:ring-primary"
+              className="mt-1 h-4 w-4 shrink-0 text-primary focus:ring-primary"
             />
           </div>
           <ul className="mt-3 text-xs text-ink-soft space-y-1.5">
@@ -113,20 +113,20 @@ export default function ExecutionEngineToggle({
         {/* Option 2: GPU Local */}
         <div
           onClick={() => onChange("GPU_LOCAL")}
-          className={`cursor-pointer rounded-xl border-2 p-4 transition-all ${
+          className={`cursor-pointer rounded-xl border-2 p-3.5 transition-all sm:p-4 ${
             mode === "GPU_LOCAL"
               ? "border-primary bg-primary/5 shadow-sm"
               : "border-line bg-cream/30 hover:border-primary/50 hover:bg-cream/60"
           }`}
         >
-          <div className="flex items-start justify-between">
-            <div className="flex items-center gap-2">
-              <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-600 text-white text-lg shadow-xs">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex min-w-0 flex-1 items-start gap-2.5">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-indigo-600 text-lg text-white shadow-xs">
                 🖥️
               </span>
-              <div>
-                <h4 className="font-bold text-sm text-ink">GPU trên máy tính</h4>
-                <span className="text-[11px] font-semibold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-md">
+              <div className="min-w-0 flex-1">
+                <h4 className="text-sm font-bold text-ink">GPU trên máy tính</h4>
+                <span className="mt-1 inline-block max-w-full rounded-md bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold leading-snug text-indigo-700 whitespace-normal break-words">
                   Cần GPU NVIDIA (từ 6 GB bộ nhớ)
                 </span>
               </div>
@@ -136,7 +136,7 @@ export default function ExecutionEngineToggle({
               name="execution_mode"
               checked={mode === "GPU_LOCAL"}
               onChange={() => onChange("GPU_LOCAL")}
-              className="mt-1 h-4 w-4 text-primary focus:ring-primary"
+              className="mt-1 h-4 w-4 shrink-0 text-primary focus:ring-primary"
             />
           </div>
           <ul className="mt-3 text-xs text-ink-soft space-y-1.5">
