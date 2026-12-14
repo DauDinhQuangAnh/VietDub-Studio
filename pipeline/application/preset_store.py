@@ -2,7 +2,7 @@
 
 Tu dong khoi tao san bo luu mac dinh "Bo luu Review Cong nghe HTX" (cau hinh
 da kiem chung dat Grade A/B voi GPU RTX, giong nam +10Hz/+8%, tach nhac nen
-goc AI UVR MDX-Net 85% + Auto-Ducking, phu de Be Vietnam Pro 46px pop_scale).
+goc AI UVR MDX-Net 95% + Auto-Ducking, phu de Be Vietnam Pro 46px pop_scale).
 """
 
 from __future__ import annotations
@@ -26,8 +26,8 @@ DEFAULT_PRESETS: list[dict[str, Any]] = [
         "name": "Bộ lưu Review Công nghệ HTX",
         "description": (
             "Cấu hình chuẩn kênh Review Công nghệ HTX Studio: GPU RTX, giọng nam "
-            "+10Hz / +8%, tách lời gốc AI giữ trọn nhạc nền & SFX gốc 85% + Auto-Ducking, "
-            "phụ đề Be Vietnam Pro 46px Pop Scale, chuẩn phát sóng -14 LUFS."
+            "+10Hz / +8%, tách lời gốc AI giữ trọn nhạc nền & SFX gốc 95% + Auto-Ducking, "
+            "phụ đề Be Vietnam Pro 46px Karaoke Pop, chuẩn phát sóng -14 LUFS."
         ),
         "badge": "Khuyên dùng",
         "builtin": True,
@@ -124,7 +124,7 @@ DEFAULT_PRESETS: list[dict[str, Any]] = [
             "tiktok": {
                 "auto_publish": False,
                 "mode": "inbox",
-                "privacy_level": "PUBLIC_TO_EVERYONE",
+                "privacy_level": "SELF_ONLY",
                 "convert_vertical": True,
             },
         },
@@ -167,7 +167,7 @@ DEFAULT_PRESETS: list[dict[str, Any]] = [
                 "ducking": True,
                 "broadcast_mastering": True,
                 "preserve_original_music": False,
-                "original_music_volume": 0.85,
+                "original_music_volume": 0.95,
                 "original_music_ducking": True,
             },
             "background_music": {
@@ -208,7 +208,7 @@ DEFAULT_PRESETS: list[dict[str, Any]] = [
             "tiktok": {
                 "auto_publish": False,
                 "mode": "inbox",
-                "privacy_level": "PUBLIC_TO_EVERYONE",
+                "privacy_level": "SELF_ONLY",
                 "convert_vertical": True,
             },
         },

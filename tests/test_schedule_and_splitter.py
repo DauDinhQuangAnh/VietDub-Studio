@@ -1,6 +1,6 @@
 """Unit tests cho video_splitter (chia video theo ranh gioi cau) va schedule_manager."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
 from pipeline.application.schedule_manager import (
@@ -100,3 +100,27 @@ def test_schedule_manager_only_runs_due_items_and_records_lag(tmp_path: Path):
     assert all(it["status"] == "done" for it in all_items)
     assert delete_schedule(item1["id"], queue_file=qf) is True
     assert len(list_schedules(queue_file=qf)) == 1
+
+
+def test_11_remote_states():
+    from pipeline.application.schedule_manager import publish_state
+
+    assert publish_state("inbox", "SEND_TO_USER_INBOX") == "done"
+    assert publish_state("direct", "PUBLISH_COMPLETE") == "done"
+    assert publish_state("inbox", "PUBLISH_COMPLETE") == "unknown"
+    for code in ("PROCESSING_UPLOAD", "PROCESSING_DOWNLOAD"):
+        assert publish_state("inbox", code) == "processing"
+    assert publish_state("inbox", "FAILED") == "failed"
+    assert publish_state("inbox", "") == "unknown"
+
+
+def test_11_failed_is_not_published(tmp_path, monkeypatch):
+    from pipeline.application import schedule_manager as sm
+
+    path = tmp_path / "v.mp4"
+    path.write_bytes(b"mp4")
+    q = tmp_path / "q.json"
+    sm.create_schedule(path, datetime.now(UTC) - timedelta(minutes=1), queue_file=q)
+    monkeypatch.setattr(sm, "publish_video_to_tiktok", lambda **kw: {"publish_id": "fake"})
+    monkeypatch.setattr(sm, "fetch_publish_status", lambda pid: {"status": "FAILED"})
+    assert sm.run_due_schedules(queue_file=q)[0]["status"] == "failed"

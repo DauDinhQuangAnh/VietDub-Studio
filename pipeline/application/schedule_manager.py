@@ -79,6 +79,8 @@ def create_schedule(
     job_id: str | None = None,
     content_style: str = "general",
     queue_file: Path | None = None,
+    version: int | None = None,
+    kind: str = "schedule",
 ) -> dict[str, Any]:
     qf = queue_file or default_schedule_file()
     dt = parse_iso_datetime(scheduled_at) if isinstance(scheduled_at, str) else scheduled_at
@@ -88,6 +90,8 @@ def create_schedule(
     item: dict[str, Any] = {
         "id": str(uuid.uuid4()),
         "job_id": job_id,
+        "version": version,
+        "kind": kind,
         "video_path": str(video_path),
         "caption": caption.strip(),
         "part_label": part_label.strip(),
@@ -115,6 +119,8 @@ def delete_schedule(schedule_id: str, queue_file: Path | None = None) -> bool:
     qf = queue_file or default_schedule_file()
     with _LOCK:
         items = _load_items(qf)
+        if any(i["id"] == schedule_id and i["status"] in {"running", "processing"} for i in items):
+            raise ValueError("Không thể hủy một lượt đã gửi.")
         new_items = [it for it in items if it.get("id") != schedule_id]
         if len(new_items) == len(items):
             return False
@@ -137,6 +143,7 @@ def schedule_video_parts(
     fallback_title: str = "",
     job_id: str | None = None,
     queue_file: Path | None = None,
+    version: int | None = None,
 ) -> list[dict[str, Any]]:
     """Chia video dai thanh nhieu phan tai dung ranh gioi cau, sinh caption AI
     rieng cho tung phan ([Phần 1/N], [Phần 2/N]...) va dua vao lich dang tu dong.
@@ -180,6 +187,7 @@ def schedule_video_parts(
             convert_vertical=convert_vertical,
             part_label=part.label if part.total_parts > 1 else "",
             job_id=job_id,
+            version=version,
             content_style=content_style,
             queue_file=queue_file,
         )
@@ -187,95 +195,93 @@ def schedule_video_parts(
     return created
 
 
-def run_due_schedules(
-    now: datetime | None = None,
-    dry_run: bool = False,
-    queue_file: Path | None = None,
-    poll_status: bool = True,
-) -> list[dict[str, Any]]:
-    """Kiem tra va thuc thi tat ca tac vu da den gio (`scheduled_at <= now`).
-    Tra ve danh sach cac muc vua duoc thuc thi trong luot nay.
-    """
+def publish_state(mode: str, remote: str) -> str:
+    if remote == "FAILED":
+        return "failed"
+    if (mode, remote) in {("inbox", "SEND_TO_USER_INBOX"), ("direct", "PUBLISH_COMPLETE")}:
+        return "done"
+    if remote in {"PROCESSING_UPLOAD", "PROCESSING_DOWNLOAD"}:
+        return "processing"
+    return "unknown"
+
+
+def _update(qf, item_id, fields):
+    with _LOCK:
+        items = _load_items(qf)
+        for row in items:
+            if row["id"] == item_id:
+                row.update(fields)
+                _save_items(qf, items)
+                return dict(row)
+    raise ValueError("Không còn lịch tương ứng.")
+
+
+def run_due_schedules(now=None, dry_run=False, queue_file=None, poll_status=True, only_id=None):
+    """Claim one item at a time. A remote ID is only polled, never uploaded twice."""
     qf = queue_file or default_schedule_file()
     current = now or _now_local()
     if current.tzinfo is None:
         current = current.replace(tzinfo=_now_local().tzinfo)
-
-    due_ids: list[str] = []
-    with _LOCK:
-        items = _load_items(qf)
-        for it in items:
-            if it.get("status") != "pending":
-                continue
-            sched_dt = parse_iso_datetime(it["scheduled_at"])
-            if sched_dt <= current:
-                it["status"] = "running"
-                due_ids.append(it["id"])
-        if due_ids:
-            _save_items(qf, items)
-
-    executed: list[dict[str, Any]] = []
-    for sched_id in due_ids:
-        with _LOCK:
-            items = _load_items(qf)
-            target = next((it for it in items if it.get("id") == sched_id), None)
-        if target is None:
+    executed = []
+    for row in list_schedules(qf):
+        if only_id and row["id"] != only_id:
             continue
-
-        exec_dt = _now_local() if now is None else current
-        sched_dt = parse_iso_datetime(target["scheduled_at"])
-        lag_sec = round((exec_dt - sched_dt).total_seconds(), 2)
-
-        try:
-            video_p = Path(target["video_path"])
-            if dry_run:
-                if not video_p.exists():
-                    raise FileNotFoundError(f"Không tìm thấy video: {video_p}")
-                res = {
-                    "publish_id": f"dry_run_{sched_id[:8]}",
-                    "mode": target["mode"],
-                    "privacy_level": target["privacy_level"],
-                }
-                tk_status = "DRY_RUN_OK"
-            else:
-                res = publish_video_to_tiktok(
-                    video_path=video_p,
-                    title=target.get("caption") or video_p.stem,
-                    mode=target.get("mode", "inbox"),
-                    privacy_level=target.get("privacy_level", "SELF_ONLY"),
-                    convert_vertical=bool(target.get("convert_vertical", True)),
-                )
-                tk_status = "UPLOADED"
-                if poll_status and res.get("publish_id"):
-                    try:
-                        st = fetch_publish_status(res["publish_id"])
-                        tk_status = str(st.get("status") or tk_status)
-                    except Exception:
-                        pass
-
-            update_fields = {
-                "status": "done",
-                "executed_at": exec_dt.isoformat(timespec="seconds"),
-                "lag_seconds": lag_sec,
-                "publish_id": res.get("publish_id"),
-                "tiktok_status": tk_status,
-                "error": None,
-            }
-        except Exception as exc:
-            update_fields = {
-                "status": "failed",
-                "executed_at": exec_dt.isoformat(timespec="seconds"),
-                "lag_seconds": lag_sec,
-                "error": str(exc),
-            }
-
+        due = parse_iso_datetime(row["scheduled_at"])
+        if due > current or row["status"] not in ("pending", "processing", "unknown"):
+            continue
+        pid = row.get("publish_id")
+        if row["status"] != "pending" and (not pid or dry_run):
+            continue
+        sid = row["id"]
         with _LOCK:
             items = _load_items(qf)
-            for it in items:
-                if it.get("id") == sched_id:
-                    it.update(update_fields)
-                    executed.append(dict(it))
-                    break
+            target = next((r for r in items if r["id"] == sid), None)
+            if not target or target["status"] != row["status"]:
+                continue
+            target["status"] = "running"
             _save_items(qf, items)
+        fields = {
+            "executed_at": row.get("executed_at") or current.isoformat(timespec="seconds"),
+            "lag_seconds": row.get("lag_seconds")
+            if row.get("executed_at")
+            else round((current - due).total_seconds(), 2),
+            "error": None,
+        }
+        mode = row["mode"]
+        sending = False
+        try:
+            path = Path(row["video_path"])
+            if not pid and (mode != "inbox" or row.get("privacy_level") == "PUBLIC_TO_EVERYONE"):
+                raise ValueError("Sandbox chỉ hỗ trợ gửi vào hộp thư. Hãy xác nhận lại lịch.")
+            if not pid and not path.is_file():
+                raise FileNotFoundError(f"Không tìm thấy video: {path.name}")
+            if dry_run:
+                fields.update(status="done", tiktok_status="DRY_RUN_OK")
+            else:
+                if not pid:
+                    sending = True
 
+                    def record_id(value, item_id=sid):
+                        _update(qf, item_id, {"publish_id": value})
+
+                    result = publish_video_to_tiktok(
+                        video_path=path,
+                        title=row.get("caption") or path.stem,
+                        mode=mode,
+                        privacy_level="SELF_ONLY",
+                        convert_vertical=bool(row.get("convert_vertical")),
+                        on_initialized=record_id,
+                    )
+                    pid = result["publish_id"]
+                    _update(qf, sid, {"publish_id": pid})
+                info = fetch_publish_status(pid) if poll_status else {}
+                remote = str(info.get("status") or "")
+                fields.update(
+                    status=publish_state(mode, remote),
+                    tiktok_status=remote,
+                    error=info.get("fail_reason"),
+                )
+        except Exception as exc:
+            fields.update(status="unknown" if sending or pid else "failed", error=str(exc))
+        executed.append(_update(qf, sid, fields))
     return executed

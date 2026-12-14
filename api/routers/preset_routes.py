@@ -22,7 +22,16 @@ class SavePresetIn(BaseModel):
 
 @router.get("")
 def get_presets() -> list[dict[str, Any]]:
-    return list_presets()
+    result = list_presets()
+    for row in result:
+        opts = row.get("options") or {}
+        style = (opts.get("subtitle") or {}).get("style") or {}
+        if style.get("animation") == "pop_scale":
+            style["animation"] = "karaoke_pop"
+            row["description"] = row.get("description", "").replace("Pop Scale", "Karaoke Pop")
+        if opts.get("tiktok"):
+            opts["tiktok"].update(mode="inbox", privacy_level="SELF_ONLY", auto_publish=False)
+    return result
 
 
 @router.post("")

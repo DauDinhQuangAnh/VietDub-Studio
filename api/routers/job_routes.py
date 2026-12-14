@@ -75,11 +75,42 @@ _CANCEL_MARKER_FILE = ".cancelled"
 def _dispatch_video_job(job_dir: Path, job_id: str, options: dict) -> None:
     with suppress(OSError):
         (job_dir / _CANCEL_MARKER_FILE).unlink(missing_ok=True)
-    async_result = process_video_job.delay(job_id, options)
-    task_id = getattr(async_result, "id", None)
-    if task_id and job_dir.exists():
-        with suppress(OSError):
-            (job_dir / _ACTIVE_TASK_FILE).write_text(str(task_id), encoding="utf-8")
+    task_id = str(uuid.uuid4())
+    try:
+        (job_dir / _ACTIVE_TASK_FILE).write_text(task_id, encoding="utf-8")
+        process_video_job.apply_async(args=(job_id, options), task_id=task_id)
+    except Exception as exc:
+        if _get_job(job_id).status == JobStatus.QUEUED:
+            job_repo().update_status(job_id, JobStatus.FAILED, error_message="Lỗi gửi hàng đợi.")
+        raise HTTPException(
+            503, "Không gửi được tác vụ. Kiểm tra hàng đợi trước khi thử lại."
+        ) from exc
+
+
+def _safe_options(raw: dict, rerun=False):
+    opts = dict(raw)
+    tk = dict(opts.get("tiktok") or {})
+    if rerun:
+        tk["auto_publish"] = False
+    if tk.get("auto_publish") and (
+        tk.get("mode", "inbox") != "inbox" or tk.get("privacy_level", "SELF_ONLY") != "SELF_ONLY"
+    ):
+        raise HTTPException(422, "Sandbox chỉ hỗ trợ hộp thư.")
+    opts["tiktok"] = {**tk, "mode": "inbox", "privacy_level": "SELF_ONLY"}
+    style = (opts.get("subtitle") or {}).get("style") or {}
+    if style.get("animation") == "pop_scale":
+        style["animation"] = "karaoke_pop"
+    return opts
+
+
+def _protect_schedules(job_id, folder, deleting=False):
+    from pipeline.application.schedule_manager import list_schedules
+
+    for row in list_schedules():
+        if row.get("job_id") != job_id or row["status"] in ("done", "failed"):
+            continue
+        if deleting or Path(row["video_path"]).is_relative_to(folder):
+            raise HTTPException(409, "Tác vụ còn lịch chờ. Hãy hủy hoặc đối soát lịch trước.")
 
 
 def _revoke_active_job_task(job_dir: Path) -> None:
@@ -137,6 +168,7 @@ def _create_job_from_options(
     upload: UploadFile | None = None,
     bgm_upload: UploadFile | None = None,
 ) -> Job:
+    options = _safe_options(options)
     job_id = str(uuid.uuid4())
     job_dir = AppConfig.from_env().storage_dir / job_id
     job_dir.mkdir(parents=True, exist_ok=True)
@@ -397,7 +429,8 @@ def _start_new_version_in_place(job: Job, edited_options: dict) -> JobOut:
     prev_cfg = read_job_config(job_dir) or {}
     prev_dl = (prev_cfg.get("source") or {}).get("download") or {}
 
-    options = dict(edited_options)
+    _protect_schedules(job.id, Path(job.output_dir))
+    options = _safe_options(edited_options)
     source = dict(options.get("source") or {})
     download = (
         dict(source.get("download") or {}) if isinstance(source.get("download"), dict) else {}
@@ -442,7 +475,7 @@ def _start_new_version_in_place(job: Job, edited_options: dict) -> JobOut:
         filename=job.filename,
         new_options=options,
     )
-    job_repo().update_status(job.id, status=JobStatus.QUEUED, stage=None, error_message=None)
+    job_repo().reset_for_run(job.id)
     _dispatch_video_job(job_dir, job.id, updated_options)
     refreshed = _get_job(job.id)
     return JobOut.from_job(refreshed)
@@ -475,6 +508,7 @@ def cancel_job(job_id: str) -> JobOut:
 def delete_job(job_id: str) -> dict:
     job = _get_job(job_id)
     job_dir = Path(job.output_dir).parent
+    _protect_schedules(job.id, job_dir, deleting=True)
     _revoke_active_job_task(job_dir)
     shutil.rmtree(job_dir, ignore_errors=True)
     job_repo().delete(job.id)
@@ -491,7 +525,7 @@ def rerun_job(job_id: str) -> JobOut:
             detail="Tác vụ này không có tệp job_config.json để chạy lại.",
         )
     raw_options = json.loads(config_path.read_text(encoding="utf-8"))
-    return _start_new_version_in_place(job, raw_options)
+    return _start_new_version_in_place(job, _safe_options(raw_options, rerun=True))
 
 
 def _subtitle_json_path(job: Job, language: str) -> Path:
@@ -642,31 +676,7 @@ def preview_subtitle_tts(
 
     audio_bytes = synthesize_sample(
         language=language,
+        text=text.strip(),
         voice=voice or "vi-VN-NamMinhNeural",
     )
     return Response(content=audio_bytes, media_type="audio/mp3")
-
-
-@router.get("/{job_id}/events")
-async def job_events_sse(job_id: str):
-    import asyncio
-
-    import redis.asyncio as aioredis
-    from sse_starlette.sse import EventSourceResponse
-
-    async def event_generator():
-        cfg = AppConfig.from_env()
-        r = aioredis.from_url(cfg.redis_url)
-        pubsub = r.pubsub()
-        await pubsub.subscribe(f"job:{job_id}")
-        try:
-            while True:
-                message = await pubsub.get_message(ignore_subscribe_messages=True, timeout=1.0)
-                if message and message.get("type") == "message":
-                    yield {"data": message["data"].decode("utf-8")}
-                await asyncio.sleep(0.5)
-        finally:
-            await pubsub.unsubscribe(f"job:{job_id}")
-            await r.aclose()
-
-    return EventSourceResponse(event_generator())

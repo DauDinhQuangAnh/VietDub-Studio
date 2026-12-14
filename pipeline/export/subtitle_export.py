@@ -704,7 +704,13 @@ def _render_segment_events(
 
 def to_ass(segments: list[SubtitleSegment], style: SubtitleStyle | None = None) -> str:
     style = style or SubtitleStyle()
-    animation = style.animation if style.animation in _VALID_ANIMATIONS else "classic"
+    animation = (
+        "karaoke_pop"
+        if style.animation == "pop_scale"
+        else style.animation
+        if style.animation in _VALID_ANIMATIONS
+        else "classic"
+    )
     # \an5\pos(x,y) ghi de vi tri tu Style header (Alignment/Margin ben duoi
     # giu nguyen gia tri cu o che do classic de tuong thich nguoc).
     pos_x = round(style.position_x / 100 * style.play_res_x)

@@ -116,9 +116,7 @@ def _build_dub_options(options: dict, job_dir: Path | None = None) -> DubRenderO
         broadcast_mastering=broadcast_mastering,
         background_music=_build_bgm_options(options, job_dir),
         preserve_original_music=bool(audio.get("preserve_original_music", False)),
-        original_music_volume=max(
-            0.05, min(1.25, float(audio.get("original_music_volume", 0.95)))
-        ),
+        original_music_volume=max(0.05, min(1.25, float(audio.get("original_music_volume", 0.95)))),
         original_music_ducking=bool(audio.get("original_music_ducking", True)),
     )
 
@@ -292,7 +290,8 @@ def process_video_job(job_id: str, options: dict | None = None) -> None:
             )
 
             dubbing = options.get("dubbing") or {}
-            if dubbing.get("enabled") and dubbing.get("target_language"):
+            if dubbing.get("enabled"):
+                dubbing.setdefault("target_language", "vi")
                 translation = options.get("translation") or {}
                 try:
                     on_stage("translate")
@@ -366,48 +365,50 @@ def process_video_job(job_id: str, options: dict | None = None) -> None:
                             level="success",
                         )
 
-                    tiktok_cfg = options.get("tiktok") or {}
-                    if tiktok_cfg.get("auto_publish"):
-                        from pipeline.infrastructure.tiktok_publisher import (
-                            generate_tiktok_caption,
-                            publish_video_to_tiktok,
-                        )
+                    else:
+                        raise RuntimeError("Không có tệp video đầu ra.")
+                    from pipeline.infrastructure.audio_timing import probe_video_dimensions
 
-                        append_job_log(job_dir, "tiktok", "Đang tự động đẩy video lên TikTok...")
-                        caption = (tiktok_cfg.get("title") or "").strip()
-                        if not caption:
-                            sub_txt = "\n".join(s.text for s in translated)
-                            caption = generate_tiktok_caption(sub_txt, fallback_title=stem)
-                        publish_video_to_tiktok(
-                            video_path=dubbed_video,
-                            title=caption,
-                            mode=tiktok_cfg.get("mode", "direct"),
-                            privacy_level=tiktok_cfg.get("privacy_level", "SELF_ONLY"),
-                            convert_vertical=bool(tiktok_cfg.get("convert_vertical", False)),
-                        )
-                        append_job_log(
-                            job_dir,
-                            "tiktok",
-                            "Đã đẩy video lên TikTok thành công!",
-                            level="success",
-                        )
+                    if not probe_video_dimensions(dubbed_video):
+                        raise RuntimeError("Tệp video không hợp lệ.")
                 except _JobCancelledError:
                     raise
                 except Exception as exc:
-                    _guard_cancelled()
-                    append_job_log(
-                        job_dir,
-                        stage_state["name"],
-                        f"Bước dịch/lồng tiếng gặp lỗi: {exc}",
-                        level="error",
-                    )
-                    repo.update_status(
-                        job_id,
-                        status=JobStatus.RUNNING,
-                        stage="translate_dub_skipped",
-                        error_message=f"Bước dịch và lồng tiếng chưa hoàn tất: {exc}",
-                    )
+                    raise RuntimeError(f"Lỗi dịch hoặc lồng tiếng: {exc}") from exc
 
+                tk = options.get("tiktok") or {}
+                if tk.get("auto_publish"):
+                    _guard_cancelled()
+                    try:
+                        from datetime import UTC, datetime
+
+                        from pipeline.application.schedule_manager import create_schedule
+                        from pipeline.infrastructure.tiktok_publisher import generate_tiktok_caption
+
+                        if (
+                            tk.get("mode", "inbox") != "inbox"
+                            or tk.get("privacy_level", "SELF_ONLY") != "SELF_ONLY"
+                        ):
+                            raise ValueError("Hãy xác nhận lại chế độ hộp thư.")
+                        caption = tk.get("title") or generate_tiktok_caption(
+                            "\n".join(seg.text for seg in translated), fallback_title=stem
+                        )
+                        create_schedule(
+                            dubbed_video,
+                            datetime.now(UTC),
+                            caption=caption,
+                            job_id=job_id,
+                            kind="auto",
+                            version=(options.get("meta") or {}).get("version", 1),
+                            convert_vertical=bool(tk.get("convert_vertical")),
+                        )
+                        append_job_log(job_dir, "tiktok", "Đã xếp lịch gửi hộp thư.")
+                    except Exception as exc:
+                        append_job_log(
+                            job_dir, "tiktok", f"Chưa gửi được vào hộp thư: {exc}", level="error"
+                        )
+
+            _guard_cancelled()
             total_elapsed = time.monotonic() - job_started_at
             last_elapsed = time.monotonic() - stage_state["started_at"]
             last_label = stage_label_vi(stage_state["name"])

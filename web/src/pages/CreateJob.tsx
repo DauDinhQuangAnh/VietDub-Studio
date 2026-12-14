@@ -295,8 +295,10 @@ export default function NewJob() {
       tiktok: {
         ...defaults.tiktok!,
         ...(loaded.tiktok ?? {}),
+        mode:"inbox", privacy_level:"SELF_ONLY", auto_publish:false,
       },
     };
+    if (String(merged.subtitle.style.animation)==="pop_scale") merged.subtitle.style.animation="karaoke_pop";
     setOptions(merged);
 
     const matchedPreset = TRANSLATE_PRESETS.findIndex(
@@ -371,6 +373,7 @@ export default function NewJob() {
         style: {
           ...defaults.subtitle.style,
           ...(p.subtitle?.style ?? {}),
+          ...(String(p.subtitle?.style?.animation)==="pop_scale" ? {animation:"karaoke_pop" as const} : {}),
         },
       },
       audio: {
@@ -388,7 +391,7 @@ export default function NewJob() {
       tiktok: {
         ...defaults.tiktok!,
         ...(p.tiktok ?? {}),
-        auto_publish: o.tiktok?.auto_publish ?? p.tiktok?.auto_publish ?? false,
+        mode:"inbox", privacy_level:"SELF_ONLY", auto_publish:o.tiktok?.auto_publish ?? false,
       },
     }));
     if (p.execution_mode) {
@@ -704,7 +707,7 @@ export default function NewJob() {
                             tiktok: {
                               auto_publish: e.target.checked,
                               mode: o.tiktok?.mode ?? "inbox",
-                              privacy_level: o.tiktok?.privacy_level ?? "PUBLIC_TO_EVERYONE",
+                              privacy_level: o.tiktok?.privacy_level ?? "SELF_ONLY",
                               convert_vertical: o.tiktok?.convert_vertical ?? true,
                             },
                           }))
@@ -1756,7 +1759,7 @@ export default function NewJob() {
                         {options.audio.ducking ? "Tự giảm âm nền · " : ""}
                         {options.audio.preserve_original_music &&
                         !(options.background_music?.enabled && (bgmFile || options.background_music.stored_name))
-                          ? `Giữ nhạc nền gốc AI (${Math.round((options.audio.original_music_volume ?? 0.85) * 100)}%) · `
+                          ? `Giữ nhạc nền gốc AI (${Math.round((options.audio.original_music_volume ?? 0.95) * 100)}%) · `
                           : ""}
                         {options.background_music?.enabled &&
                         (bgmFile || options.background_music.stored_name)

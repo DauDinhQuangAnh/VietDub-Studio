@@ -241,7 +241,9 @@ def _wav_to_mp3_bytes(wav_path: Path) -> bytes:
         mp3_path.unlink(missing_ok=True)
 
 
-def synthesize_sample(language: str, voice: str, rate_percent: int = 0, pitch_hz: int = 0) -> bytes:
+def synthesize_sample(
+    language: str, voice: str, rate_percent: int = 0, pitch_hz: int = 0, *, text: str | None = None
+) -> bytes:
     """Sinh 1 doan mp3 ngan (cau mau) de nghe thu giong o UI.
 
     Ho tro ca giong `gemini:*`, `vi-preset:*`, `edge-tts` va tu fallback sang
@@ -251,7 +253,7 @@ def synthesize_sample(language: str, voice: str, rate_percent: int = 0, pitch_hz
     import os
     import tempfile
 
-    text = SAMPLE_SENTENCES.get(language, SAMPLE_SENTENCES["en"])
+    text = text or SAMPLE_SENTENCES.get(language, SAMPLE_SENTENCES["en"])
     resolved_voice, eff_rate, eff_pitch, gtts_pitch, gtts_speed = resolve_voice_profile(
         voice, rate_percent, pitch_hz
     )

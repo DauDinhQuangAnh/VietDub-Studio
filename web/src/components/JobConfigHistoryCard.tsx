@@ -506,7 +506,7 @@ export default function JobConfigHistoryCard({
                 {opts.background_music?.enabled
                   ? `🎵 ${opts.background_music.filename || "Đã chèn"} (${Math.round((opts.background_music.volume ?? 0.22) * 100)}%)`
                   : opts.audio?.preserve_original_music
-                    ? `🎼 Giữ nhạc nền gốc AI (${Math.round((opts.audio.original_music_volume ?? 0.85) * 100)}%)`
+                    ? `🎼 Giữ nhạc nền gốc AI (${Math.round((opts.audio.original_music_volume ?? 0.95) * 100)}%)`
                     : "Tắt"}
               </p>
               <p className="mt-0.5 text-[11px] text-ink-soft">

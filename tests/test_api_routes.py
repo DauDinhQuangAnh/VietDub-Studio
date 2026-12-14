@@ -28,7 +28,11 @@ def client(tmp_path, monkeypatch):
     enqueued = []
     monkeypatch.setattr(
         "api.routers.job_routes.process_video_job",
-        type("FakeTask", (), {"delay": staticmethod(lambda *args: enqueued.append(args))}),
+        type(
+            "FakeTask",
+            (),
+            {"apply_async": staticmethod(lambda args, task_id: enqueued.append(args))},
+        ),
     )
 
     test_client = TestClient(app)
@@ -253,3 +257,155 @@ def test_worker_build_dub_options_filters_subtitle_style_and_defaults_mastering(
 
     opts_no_master = _build_dub_options({"audio": {"broadcast_mastering": False}})
     assert opts_no_master.broadcast_mastering is False
+
+
+def _finish(client, job):
+    from worker.db.database_models import JobStatus
+
+    api_db.job_repo().update_status(job["id"], JobStatus.DONE, stage="done", error_message="old")
+    out = client.storage_dir / job["id"] / "output"
+    out.mkdir(exist_ok=True, parents=True)
+    return out
+
+
+def test_04_05_13_rerun_resets_and_disarms_before_dispatch(client, monkeypatch):
+    from api.routers import job_routes
+
+    job = _create_job(client)
+    out = _finish(client, job)
+    path = out.parent / "job_config.json"
+    opts = json.loads(path.read_text())
+    opts["tiktok"] = {"auto_publish": True, "mode": "direct"}
+    path.write_text(json.dumps(opts))
+
+    def immediate(args, task_id):
+        assert (out.parent / "active_task_id.txt").read_text() == task_id
+        assert not args[1]["tiktok"]["auto_publish"]
+
+    monkeypatch.setattr(job_routes.process_video_job, "apply_async", immediate)
+    res = client.post(f"/api/jobs/{job['id']}/rerun")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["progress"] == 0 and data["stage"] is None and not data["error_message"]
+
+
+def test_06_07_selected_version(client, monkeypatch):
+    from api.routers import tiktok_routes
+
+    job = _create_job(client)
+    jid = job["id"]
+    out = _finish(client, job)
+    name = "video.en.dubbed.mp4"
+    (out / name).write_bytes(b"v1")
+    (out / "video.en.txt").write_text("one")
+    assert client.post(f"/api/jobs/{jid}/rerun").status_code == 200
+    (out / name).write_bytes(b"v2")
+    (out / "video.en.txt").write_text("two")
+    monkeypatch.setattr(tiktok_routes, "generate_tiktok_caption", lambda text, **kw: text)
+    selection = {"version": 1, "filename": name}
+    url = f"/api/tiktok/jobs/{jid}"
+    assert client.post(url + "/caption", json=selection).json()["caption"] == "one"
+    assert (
+        client.post(url + "/publish", json={**selection, "filename": "bad.mp4"}).status_code == 404
+    )
+    assert client.post(url + "/publish", json={**selection, "mode": "direct"}).status_code == 422
+    assert client.get(f"/api/jobs/{jid}/files/{name}?version=1").content == b"v1"
+
+
+def test_17_transport_error(client, monkeypatch):
+    from api.routers import job_routes
+
+    job = _create_job(client)
+    _finish(client, job)
+
+    def offline(**kw):
+        raise OSError("offline")
+
+    monkeypatch.setattr(job_routes.process_video_job, "apply_async", offline)
+    path = f"/api/jobs/{job['id']}"
+    assert client.post(path + "/rerun").status_code == 503
+    assert client.get(path).json()["status"] == "failed"
+
+
+@pytest.mark.parametrize("enabled,fault", [(False, None), (True, "translate"), (True, "missing")])
+def test_01_02_03_required_outputs(client, monkeypatch, enabled, fault):
+    from types import SimpleNamespace
+
+    from pipeline.domain.subtitle_types import SubtitleSegment
+    from worker.jobs import job_tasks as tasks
+
+    job = _create_job(client)
+    jid = job["id"]
+    seg = [SubtitleSegment(0, 1, "test")]
+    monkeypatch.setattr(tasks, "JobRepository", api_db.job_repo)
+    monkeypatch.setattr(
+        tasks.PipelineConfig,
+        "from_env",
+        lambda: SimpleNamespace(device="cpu", execution_mode="CLOUD_FREE_API"),
+    )
+    monkeypatch.setattr(tasks.TranscriptionPipeline, "run", lambda *a, **kw: (seg, "en"))
+
+    def translate(*args, **kwargs):
+        if fault == "translate":
+            raise RuntimeError("translation")
+        return seg
+
+    monkeypatch.setattr(tasks, "translate_and_export", translate)
+    monkeypatch.setattr(tasks, "dub_and_export", lambda **kw: kw["out_dir"] / "missing.mp4")
+    options = {"dubbing": {"enabled": enabled, "target_language": "vi"}}
+    if fault:
+        with pytest.raises(RuntimeError):
+            tasks.process_video_job.run(jid, options)
+    else:
+        tasks.process_video_job.run(jid, options)
+    assert client.get("/api/jobs/" + jid).json()["status"] == ("failed" if fault else "done")
+    assert (client.storage_dir / jid / "output" / "video.srt").exists()
+
+
+def test_08_09_10_parts_survive_two_schedules_and_rerun(client, monkeypatch):
+    from types import SimpleNamespace
+
+    from pipeline.application import schedule_manager as sm
+
+    job = _create_job(client)
+    jid = job["id"]
+    out = _finish(client, job)
+    name = "video.vi.dubbed.mp4"
+    (out / name).write_bytes(b"v1")
+
+    def split(video_path, out_dir, **kw):
+        out_dir.mkdir(parents=True)
+        part = out_dir / "part1.mp4"
+        part.write_bytes(video_path.read_bytes())
+        return [
+            SimpleNamespace(video_path=part, subtitle_txt_path=None, label="part", total_parts=1)
+        ]
+
+    monkeypatch.setattr(sm, "split_video_into_parts", split)
+    monkeypatch.setattr(sm, "generate_tiktok_caption", lambda **kw: "test")
+    body = {"filename": name, "version": 1, "first_publish_at": "2050-01-01T00:00:00Z"}
+    paths = [
+        client.post(f"/api/schedules/job/{jid}", json=body).json()["created"][0]["video_path"]
+        for _ in range(2)
+    ]
+    assert len(set(paths)) == 2
+    assert client.post(f"/api/jobs/{jid}/rerun").status_code == 200
+    from pathlib import Path
+
+    assert all(Path(p).read_bytes() == b"v1" for p in paths)
+    assert client.delete(f"/api/jobs/{jid}").status_code == 409
+
+
+def test_18_19_legacy_and_preview(client, monkeypatch):
+    from api.routers.job_routes import _safe_options
+    from worker.jobs.job_tasks import _build_dub_options
+
+    opts = _safe_options({"subtitle": {"style": {"animation": "pop_scale"}}})
+    dub = _build_dub_options(opts)
+    assert dub.original_music_volume == 0.95
+    assert dub.subtitle_style.animation == "karaoke_pop"
+    assert opts["tiktok"]["mode"] == "inbox"
+    monkeypatch.setattr(
+        "pipeline.infrastructure.edge_tts.synthesize_sample", lambda **kw: kw["text"].encode()
+    )
+    assert client.post("/api/jobs/j/subtitles/preview-tts", data={"text": "abc"}).content == b"abc"

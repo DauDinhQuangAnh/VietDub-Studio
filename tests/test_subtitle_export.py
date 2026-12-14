@@ -297,8 +297,7 @@ def test_to_ass_classic_never_emits_raw_newlines_and_wraps_portrait_cleanly():
         start=6.12,
         end=10.92,
         text=(
-            "Nhìn điện thoại quá lâu khiến\n"
-            "lưng tôi bị gù, vai đổ về phía trước và cổ bị rướn ra."
+            "Nhìn điện thoại quá lâu khiến\nlưng tôi bị gù, vai đổ về phía trước và cổ bị rướn ra."
         ),
         speaker=None,
     )

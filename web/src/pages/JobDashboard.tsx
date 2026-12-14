@@ -40,7 +40,6 @@ type BatchChannelPresetId =
   | "news_knowledge_male"
   | "podcast_story";
 type BatchSubtitleOption =
-  | "pop_scale"
   | "karaoke_pop"
   | "hormozi_bold"
   | "typewriter_tech"
@@ -114,7 +113,6 @@ const BATCH_SUBTITLE_CHOICES: {
   label: string;
   highlight: string;
 }[] = [
-  { id: "pop_scale", label: "Pop Scale (Chuẩn HTX Studio)", highlight: "#FACC15" },
   { id: "karaoke_pop", label: "Karaoke Pop (Hot TikTok)", highlight: "#FACC15" },
   { id: "hormozi_bold", label: "Hormozi Bold (Impact)", highlight: "#FACC15" },
   { id: "typewriter_tech", label: "Tech Slide (Công nghệ)", highlight: "#22D3EE" },
@@ -149,9 +147,8 @@ export default function Studio() {
   // Channel Batch Builder state
   const [batchText, setBatchText] = useState("");
   const [batchPresetId, setBatchPresetId] = useState<BatchChannelPresetId>("htx_tech_review");
-  const [batchSubtitle, setBatchSubtitle] = useState<BatchSubtitleOption>("pop_scale");
+  const [batchSubtitle, setBatchSubtitle] = useState<BatchSubtitleOption>("karaoke_pop");
   const [batchAutoTikTok, setBatchAutoTikTok] = useState(false);
-  const [batchTikTokMode, setBatchTikTokMode] = useState<"direct" | "inbox">("inbox");
   const [batchResult, setBatchResult] = useState<BatchCreateJobsOut | null>(null);
   const [batchError, setBatchError] = useState<string | null>(null);
 
@@ -239,13 +236,13 @@ export default function Studio() {
           ducking: !useOrigMusic,
           broadcast_mastering: true,
           preserve_original_music: useOrigMusic,
-          original_music_volume: 0.85,
+          original_music_volume: 0.95,
           original_music_ducking: true,
         },
         tiktok: {
           auto_publish: batchAutoTikTok,
-          mode: batchTikTokMode,
-          privacy_level: "PUBLIC_TO_EVERYONE",
+          mode: "inbox",
+          privacy_level: "SELF_ONLY",
           convert_vertical: true,
         },
       };
@@ -387,7 +384,7 @@ export default function Studio() {
                 </h1>
                 <p className="mt-2 text-sm leading-relaxed text-slate-300">
                   {activeQuickPreset?.description ||
-                    "Dán đường dẫn YouTube, TikTok hoặc Bilibili để tự động áp dụng Bộ lưu Review Công nghệ HTX (GPU RTX, giọng nam +10Hz/+8%, giữ nhạc nền gốc AI 85%, phụ đề Pop Scale, chuẩn -14 LUFS)."}
+                    "Dán đường dẫn YouTube, TikTok hoặc Bilibili để tự động áp dụng Bộ lưu Review Công nghệ HTX (GPU RTX, giọng nam +10Hz/+8%, giữ nhạc nền gốc AI 95%, phụ đề Karaoke Pop, chuẩn -14 LUFS)."}
                 </p>
 
                 {savedPresets.length > 0 && (
@@ -547,18 +544,8 @@ export default function Studio() {
                           onChange={(e) => setBatchAutoTikTok(e.target.checked)}
                           className="h-4 w-4 rounded border-white/30 accent-primary"
                         />
-                        <span>Tự động đẩy TikTok 9:16 sau khi xong</span>
+                        <span>Tự gửi vào hộp thư TikTok sau khi xong</span>
                       </label>
-                      {batchAutoTikTok && (
-                        <select
-                          value={batchTikTokMode}
-                          onChange={(e) => setBatchTikTokMode(e.target.value as "direct" | "inbox")}
-                          className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-1.5 text-xs font-medium text-white outline-none focus:border-orange-400"
-                        >
-                          <option value="direct">Đăng thẳng lên kênh (0 chạm)</option>
-                          <option value="inbox">Đẩy vào Hộp thư / Nháp (dễ gắn giỏ hàng)</option>
-                        </select>
-                      )}
                     </div>
 
                     <button
@@ -855,7 +842,7 @@ export default function Studio() {
                         ) : job.config_summary.preserve_original_music ? (
                           <span className="rounded-md bg-indigo-50 px-2 py-0.5 font-medium text-indigo-800 ring-1 ring-indigo-200/70">
                             🎼 Nhạc nền gốc AI{" "}
-                            {Math.round((job.config_summary.original_music_volume ?? 0.85) * 100)}%
+                            {Math.round((job.config_summary.original_music_volume ?? 0.95) * 100)}%
                           </span>
                         ) : null}
                         {job.config_summary.trim_seconds && (

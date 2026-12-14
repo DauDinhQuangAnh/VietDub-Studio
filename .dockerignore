@@ -13,3 +13,6 @@ feasibility/results
 *.wav
 *.mp3
 *.log
+
+.env
+.env.*

@@ -149,7 +149,7 @@ def summarize_job_config(options: dict[str, Any] | None) -> dict[str, Any] | Non
         "ducking": bool(audio.get("ducking", False)),
         "broadcast_mastering": broadcast_mastering,
         "preserve_original_music": bool(audio.get("preserve_original_music", False)),
-        "original_music_volume": float(audio.get("original_music_volume", 0.85)),
+        "original_music_volume": float(audio.get("original_music_volume", 0.95)),
         "bgm_enabled": bool(bgm.get("enabled", False)),
         "bgm_filename": str(bgm["filename"]) if bgm.get("filename") else None,
         "bgm_volume": float(bgm.get("volume", 0.22)),

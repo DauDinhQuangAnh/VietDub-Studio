@@ -74,3 +74,11 @@ class JobRepository:
             if error_message is not None:
                 job.error_message = error_message
             session.commit()
+
+    def reset_for_run(self, job_id):
+        with self._session_factory() as session:
+            job = session.get(Job, job_id)
+            job.status = JobStatus.QUEUED
+            job.error_message = None
+            job.stage = None
+            session.commit()

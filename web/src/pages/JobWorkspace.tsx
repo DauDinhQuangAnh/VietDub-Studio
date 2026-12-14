@@ -38,16 +38,14 @@ export default function JobDetail() {
       : null;
 
   const setSelectedVersion = (v: number) => {
+    setTiktokCaption(""); setTiktokResult(null); setTiktokTaskId(null);
     const next = new URLSearchParams(searchParams);
     next.set("version", String(v));
     setSearchParams(next, { replace: true });
   };
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
-  const [emailMessage, setEmailMessage] = useState<string | null>(null);
   const [tiktokCaption, setTiktokCaption] = useState("");
-  const [tiktokMode, setTiktokMode] = useState<"inbox" | "direct">("inbox");
-  const [tiktokPrivacy, setTiktokPrivacy] = useState<"SELF_ONLY" | "PUBLIC_TO_EVERYONE">("SELF_ONLY");
   const [tiktokVertical, setTiktokVertical] = useState(true);
   const [tiktokResult, setTiktokResult] = useState<string | null>(null);
   const [tiktokTaskId, setTiktokTaskId] = useState<string | null>(null);
@@ -83,8 +81,8 @@ export default function JobDetail() {
         first_publish_at: new Date(schedAt).toISOString(),
         num_parts: schedParts,
         interval_minutes: schedInterval,
-        mode: tiktokMode,
-        privacy_level: tiktokPrivacy,
+        version: viewingVersion, filename: resultVideo?.name, mode: "inbox",
+        privacy_level: "SELF_ONLY",
         convert_vertical: tiktokVertical,
         content_style: schedStyle,
       }),
@@ -101,7 +99,7 @@ export default function JobDetail() {
     queryFn: () =>
       api.get<{
         task_id: string;
-        status: "running" | "done" | "failed";
+        status: "pending" | "running" | "processing" | "unknown" | "done" | "failed";
         progress: number;
         message: string;
         publish_id?: string | null;
@@ -110,7 +108,7 @@ export default function JobDetail() {
         error?: string | null;
       }>(`/api/tiktok/tasks/${tiktokTaskId}`),
     enabled: Boolean(tiktokTaskId),
-    refetchInterval: (query) => (query.state.data?.status === "running" ? 1200 : false),
+    refetchInterval: (query) => (["pending","running","processing","unknown"].includes(query.state.data?.status ?? "") ? 3000 : false),
   });
 
   const { data: tiktokStatus } = useQuery({
@@ -122,7 +120,7 @@ export default function JobDetail() {
   });
 
   const generateCaption = useMutation({
-    mutationFn: () => api.post<{ caption: string }>(`/api/tiktok/jobs/${id}/caption`, {}),
+    mutationFn: () => api.post<{ caption: string }>(`/api/tiktok/jobs/${id}/caption`, {version:viewingVersion,filename:resultVideo?.name}),
     onSuccess: (res) => setTiktokCaption(res.caption),
     onError: (err) =>
       setTiktokResult(err instanceof ApiError ? err.message : "Không tạo được caption AI."),
@@ -134,8 +132,8 @@ export default function JobDetail() {
         `/api/tiktok/jobs/${id}/publish`,
         {
           title: tiktokCaption,
-          mode: tiktokMode,
-          privacy_level: tiktokPrivacy,
+          version: viewingVersion, filename: resultVideo?.name, mode: "inbox",
+          privacy_level: "SELF_ONLY",
           convert_vertical: tiktokVertical,
         }
       ),
@@ -156,13 +154,6 @@ export default function JobDetail() {
   const isPublishingTikTok =
     publishTikTok.isPending ||
     (Boolean(tiktokTaskId) && tiktokTask?.status !== "done" && tiktokTask?.status !== "failed");
-
-  const sendEmail = useMutation({
-    mutationFn: () => api.post<{ sent_to: string }>(`/api/jobs/${id}/send-email`, {}),
-    onSuccess: (result) => setEmailMessage(`Đã gửi đường dẫn tới ${result.sent_to}.`),
-    onError: (err) =>
-      setEmailMessage(err instanceof ApiError ? err.message : "Gửi thư điện tử thất bại."),
-  });
 
   const { data: job, refetch: refetchJob } = useQuery({
     queryKey: ["job", id],
@@ -461,28 +452,19 @@ export default function JobDetail() {
                         {isSaving && <Spinner className="h-3 w-3" />}
                         {isSaving ? "Đang lưu..." : "Chọn vị trí lưu"}
                       </button>
-                      <button
-                        type="button"
-                        className="btn-ghost whitespace-nowrap px-3 py-1.5 text-xs"
-                        disabled={sendEmail.isPending}
-                        onClick={() => sendEmail.mutate()}
-                      >
-                        {sendEmail.isPending && <Spinner className="h-3 w-3" />}
-                        {sendEmail.isPending ? "Đang gửi..." : "Gửi qua email"}
-                      </button>
                     </div>
                     <a
                       href={fileUrl(id, resultVideo.name, viewingVersion)}
                       download
                       className="btn-primary w-full whitespace-nowrap px-4 py-2 text-xs sm:w-auto sm:py-1.5"
                     >
-                      Tải MP4 v{viewingVersion} ({(resultVideo.size_bytes / 1024 / 1024).toFixed(1)} MB)
+                      Tải video v{viewingVersion} ({(resultVideo.size_bytes / 1024 / 1024).toFixed(1)} MB)
                     </a>
                   </div>
-                  {(saveMessage || emailMessage) && (
+                  {saveMessage && (
                     <div className="border-t border-line bg-slate-50 px-5 py-2.5 text-xs text-ink-soft">
                       {saveMessage && <p>{saveMessage}</p>}
-                      {emailMessage && <p>{emailMessage}</p>}
+
                     </div>
                   )}
                 </section>
@@ -554,34 +536,7 @@ export default function JobDetail() {
                       />
                     </div>
 
-                    <div
-                      className={
-                        "grid gap-2 " +
-                        (tiktokMode === "direct" ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-1")
-                      }
-                    >
-                      <select
-                        value={tiktokMode}
-                        onChange={(e) => setTiktokMode(e.target.value as "inbox" | "direct")}
-                        className="input py-2 text-base sm:text-xs"
-                      >
-                        <option value="inbox">Gửi vào Nháp (Inbox)</option>
-                        <option value="direct">Đăng trực tiếp</option>
-                      </select>
-                      {tiktokMode === "direct" && (
-                        <select
-                          value={tiktokPrivacy}
-                          onChange={(e) =>
-                            setTiktokPrivacy(e.target.value as "SELF_ONLY" | "PUBLIC_TO_EVERYONE")
-                          }
-                          className="input py-2 text-base sm:text-xs"
-                        >
-                          <option value="SELF_ONLY">Riêng tư (Sandbox)</option>
-                          <option value="PUBLIC_TO_EVERYONE">Công khai</option>
-                        </select>
-                      )}
-                    </div>
-
+                    {resultVideo && !resultVideo.name.endsWith(".mp4") && <p>Chỉ gửi được tệp MP4.</p>}
                     <label className="flex cursor-pointer items-center gap-2 text-xs text-ink">
                       <input
                         type="checkbox"
@@ -594,14 +549,14 @@ export default function JobDetail() {
 
                     <button
                       type="button"
-                      disabled={isPublishingTikTok || !resultVideo}
+                      disabled={isPublishingTikTok || !resultVideo?.name.endsWith(".mp4")}
                       onClick={() => publishTikTok.mutate()}
                       className="btn-primary w-full py-2.5 text-xs"
                     >
                       {isPublishingTikTok && <Spinner className="h-3.5 w-3.5" />}
                       {isPublishingTikTok
                         ? `${tiktokTask?.progress ?? 5}% · Đang xử lý đăng TikTok...`
-                        : "Đăng lên TikTok ngay"}
+                        : "Gửi vào hộp thư TikTok"}
                     </button>
 
                     {tiktokTask && (
@@ -688,7 +643,7 @@ export default function JobDetail() {
                       </div>
                       <button
                         type="button"
-                        disabled={createSchedule.isPending || !resultVideo}
+                        disabled={createSchedule.isPending || !resultVideo?.name.endsWith(".mp4")}
                         onClick={() => createSchedule.mutate()}
                         className="btn-ghost mt-2 w-full py-2 text-xs font-semibold"
                       >
@@ -718,13 +673,11 @@ export default function JobDetail() {
                                 })}
                               </span>
                               <span className="shrink-0 whitespace-nowrap rounded-full bg-white px-2 py-0.5 font-semibold text-slate-700 ring-1 ring-line">
-                                {sc.status === "done"
-                                  ? "✓ Đã đăng"
-                                  : sc.status === "running"
-                                    ? "Đang đăng"
-                                    : sc.status === "failed"
-                                      ? "Lỗi"
-                                      : "Chờ đến giờ"}
+                                {sc.tiktok_status==="FAILED" || sc.status==="failed" ? "Lỗi" :
+                                sc.tiktok_status==="SEND_TO_USER_INBOX" ? "Đã gửi vào hộp thư" :
+                                sc.tiktok_status==="PUBLISH_COMPLETE" ? "Đã đăng" :
+                                sc.status==="pending" ? "Chờ đến giờ" :
+                                sc.status==="processing" || sc.status==="running" ? "Đang xử lý" : "Chờ đối soát"}
                               </span>
                             </div>
                           ))}

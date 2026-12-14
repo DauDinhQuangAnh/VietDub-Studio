@@ -387,7 +387,7 @@ export function defaultOptions(): JobOptions {
     output: { format: "mp4", quality: "balanced" },
     tiktok: {
       auto_publish: false,
-      mode: "direct",
+      mode: "inbox",
       privacy_level: "SELF_ONLY",
       convert_vertical: true,
     },

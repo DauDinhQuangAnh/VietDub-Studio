@@ -2,17 +2,18 @@
 
 from __future__ import annotations
 
-import threading
 import urllib.parse
-import uuid
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 
 from api.database import job_repo
-from pipeline.application.job_logger import append_job_log
+from pipeline.application.job_versioning import resolve_version_paths
+from pipeline.application.schedule_manager import create_schedule, list_schedules, run_due_schedules
 from pipeline.infrastructure.tiktok_publisher import (
     build_auth_url,
     disconnect_tiktok,
@@ -20,56 +21,38 @@ from pipeline.infrastructure.tiktok_publisher import (
     fetch_publish_status,
     generate_tiktok_caption,
     get_connection_status,
-    publish_video_to_tiktok,
 )
 
 router = APIRouter(prefix="/tiktok", tags=["tiktok"])
 
-_PUBLISH_TASKS_LOCK = threading.Lock()
-_PUBLISH_TASKS: dict[str, dict] = {}
+
+class VideoSelection(BaseModel):
+    version: int
+    filename: str
 
 
-class TikTokPublishIn(BaseModel):
+class TikTokPublishIn(VideoSelection):
     title: str = ""
-    mode: str = "direct"  # "direct" | "inbox"
-    privacy_level: str = "SELF_ONLY"
+    mode: Literal["inbox"] = "inbox"
+    privacy_level: Literal["SELF_ONLY"] = "SELF_ONLY"
     convert_vertical: bool = False
 
 
-def _find_job_dubbed_video(job_id: str) -> tuple[Path, str]:
+def selected_video(job_id: str, body: VideoSelection) -> tuple[Path, Path]:
     job = job_repo().get(job_id)
-    if job is None:
-        raise HTTPException(status_code=404, detail="Không tìm thấy tác vụ.")
-    out_dir = Path(job.output_dir)
-    if not out_dir.exists():
-        raise HTTPException(status_code=404, detail="Tác vụ chưa có thư mục đầu ra.")
-
-    videos = sorted(
-        [p for p in out_dir.glob("*.dubbed.mp4") if p.is_file()],
-        key=lambda p: p.stat().st_size,
-        reverse=True,
+    if not job:
+        raise HTTPException(404, "Không tìm thấy tác vụ.")
+    output = Path(job.output_dir)
+    try:
+        _, _, folder, _ = resolve_version_paths(output.parent, output, body.version)
+    except FileNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    video = next(
+        (f for f in folder.glob("*.dubbed.mp4") if f.is_file() and f.name == body.filename), None
     )
-    if not videos:
-        videos = sorted(
-            [p for p in out_dir.glob("*.mp4") if p.is_file()],
-            key=lambda p: p.stat().st_size,
-            reverse=True,
-        )
-    if not videos:
-        raise HTTPException(status_code=400, detail="Chưa có video MP4 kết quả để đăng lên TikTok.")
-    return videos[0], Path(job.input_path).stem
-
-
-def _read_job_subtitle_text(job_id: str) -> tuple[str, str]:
-    job = job_repo().get(job_id)
-    if job is None:
-        raise HTTPException(status_code=404, detail="Không tìm thấy tác vụ.")
-    out_dir = Path(job.output_dir)
-    stem = Path(job.input_path).stem
-    for candidate in [out_dir / f"{stem}.vi.txt", out_dir / f"{stem}.txt"]:
-        if candidate.exists():
-            return candidate.read_text(encoding="utf-8"), stem
-    return "", stem
+    if video is None:
+        raise HTTPException(404, "Không tìm thấy đúng video MP4 đã chọn.")
+    return video, folder / video.name.removesuffix(".dubbed.mp4")
 
 
 @router.get("/status")
@@ -112,100 +95,72 @@ def tiktok_disconnect() -> dict:
     return {"connected": False}
 
 
+def caption_text(prefix):
+    path = Path(f"{prefix}.txt")
+    return path.read_text(encoding="utf-8") if path.is_file() else ""
+
+
 @router.post("/jobs/{job_id}/caption")
-def tiktok_generate_caption(job_id: str) -> dict:
-    text, stem = _read_job_subtitle_text(job_id)
-    caption = generate_tiktok_caption(text, fallback_title=stem)
-    return {"caption": caption}
+def tiktok_generate_caption(job_id: str, body: VideoSelection):
+    _, prefix = selected_video(job_id, body)
+    return {"caption": generate_tiktok_caption(caption_text(prefix), fallback_title=prefix.stem)}
+
+
+def task_view(row):
+    labels = {
+        "pending": "Đang chờ gửi",
+        "running": "Đang gửi",
+        "processing": "TikTok đang xử lý",
+        "unknown": "Đang chờ đối soát",
+        "failed": "Gửi thất bại",
+        "done": "Đã gửi vào hộp thư",
+    }
+    status = row["status"]
+    return {
+        "task_id": row["id"],
+        "status": status,
+        "publish_id": row.get("publish_id"),
+        "mode": row["mode"],
+        "privacy_level": row["privacy_level"],
+        "error": row.get("error"),
+        "progress": 100 if status == "done" else 80 if row.get("publish_id") else 5,
+        "message": row.get("error") or labels[status],
+    }
 
 
 @router.post("/jobs/{job_id}/publish")
 def tiktok_publish_job(
     job_id: str,
     body: TikTokPublishIn,
+    background: BackgroundTasks,
     sync: bool = Query(default=False),
-) -> dict:
-    video_path, stem = _find_job_dubbed_video(job_id)
-    job = job_repo().get(job_id)
-    job_dir = Path(job.output_dir).parent if job is not None else video_path.parent
-    sub_text, _ = _read_job_subtitle_text(job_id)
-
+):
+    video, prefix = selected_video(job_id, body)
+    title = body.title.strip() or generate_tiktok_caption(
+        caption_text(prefix), fallback_title=prefix.stem
+    )
+    row = create_schedule(
+        video,
+        datetime.now(UTC),
+        caption=title,
+        job_id=job_id,
+        version=body.version,
+        kind="manual",
+        convert_vertical=body.convert_vertical,
+    )
     if sync:
-        title = body.title.strip() or generate_tiktok_caption(sub_text, fallback_title=stem)
-        try:
-            return publish_video_to_tiktok(
-                video_path=video_path,
-                title=title,
-                mode=body.mode,
-                privacy_level=body.privacy_level,
-                convert_vertical=body.convert_vertical,
-            )
-        except Exception as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-    task_id = str(uuid.uuid4())
-    state = {
-        "task_id": task_id,
-        "job_id": job_id,
-        "status": "running",
-        "progress": 5,
-        "message": "Đã nhận yêu cầu — đang chuẩn bị đăng TikTok...",
-        "publish_id": None,
-        "mode": body.mode,
-        "privacy_level": body.privacy_level,
-        "error": None,
-    }
-    with _PUBLISH_TASKS_LOCK:
-        _PUBLISH_TASKS[task_id] = state
-
-    def _update(msg: str, pct: int, **extra: object) -> None:
-        with _PUBLISH_TASKS_LOCK:
-            _PUBLISH_TASKS[task_id].update({"message": msg, "progress": pct, **extra})
-        append_job_log(
-            job_dir,
-            stage="tiktok",
-            message=msg,
-            level="error"
-            if extra.get("status") == "failed"
-            else ("success" if extra.get("status") == "done" else "info"),
-        )
-
-    def _worker() -> None:
-        try:
-            title = body.title.strip()
-            if not title:
-                _update("Đang dùng AI viết caption & hashtag TikTok...", 10)
-                title = generate_tiktok_caption(sub_text, fallback_title=stem)
-            result = publish_video_to_tiktok(
-                video_path=video_path,
-                title=title,
-                mode=body.mode,
-                privacy_level=body.privacy_level,
-                convert_vertical=body.convert_vertical,
-                on_progress=lambda m, p: _update(m, p),
-            )
-            _update(
-                f"Đã đẩy lên TikTok thành công! (ID: {result['publish_id']})",
-                100,
-                status="done",
-                publish_id=result["publish_id"],
-                mode=result["mode"],
-                privacy_level=result["privacy_level"],
-            )
-        except Exception as exc:
-            _update(f"Đăng lên TikTok thất bại: {exc}", 100, status="failed", error=str(exc))
-
-    threading.Thread(target=_worker, name=f"tiktok-pub-{task_id[:8]}", daemon=True).start()
-    return dict(state)
+        run_due_schedules(only_id=row["id"])
+        return tiktok_publish_task_status(row["id"])
+    background.add_task(run_due_schedules, only_id=row["id"])
+    return task_view(row)
 
 
 @router.get("/tasks/{task_id}")
-def tiktok_publish_task_status(task_id: str) -> dict:
-    with _PUBLISH_TASKS_LOCK:
-        task = _PUBLISH_TASKS.get(task_id)
-    if task is None:
-        raise HTTPException(status_code=404, detail="Không tìm thấy tiến trình đăng TikTok.")
-    return dict(task)
+def tiktok_publish_task_status(task_id: str):
+    for row in list_schedules():
+        if row["id"] == task_id:
+            return task_view(row)
+    raise HTTPException(404, "Không tìm thấy tiến trình đăng.")
 
 
 @router.get("/publish-status/{publish_id}")

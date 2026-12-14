@@ -432,12 +432,20 @@ def _upload_video_chunks(
 def publish_video_to_tiktok(
     video_path: Path,
     title: str,
-    mode: str = "direct",
+    mode: str = "inbox",
     privacy_level: str = "SELF_ONLY",
     convert_vertical: bool = False,
     config: TikTokConfig | None = None,
     on_progress=None,
+    on_initialized=None,
 ) -> dict:
+    if mode != "inbox" or privacy_level != "SELF_ONLY":
+        raise ValueError("Sandbox chỉ hỗ trợ hộp thư.")
+    if convert_vertical:
+        from pipeline.infrastructure.audio_timing import probe_video_dimensions
+
+        size = probe_video_dimensions(video_path)
+        convert_vertical = bool(size and size[0] > size[1])
     if not video_path.exists():
         raise FileNotFoundError(f"Không tìm thấy tệp video: {video_path}")
 
@@ -502,6 +510,8 @@ def publish_video_to_tiktok(
         if not upload_url or not publish_id:
             raise RuntimeError(f"Phản hồi TikTok thiếu upload_url/publish_id: {init_resp}")
 
+        if on_initialized:
+            on_initialized(publish_id)
         _report(f"Đang tải tệp video lên TikTok ({mb:.1f} MB)...", 80)
         _upload_video_chunks(upload_url, upload_path, chunk_size, total_chunk_count)
         _report("Đã đẩy video lên TikTok thành công!", 100)
