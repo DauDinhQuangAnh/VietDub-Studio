@@ -464,3 +464,110 @@ def test_job_options_contract(client):
         ).status_code
         == 422
     )
+
+
+def test_20_font_only_preserves_approved_audio_and_subtitles(client, monkeypatch):
+    from collections import Counter
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from pipeline.application import dubbing_workflow as dub
+    from pipeline.domain.subtitle_types import SubtitleSegment
+    from pipeline.infrastructure import audio_timing
+    from worker.jobs import run_orchestrator as tasks
+
+    calls = Counter()
+
+    def transcribe(*a, **k):
+        calls["stt"] += 1
+        return [SubtitleSegment(0, 1, "source")], "en"
+
+    def translate(*a, **k):
+        calls["translation"] += 1
+        return [SubtitleSegment(0, 1, "bản đã duyệt")]
+
+    def synthesize(*a, **kw):
+        calls["tts"] += 1
+        return [(0, kw["segments"][0], Path("mock"))], True
+
+    def mix(src, track, out, **kw):
+        calls["mix"] += 1
+        out.write_bytes(b"clean")
+
+    def burn(src, ass, out, **kw):
+        assert src.read_bytes() == b"clean"
+        assert "bản đã duyệt" in ass.read_text(encoding="utf8")
+        calls["burn"] += 1
+        out.write_bytes(ass.read_bytes())
+
+    def instrumental(src, path, **kw):
+        calls["music"] += 1
+        path.write_bytes(b"instrumental")
+        return path
+
+    monkeypatch.setattr(tasks.PipelineConfig, "from_env", lambda: SimpleNamespace(device="cpu"))
+    monkeypatch.setattr(tasks.TranscriptionPipeline, "run", transcribe)
+    monkeypatch.setattr(tasks, "translate_and_export", translate)
+    monkeypatch.setattr(dub, "extract_dynamic_pronunciations", lambda *a, **k: {})
+    monkeypatch.setattr(dub, "synthesize_pass", synthesize)
+    monkeypatch.setattr(dub, "_total_duration", lambda *a: 3)
+    monkeypatch.setattr(
+        dub,
+        "_plan_and_fit_clips_with_adaptive_pacing",
+        lambda *a, **kw: ([], dub.plan_adaptive_pacing([1], [0], 3)),
+    )
+    monkeypatch.setattr(dub, "build_dub_track", lambda *a, **k: a[3].write_bytes(b"track"))
+    monkeypatch.setattr(dub, "extract_original_instrumental", instrumental)
+    monkeypatch.setattr(dub, "mux_audio_into_video", mix)
+    monkeypatch.setattr(dub, "burn_subtitles", burn)
+    monkeypatch.setattr(
+        dub,
+        "evaluate_dub_quality",
+        lambda **kw: {"overall_score": 99, "grade": "S", "passed": True},
+    )
+    for module in (dub, audio_timing):
+        monkeypatch.setattr(module, "probe_video_dimensions", lambda p: (720, 1280))
+    opts = {
+        "subtitle": {"burn_in": True, "style": {"font": "Arial"}},
+        "audio": {"preserve_original_music": True},
+    }
+    jid = client.post(
+        "/api/jobs", data={"options": json.dumps(opts)}, files={"file": ("a.mp4", b"video")}
+    ).json()["id"]
+    folder = client.storage_dir / jid
+
+    def render():
+        job_id, options = client.enqueued[-1]
+        tasks.run(job_id, options)
+        return (Path(api_db.job_repo().get(jid).output_dir) / "a.vi.dubbed.mp4").read_bytes()
+
+    def change():
+        response = client.post(f"/api/jobs/{jid}/recreate", json={"options": opts})
+        assert response.status_code == 200, response.text
+        return render()
+
+    first = render()
+    opts["subtitle"]["style"]["font"] = "Montserrat"
+    second = change()
+    assert b"Montserrat" in second and first != second
+    assert calls == {"stt": 1, "translation": 1, "tts": 1, "mix": 1, "music": 1, "burn": 2}
+    opts["audio"]["original_music_volume"] = 0.6
+    change()
+    assert calls["mix"] == 2 and calls["tts"] == calls["music"] == 1
+    next((folder / "stage_cache").rglob("dub_track.wav")).write_bytes(b"bad")
+    change()
+    assert calls["tts"] == 2
+    opts["dubbing"] = {"pitch_hz": 12}
+    change()
+    assert calls["tts"] == 3 and calls["translation"] == 1
+    opts["translation"] = {"glossary": "source=nguồn"}
+    change()
+    assert calls["translation"] == 2 and calls["stt"] == 1
+    assert (folder / "output" / "a.vi.dubbed.mp4").read_bytes() == first
+    draft = folder / "drafts" / "v6" / "vi.json"
+    draft.parent.mkdir(parents=True)
+    draft.write_text(json.dumps([{"start": 0, "end": 1, "text": "bản đã duyệt EDIT"}]))
+    assert b"EDIT" in change()
+    opts["subtitle"]["style"]["font"] = "Arial"
+    assert b"EDIT" in change()
+    assert calls["translation"] == 2 and calls["stt"] == 1

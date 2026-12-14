@@ -3,6 +3,7 @@ from contextlib import suppress
 from dataclasses import fields as dataclass_fields
 from pathlib import Path
 
+from pipeline.application.cached_subtitles import SubtitleStages
 from pipeline.application.dubbing_workflow import DubRenderOptions, dub_and_export
 from pipeline.application.job_logger import (
     append_job_log,
@@ -11,6 +12,7 @@ from pipeline.application.job_logger import (
 )
 from pipeline.application.job_versioning import finalize_active_version
 from pipeline.application.pronunciation import resolve_pronunciation_glossary
+from pipeline.application.stage_cache import StageCache, file_hash, key
 from pipeline.application.transcription_workflow import TranscriptionPipeline
 from pipeline.application.translation_workflow import translate_and_export
 from pipeline.domain.job_options import normalize_options
@@ -261,7 +263,21 @@ def run(job_id: str, options: dict | None = None, task_id=None) -> None:
             pipeline = TranscriptionPipeline(
                 config=config, work_dir=work_dir, transcriber_factory=transcriber_factory
             )
-            segments, detected_language = pipeline.run(input_path, on_stage=on_stage)
+            cache = StageCache(
+                job_dir / "stage_cache",
+                key(
+                    "source-v1",
+                    file_hash(job.input_path),
+                    source.get("trim_seconds"),
+                    source.get("download"),
+                ),
+            )
+            stages = SubtitleStages(
+                cache, config, options, Path(job.output_dir), Path(job.input_path).stem
+            )
+            segments, detected_language = stages.transcribe(
+                lambda: pipeline.run(input_path, on_stage=on_stage)
+            )
             append_job_log(
                 log_dir,
                 stage_state["name"],
@@ -290,16 +306,20 @@ def run(job_id: str, options: dict | None = None, task_id=None) -> None:
                         f"Đang dịch {len(segments)} đoạn thoại "
                         f"({detected_language} → {dubbing['target_language']}) bằng Gemini...",
                     )
-                    translated = translate_and_export(
+                    translated = stages.translate(
                         segments,
                         detected_language,
-                        dubbing["target_language"],
-                        config.device,
-                        out_dir,
-                        stem,
-                        glossary_text=translation.get("glossary", ""),
-                        max_chars_per_line=int(translation.get("max_chars_per_line", 42)),
-                        max_lines=int(translation.get("max_lines", 2)),
+                        lambda: translate_and_export(
+                            segments,
+                            detected_language,
+                            dubbing["target_language"],
+                            config.device,
+                            out_dir,
+                            stem,
+                            glossary_text=translation.get("glossary", ""),
+                            max_chars_per_line=int(translation.get("max_chars_per_line", 42)),
+                            max_lines=int(translation.get("max_lines", 2)),
+                        ),
                     )
                     append_job_log(
                         log_dir,
@@ -341,6 +361,7 @@ def run(job_id: str, options: dict | None = None, task_id=None) -> None:
                         out_dir=out_dir,
                         stem=stem,
                         options=dub_opts,
+                        stage_cache=cache,
                         cancel_check=cancelled,
                         on_bgm_stage=lambda: on_stage("bgm"),
                     )
@@ -441,5 +462,5 @@ def run(job_id: str, options: dict | None = None, task_id=None) -> None:
     finally:
         beat.set()
         source = options.get("source") or {}
-        if source.get("input_mode") == "download":
+        if source.get("trim_seconds"):
             _cleanup_downloaded_input(job)

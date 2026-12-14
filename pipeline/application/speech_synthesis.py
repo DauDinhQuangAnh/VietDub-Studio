@@ -4,6 +4,7 @@ import hashlib
 import os
 import shutil
 import time
+import wave
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import ExitStack, suppress
@@ -12,6 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from pipeline.application.pronunciation import apply_pronunciation
+from pipeline.application.stage_cache import atomic_write, file_hash
 from pipeline.domain.subtitle_types import SubtitleSegment
 from pipeline.infrastructure.edge_tts import (
     EDGE_BATCH_SIZE,
@@ -70,6 +72,35 @@ def _clean_text_for_speech(text: str) -> str:
     return " ".join(text.split())
 
 
+def valid_audio(path):
+    try:
+        with wave.open(str(path), "rb") as stream:
+            frames = stream.getnframes()
+            return (
+                frames > 0
+                and len(stream.readframes(frames))
+                == frames * stream.getsampwidth() * stream.getnchannels()
+            )
+    except (OSError, EOFError, wave.Error):
+        return False
+
+
+def cache_audio(src, dst):
+    if valid_audio(src):
+        atomic_write(dst, src)
+        atomic_write(dst.with_suffix(".sha256"), file_hash(src).encode())
+
+
+def cached_audio(path):
+    checksum = path.with_suffix(".sha256")
+    try:
+        return valid_audio(path) and (
+            not checksum.exists() or file_hash(path) == checksum.read_text()
+        )
+    except (ValueError, OSError):
+        return False
+
+
 def _synthesize_with_retry(tts: EdgeTTSSynthesizer, text: str, output_path: Path) -> bool:
     """Thu tong hop 1 cau thoai; khong nhan doi vong lap retry neu adapter da tu
     xu ly retry ben trong (tranh Edge TTS mat 16x timeout = 3 phut cho 1 cau).
@@ -110,6 +141,7 @@ def synthesize_pass(
         if use_cloned_voice:
             stack.enter_context(gpu_slot())
         synthesizers: dict[str, object] = {}
+        clone_key = file_hash(options.custom_voice_ref_audio) if use_cloned_voice else None
         cloned_tts = (
             stack.enter_context(providers.clone(options.custom_voice_ref_audio))
             if use_cloned_voice and options.custom_voice_ref_audio is not None
@@ -125,7 +157,7 @@ def synthesize_pass(
 
             if cloned_tts is not None:
                 tts = cloned_tts
-                seg_voice = f"clone:{options.custom_voice_ref_audio}"
+                seg_voice = f"clone:{clone_key}"
                 cache_profile = f"{options.rate_percent}|{options.pitch_hz}"
             elif engine == "gtts":
                 raw_v = voice_by_speaker[seg.speaker]
@@ -178,7 +210,7 @@ def synthesize_pass(
         ready_indices: set[int] = set()
         uncached_by_voice: dict[str, list[tuple[int, str, object, Path, Path]]] = {}
         for i, _seg, text, seg_voice, tts, raw_clip, cached_file in entries:
-            if cached_file.exists() and cached_file.stat().st_size > 0:
+            if cached_audio(cached_file):
                 shutil.copy(cached_file, raw_clip)
                 ready_indices.add(i)
             else:
@@ -216,7 +248,7 @@ def synthesize_pass(
                     for i_idx, _, _, clip_p, cache_p in ch:
                         ready_indices.add(i_idx)
                         with suppress(OSError):
-                            shutil.copy(clip_p, cache_p)
+                            cache_audio(clip_p, cache_p)
 
                 batch_enabled = True
                 consecutive_batch_fails = 0
@@ -291,7 +323,7 @@ def synthesize_pass(
                             consecutive_single_fails = 0
                             ready_indices.add(i_idx)
                             with suppress(OSError):
-                                shutil.copy(clip_p, cache_p)
+                                cache_audio(clip_p, cache_p)
                     print(
                         f"[tts] Đã tạo giọng nhóm {c_idx + 1}/{len(chunks)} "
                         f"({len(ready_indices)}/{total_entries} câu)"
@@ -318,7 +350,7 @@ def synthesize_pass(
                             if _synthesize_with_retry(tts_obj, txt, clip_p):
                                 ready_indices.add(i_idx)
                                 with suppress(OSError):
-                                    shutil.copy(clip_p, cache_p)
+                                    cache_audio(clip_p, cache_p)
                             else:
                                 next_failed.append((i_idx, txt, tts_obj, clip_p, cache_p))
                             time.sleep(0.5)
@@ -354,7 +386,7 @@ def synthesize_pass(
                             continue
                         ready_indices.add(i_idx)
                         with suppress(OSError):
-                            shutil.copy(clip_p, cache_p)
+                            cache_audio(clip_p, cache_p)
                         if done_steps % 10 == 0 or done_steps == len(group):
                             print(
                                 f"[tts] Đã tạo giọng ({engine}): "
@@ -371,7 +403,7 @@ def synthesize_pass(
                         continue
                     ready_indices.add(i_idx)
                     with suppress(OSError):
-                        shutil.copy(clip_p, cache_p)
+                        cache_audio(clip_p, cache_p)
                     if step_no % 5 == 0 or step_no == len(group):
                         print(
                             f"[tts] Đã tạo giọng ({engine}): "

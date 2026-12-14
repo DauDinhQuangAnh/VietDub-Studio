@@ -30,7 +30,9 @@ from pathlib import Path
 
 from pipeline.application.pacing_engine import (
     DEFAULT_MIN_BASE_TEMPO,
+    ClipPlacement,
     PacingPlan,
+    PacingStats,
     plan_adaptive_pacing,
 )
 from pipeline.application.quality_gate import evaluate_dub_quality, write_quality_report
@@ -42,6 +44,7 @@ from pipeline.application.speech_synthesis import (
 from pipeline.application.speech_synthesis import (
     _clean_text_for_speech as _clean_text_for_speech,
 )
+from pipeline.application.stage_cache import StageCache, atomic_write, file_hash, key
 from pipeline.domain.subtitle_types import SubtitleSegment
 from pipeline.export.subtitle_export import SubtitleStyle, to_ass
 from pipeline.infrastructure.audio_mixer import (
@@ -350,6 +353,7 @@ def dub_and_export(
     options: DubRenderOptions | None = None,
     cancel_check: Callable[[], bool] | None = None,
     providers: Providers | None = None,
+    stage_cache: StageCache | None = None,
     on_bgm_stage: Callable[[], None] | None = None,
 ) -> Path:
     providers = providers or Providers()
@@ -372,68 +376,110 @@ def dub_and_export(
         )
     )
 
-    # Tu dong trich xuat phien am tieng Viet cho ten rieng / hang cong nghe la
-    # chua co trong tu dien tinh (chi dung cho audio TTS, khong doi phu de).
-    if target_language == "vi" and not use_cloned_voice:
-        dynamic_terms = extract_dynamic_pronunciations(
-            [s.text for s in segments], options.pronunciation, target_language="vi"
-        )
-        if dynamic_terms:
-            merged_pron = {**dynamic_terms, **options.pronunciation}
-            options = replace(options, pronunciation=merged_pron)
-            print(f"[pronunciation] Đã tự động bổ sung {len(dynamic_terms)} thuật ngữ mới cho TTS.")
-
     engine_chain = engine_order(use_cloned_voice, voice_by_speaker, segments)
-    raw_clips: list[tuple[int, SubtitleSegment, Path]] = []
-    used_engine = engine_chain[0]
-    for idx, engine in enumerate(engine_chain):
-        has_fallback = idx + 1 < len(engine_chain)
-        clips, completed = synthesize_pass(
-            providers,
-            engine=engine,
-            segments=segments,
-            target_language=target_language,
-            options=options,
-            voice_by_speaker=voice_by_speaker,
-            segment_dir=segment_dir,
-            cache_dir=cache_dir,
-            abort_on_failure=has_fallback,
-            cancel_check=cancel_check,
-        )
-        if completed:
-            raw_clips = clips
-            used_engine = engine
-            break
-        next_engine = engine_chain[idx + 1]
-        print(
-            f"[dub] Engine '{engine}' không ổn định - chạy lại toàn bộ bằng "
-            f"'{next_engine}' để giữ đồng nhất 1 giọng."
-        )
-
-    total_duration = _total_duration(work_dir, source_video)
-    pacing_plan: PacingPlan | None = None
-    if options.auto_pacing:
-        print(
-            f"[pacing] Đang căn nhịp tốc độ khớp người nói gốc cho {len(raw_clips)} đoạn thoại..."
-        )
-        fitted_clips, pacing_plan = _plan_and_fit_clips_with_adaptive_pacing(
-            raw_clips, total_duration, user_rate_percent=options.rate_percent
-        )
-    else:
-        fitted_clips = _fit_clips_to_timeline(raw_clips, total_duration)
     dub_track_path = work_dir / f"dub_track_{target_language}.wav"
-    print("[audio] Đang ghép track lồng tiếng toàn video...")
-    if options.auto_pacing:
-        build_dub_track(
-            fitted_clips,
-            total_duration,
-            OUTPUT_SAMPLE_RATE,
-            dub_track_path,
-            normalize_peak=True,
-            prevent_overlap=True,
+    speech_key = key(
+        "voice-v2",
+        stage_cache.source if stage_cache else None,
+        target_language,
+        segments,
+        engine_chain,
+        voice_by_speaker,
+        options.pronunciation,
+        options.pitch_hz,
+        options.rate_percent,
+        options.auto_pacing,
+        file_hash(options.custom_voice_ref_audio) if use_cloned_voice else None,
+    )
+    saved = stage_cache and stage_cache.load("pacing.json", speech_key, "dub_track.wav")
+    if saved:
+        dub_track_path = stage_cache.path("dub_track.wav", speech_key)
+        total_duration = saved["duration"]
+        used_engine = saved["engine"]
+        raw_clips = [(idx, segments[idx], dub_track_path) for idx in saved["indices"]]
+        plan = saved["plan"]
+        pacing_plan = (
+            PacingPlan(
+                [ClipPlacement(**row) for row in plan["placements"]], PacingStats(**plan["stats"])
+            )
+            if plan
+            else None
         )
+        options = replace(options, pronunciation=saved["pronunciation"])
     else:
-        build_dub_track(fitted_clips, total_duration, OUTPUT_SAMPLE_RATE, dub_track_path)
+        # Tu dong trich xuat phien am tieng Viet cho ten rieng / hang cong nghe la
+        # chua co trong tu dien tinh (chi dung cho audio TTS, khong doi phu de).
+        if target_language == "vi" and not use_cloned_voice:
+            dynamic_terms = extract_dynamic_pronunciations(
+                [s.text for s in segments], options.pronunciation, target_language="vi"
+            )
+            if dynamic_terms:
+                merged_pron = {**dynamic_terms, **options.pronunciation}
+                options = replace(options, pronunciation=merged_pron)
+                print(f"[pronunciation] Đã bổ sung {len(dynamic_terms)} thuật ngữ mới cho TTS.")
+
+        raw_clips: list[tuple[int, SubtitleSegment, Path]] = []
+        used_engine = engine_chain[0]
+        for idx, engine in enumerate(engine_chain):
+            has_fallback = idx + 1 < len(engine_chain)
+            clips, completed = synthesize_pass(
+                providers,
+                engine=engine,
+                segments=segments,
+                target_language=target_language,
+                options=options,
+                voice_by_speaker=voice_by_speaker,
+                segment_dir=segment_dir,
+                cache_dir=cache_dir,
+                abort_on_failure=has_fallback,
+                cancel_check=cancel_check,
+            )
+            if completed:
+                raw_clips = clips
+                used_engine = engine
+                break
+            next_engine = engine_chain[idx + 1]
+            print(
+                f"[dub] Engine '{engine}' không ổn định - chạy lại toàn bộ bằng "
+                f"'{next_engine}' để giữ đồng nhất 1 giọng."
+            )
+
+        total_duration = _total_duration(work_dir, source_video)
+        pacing_plan: PacingPlan | None = None
+        if options.auto_pacing:
+            print(f"[pacing] Đang căn nhịp tốc độ theo lời gốc cho {len(raw_clips)} đoạn thoại...")
+            fitted_clips, pacing_plan = _plan_and_fit_clips_with_adaptive_pacing(
+                raw_clips, total_duration, user_rate_percent=options.rate_percent
+            )
+        else:
+            fitted_clips = _fit_clips_to_timeline(raw_clips, total_duration)
+        print("[audio] Đang ghép track lồng tiếng toàn video...")
+        if options.auto_pacing:
+            build_dub_track(
+                fitted_clips,
+                total_duration,
+                OUTPUT_SAMPLE_RATE,
+                dub_track_path,
+                normalize_peak=True,
+                prevent_overlap=True,
+            )
+        else:
+            build_dub_track(fitted_clips, total_duration, OUTPUT_SAMPLE_RATE, dub_track_path)
+
+        if stage_cache:
+            stage_cache.save(
+                "pacing.json",
+                speech_key,
+                {
+                    "duration": total_duration,
+                    "engine": used_engine,
+                    "plan": pacing_plan,
+                    "indices": [i for i, _, _ in raw_clips],
+                    "pronunciation": options.pronunciation,
+                },
+                "dub_track.wav",
+                dub_track_path,
+            )
 
     out_dir.mkdir(parents=True, exist_ok=True)
     output_path = out_dir / f"{stem}.{target_language}.dubbed.{options.output_format}"
@@ -444,58 +490,85 @@ def dub_and_export(
     effective_original_volume = options.original_volume
     bgm_mux_kwargs: dict = {}
 
-    if bgm_opts is not None:
-        if on_bgm_stage is not None:
-            on_bgm_stage()
-        end_desc = f"{bgm_opts.trim_end_sec:.1f}s" if bgm_opts.trim_end_sec else "hết bài"
-        duck_desc = f"Bật ({bgm_opts.ducking_strength})" if bgm_opts.ducking else "Tắt"
-        print(
-            f"[bgm] Đang chuẩn bị nhạc nền '{bgm_opts.path.name}' "
-            f"(cắt {bgm_opts.trim_start_sec:.1f}s → {end_desc}, "
-            f"âm lượng {int(round(bgm_opts.volume * 100))}%, "
-            f"lặp={'Bật' if bgm_opts.loop else 'Tắt'}, ducking={duck_desc})..."
-        )
-        prepared_bgm = prepare_bgm_track(bgm_opts, total_duration, work_dir / "bgm_prepared.wav")
-        print("[bgm] Đã cắt ghép và căn mượt track nhạc nền sẵn sàng trộn thông minh.")
-        bgm_mux_kwargs = {
-            "bgm_path": prepared_bgm,
-            "bgm_volume": bgm_opts.volume,
-            "bgm_ducking": bgm_opts.ducking,
-            "bgm_ducking_strength": bgm_opts.ducking_strength,
-        }
-    elif options.preserve_original_music:
-        if on_bgm_stage is not None:
-            on_bgm_stage()
-        print(
-            "[bgm] Đang tách lời gốc bằng AI (UVR MDX-Net) để giữ nguyên nhạc nền & "
-            f"hiệu ứng gốc (âm lượng {int(round(options.original_music_volume * 100))}%, "
-            f"auto-ducking={'Bật' if options.original_music_ducking else 'Tắt'})..."
-        )
-        with gpu_slot():
-            prepared_bgm = extract_original_instrumental(
-                source_video,
-                work_dir / "original_instrumental.wav",
-                cancel_check=cancel_check,
+    intermediate = (
+        work_dir / f"dubbed_nosub.{options.output_format}"
+        if options.burn_subtitles
+        else output_path
+    )
+    mix_key = key(
+        "clean-mix-v1",
+        speech_key,
+        file_hash(dub_track_path) if stage_cache else None,
+        options.original_volume,
+        options.dub_volume,
+        options.ducking,
+        options.broadcast_mastering,
+        options.preserve_original_music,
+        options.original_music_volume,
+        options.original_music_ducking,
+        bgm_opts,
+        file_hash(bgm_opts.path) if bgm_opts else None,
+        options.output_format,
+    )
+    media = f"clean.{options.output_format}"
+    if stage_cache and stage_cache.load("mix.json", mix_key, media):
+        clean = stage_cache.path(media, mix_key)
+        if options.burn_subtitles:
+            intermediate = clean
+        else:
+            atomic_write(output_path, clean)
+    else:
+        if bgm_opts is not None:
+            if on_bgm_stage is not None:
+                on_bgm_stage()
+            end_desc = f"{bgm_opts.trim_end_sec:.1f}s" if bgm_opts.trim_end_sec else "hết bài"
+            duck_desc = f"Bật ({bgm_opts.ducking_strength})" if bgm_opts.ducking else "Tắt"
+            print(
+                f"[bgm] Đang chuẩn bị nhạc nền '{bgm_opts.path.name}' "
+                f"(cắt {bgm_opts.trim_start_sec:.1f}s → {end_desc}, "
+                f"âm lượng {int(round(bgm_opts.volume * 100))}%, "
+                f"lặp={'Bật' if bgm_opts.loop else 'Tắt'}, ducking={duck_desc})..."
             )
-        # Da tach rieng track nhac nen goc sach loi noi -> tat tieng goc tho
-        effective_original_volume = 0.0
-        bgm_mux_kwargs = {
-            "bgm_path": prepared_bgm,
-            "bgm_volume": max(0.0, min(1.25, float(options.original_music_volume))),
-            "bgm_ducking": bool(options.original_music_ducking),
-            "bgm_ducking_strength": "subtle",
-        }
+            prepared_bgm = prepare_bgm_track(
+                bgm_opts, total_duration, work_dir / "bgm_prepared.wav"
+            )
+            print("[bgm] Đã cắt ghép và căn mượt track nhạc nền sẵn sàng trộn thông minh.")
+            bgm_mux_kwargs = {
+                "bgm_path": prepared_bgm,
+                "bgm_volume": bgm_opts.volume,
+                "bgm_ducking": bgm_opts.ducking,
+                "bgm_ducking_strength": bgm_opts.ducking_strength,
+            }
+        elif options.preserve_original_music:
+            if on_bgm_stage is not None:
+                on_bgm_stage()
+            print(
+                "[bgm] Đang tách lời gốc bằng AI (UVR MDX-Net) để giữ nguyên nhạc nền & "
+                f"hiệu ứng gốc (âm lượng {int(round(options.original_music_volume * 100))}%, "
+                f"auto-ducking={'Bật' if options.original_music_ducking else 'Tắt'})..."
+            )
+            instrumental_key = key("mdx-v1", stage_cache.source if stage_cache else None)
+            name = "original_instrumental.wav"
+            if stage_cache and stage_cache.load("instrumental.json", instrumental_key, name):
+                prepared_bgm = stage_cache.path(name, instrumental_key)
+            else:
+                with gpu_slot():
+                    prepared_bgm = extract_original_instrumental(
+                        source_video, work_dir / name, cancel_check=cancel_check
+                    )
+                if stage_cache:
+                    stage_cache.save(
+                        "instrumental.json", instrumental_key, True, name, prepared_bgm
+                    )
+            # Da tach rieng track nhac nen goc sach loi noi -> tat tieng goc tho
+            effective_original_volume = 0.0
+            bgm_mux_kwargs = {
+                "bgm_path": prepared_bgm,
+                "bgm_volume": max(0.0, min(1.25, float(options.original_music_volume))),
+                "bgm_ducking": bool(options.original_music_ducking),
+                "bgm_ducking_strength": "subtle",
+            }
 
-    if options.burn_subtitles:
-        # Mux ra file trung gian trong work_dir, roi gan cung phu de (styled
-        # ASS sinh tu chinh segments da dich) vao file cuoi cung - buoc nay
-        # re-encode video nen cham hon han mux thuong.
-        print(
-            "[audio] Đang phối âm & chuẩn hóa phát sóng (-14 LUFS)..."
-            if use_mastering
-            else "[audio] Đang ghép âm thanh vào video trung gian..."
-        )
-        intermediate = work_dir / f"dubbed_nosub.{options.output_format}"
         mux_audio_into_video(
             source_video,
             dub_track_path,
@@ -506,6 +579,10 @@ def dub_and_export(
             broadcast_mastering=use_mastering,
             **bgm_mux_kwargs,
         )
+        if stage_cache and probe_video_dimensions(intermediate):
+            stage_cache.save("mix.json", mix_key, True, media, intermediate)
+
+    if options.burn_subtitles:
         ass_path = work_dir / f"burn_{target_language}.ass"
         burn_segments = _build_synced_hardsub_segments(segments, raw_clips, pacing_plan)
         burn_style = options.subtitle_style
@@ -521,24 +598,6 @@ def dub_and_export(
         )
         burn_subtitles(intermediate, ass_path, output_path, quality=options.render_quality)
         print("[render] Đã render xong video gắn phụ đề cứng!")
-    else:
-        print(
-            "[render] Đang phối âm chuẩn hóa phát sóng (-14 LUFS) và xuất video..."
-            if use_mastering
-            else "[render] Đang ghép âm thanh và xuất video đầu ra..."
-        )
-        mux_audio_into_video(
-            source_video,
-            dub_track_path,
-            output_path,
-            original_volume=effective_original_volume,
-            dub_volume=options.dub_volume,
-            ducking=options.ducking,
-            broadcast_mastering=use_mastering,
-            **bgm_mux_kwargs,
-        )
-        print("[render] Đã xuất xong video lồng tiếng!")
-
     try:
         eval_segments = [seg for _, seg, _ in raw_clips] if raw_clips else segments
         report = evaluate_dub_quality(
