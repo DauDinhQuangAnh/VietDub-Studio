@@ -23,54 +23,72 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 
-# Uu tien H.264 (avc1) + AAC (mp4a) toi da 1080p de phat muot tren moi trinh duyet,
-# dien thoai, TikTok va render FFmpeg nhanh gap 8-10x (tranh 4K AV1 nang & kem tuong thich).
+# Uu tien H.264 (avc1) + AAC (mp4a) toi da Full HD 1080p cho CA video ngang
+# (1920x1080) LAN video doc YouTube Shorts/TikTok (1080x1920) bang rang buoc
+# doi xung [width<=1920][height<=1920] (tranh ha nham Shorts ve 480x854 va van
+# chan 2K/4K AV1 nang).
 QUALITY_FORMATS = {
     "best": (
-        "bestvideo[height<=1080][vcodec^=avc1]+bestaudio[acodec^=mp4a]/"
-        "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/"
-        "bestvideo[height<=1080]+bestaudio/best[height<=1080]/best"
+        "bestvideo[width<=1920][height<=1920][vcodec^=avc1]+bestaudio[acodec^=mp4a]/"
+        "bestvideo[width<=1920][height<=1920][ext=mp4]+bestaudio[ext=m4a]/"
+        "bestvideo[width<=1920][height<=1920]+bestaudio/"
+        "best[width<=1920][height<=1920]/best"
     ),
     "1080p": (
-        "bestvideo[height<=1080][vcodec^=avc1]+bestaudio[acodec^=mp4a]/"
-        "bestvideo[height<=1080]+bestaudio/best[height<=1080]"
+        "bestvideo[width<=1920][height<=1920][vcodec^=avc1]+bestaudio[acodec^=mp4a]/"
+        "bestvideo[width<=1920][height<=1920]+bestaudio/"
+        "best[width<=1920][height<=1920]"
     ),
     "720p": (
-        "bestvideo[height<=720][vcodec^=avc1]+bestaudio[acodec^=mp4a]/"
-        "bestvideo[height<=720]+bestaudio/best[height<=720]"
+        "bestvideo[width<=1280][height<=1280][vcodec^=avc1]+bestaudio[acodec^=mp4a]/"
+        "bestvideo[width<=1280][height<=1280]+bestaudio/"
+        "best[width<=1280][height<=1280]"
     ),
     "480p": (
-        "bestvideo[height<=480][vcodec^=avc1]+bestaudio[acodec^=mp4a]/"
-        "bestvideo[height<=480]+bestaudio/best[height<=480]"
+        "bestvideo[width<=854][height<=854][vcodec^=avc1]+bestaudio[acodec^=mp4a]/"
+        "bestvideo[width<=854][height<=854]+bestaudio/"
+        "best[width<=854][height<=854]"
     ),
 }
 
 QUALITY_FALLBACKS = {
     "best": [
-        "bestvideo[height<=1080][vcodec^=avc1]+bestaudio[acodec^=mp4a]/bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]",
-        "bestvideo[height<=1080]+bestaudio/best[height<=1080]",
+        (
+            "bestvideo[width<=1920][height<=1920][vcodec^=avc1]+bestaudio[acodec^=mp4a]/"
+            "bestvideo[width<=1920][height<=1920][ext=mp4]+bestaudio[ext=m4a]"
+        ),
+        "bestvideo[width<=1920][height<=1920]+bestaudio/best[width<=1920][height<=1920]",
         "best[ext=mp4]/best",
-        "bestvideo[height<=720]+bestaudio/best[height<=720]",
-        "best[height<=720]/best",
+        "bestvideo[width<=1280][height<=1280]+bestaudio/best[width<=1280][height<=1280]",
+        "best[width<=1280][height<=1280]/best",
     ],
     "1080p": [
-        "bestvideo[height<=1080][vcodec^=avc1]+bestaudio[acodec^=mp4a]/bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]",
-        "bestvideo[height<=1080]+bestaudio/best[height<=1080]",
-        "best[height<=1080]/best",
-        "bestvideo[height<=720]+bestaudio/best[height<=720]",
-        "best[height<=720]/best",
+        (
+            "bestvideo[width<=1920][height<=1920][vcodec^=avc1]+bestaudio[acodec^=mp4a]/"
+            "bestvideo[width<=1920][height<=1920][ext=mp4]+bestaudio[ext=m4a]"
+        ),
+        "bestvideo[width<=1920][height<=1920]+bestaudio/best[width<=1920][height<=1920]",
+        "best[width<=1920][height<=1920]/best",
+        "bestvideo[width<=1280][height<=1280]+bestaudio/best[width<=1280][height<=1280]",
+        "best[width<=1280][height<=1280]/best",
     ],
     "720p": [
-        "bestvideo[height<=720][vcodec^=avc1]+bestaudio[acodec^=mp4a]/bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]",
-        "bestvideo[height<=720]+bestaudio/best[height<=720]",
-        "best[height<=720]/best",
-        "bestvideo[height<=480]+bestaudio/best[height<=480]",
-        "best[height<=480]/best",
+        (
+            "bestvideo[width<=1280][height<=1280][vcodec^=avc1]+bestaudio[acodec^=mp4a]/"
+            "bestvideo[width<=1280][height<=1280][ext=mp4]+bestaudio[ext=m4a]"
+        ),
+        "bestvideo[width<=1280][height<=1280]+bestaudio/best[width<=1280][height<=1280]",
+        "best[width<=1280][height<=1280]/best",
+        "bestvideo[width<=854][height<=854]+bestaudio/best[width<=854][height<=854]",
+        "best[width<=854][height<=854]/best",
     ],
     "480p": [
-        "bestvideo[height<=480][vcodec^=avc1]+bestaudio[acodec^=mp4a]/bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]",
-        "bestvideo[height<=480]+bestaudio/best[height<=480]",
-        "best[height<=480]/best",
+        (
+            "bestvideo[width<=854][height<=854][vcodec^=avc1]+bestaudio[acodec^=mp4a]/"
+            "bestvideo[width<=854][height<=854][ext=mp4]+bestaudio[ext=m4a]"
+        ),
+        "bestvideo[width<=854][height<=854]+bestaudio/best[width<=854][height<=854]",
+        "best[width<=854][height<=854]/best",
         "worst[ext=mp4]/worst",
     ],
 }
