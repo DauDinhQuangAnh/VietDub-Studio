@@ -324,3 +324,34 @@ def test_to_ass_classic_never_emits_raw_newlines_and_wraps_portrait_cleanly():
     # Khong co dong rac nao sau Dialogue:
     events_section = output.split("[Events]\n", 1)[1].strip().splitlines()
     assert len(events_section) == 2  # Format + 1 Dialogue
+
+
+def test_to_ass_portrait_9_16_scales_font_size_and_keeps_wide_two_line_wrap():
+    seg = SubtitleSegment(
+        start=6.12,
+        end=10.92,
+        text="Nhìn điện thoại quá lâu khiến lưng tôi bị gù, vai đổ về phía trước và cổ rướn ra.",
+        speaker=None,
+    )
+    style = SubtitleStyle(
+        font="Be Vietnam Pro",
+        font_size=46,
+        font_weight="bold",
+        opaque_box=True,
+        outline_width=12,
+        position_x=50,
+        position_y=74,
+        box_width_pct=92,
+        play_res_x=1080,
+        play_res_y=1920,
+    )
+    output = to_ass([seg], style)
+    style_line = next(line for line in output.splitlines() if line.startswith("Style:"))
+    fields = style_line.removeprefix("Style: ").split(",")
+    # 46px tren PlayResY=1920 phai duoc quy doi len ~69px de khong bi nho tren Shorts
+    assert int(fields[2]) >= 66
+    assert float(fields[16]) >= 14.0
+
+    dialogue_line = next(line for line in output.splitlines() if line.startswith("Dialogue:"))
+    # Cau 81 ky tu voi hop rong 92% phai ngat gon dung 2 dong thoai dai (1 dau \N)
+    assert dialogue_line.count(r"\N") == 1

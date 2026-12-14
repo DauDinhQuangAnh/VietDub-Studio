@@ -307,7 +307,7 @@ def _wrap_ass_lines(text: str, max_line_chars: int = 46) -> str:
     if joined_len <= max_line_chars:
         return " ".join(words)
     # Neu fit gon trong 2 dong thi chia can bang 2 dong dep nhat
-    if joined_len <= max_line_chars * 2 + 4:
+    if joined_len <= max_line_chars * 2 + 6:
         split_idx = _balanced_two_line_split_index(words, max_line_chars=max_line_chars)
         if split_idx is not None:
             return f"{' '.join(words[:split_idx])}\\N{' '.join(words[split_idx:])}"
@@ -340,18 +340,47 @@ def _wrap_ass_lines(text: str, max_line_chars: int = 46) -> str:
     return "\\N".join(" ".join(line) for line in lines)
 
 
+def _effective_font_size(style: SubtitleStyle) -> int:
+    """Quy doi co chu theo he quy chieu PlayResY=1080 de video doc (1080x1920)
+    khong bi thu nho chu con ~56% so voi video ngang (1920x1080).
+    """
+    base_size = max(12, int(style.font_size))
+    if style.play_res_y > style.play_res_x:
+        # Video doc 9:16: libass scale Fontsize theo PlayResY (1920) nen can
+        # quy doi de giu chu to ro, de doc tren man hinh dien thoai (~67-70px
+        # khi user chon 46-48px tren UI).
+        scale = (float(style.play_res_y) / 1080.0) * 0.82
+        scaled = round(base_size * scale)
+        max_portrait = max(48, round(style.play_res_x * 0.085))
+        return max(base_size, min(max_portrait, scaled))
+    if style.play_res_y != 1080 and style.play_res_y > 0:
+        return max(12, round(base_size * (float(style.play_res_y) / 1080.0)))
+    return base_size
+
+
+def _effective_outline_width(style: SubtitleStyle, base_outline: float) -> float:
+    """Scale nhe do day vien / dem hop nen theo PlayResY cho video doc."""
+    if style.play_res_y > style.play_res_x and base_outline > 0:
+        scale = min(1.45, max(1.0, (float(style.play_res_y) / 1080.0) * 0.78))
+        return round(base_outline * scale, 1)
+    return base_outline
+
+
 def _effective_max_chars(style: SubtitleStyle, base_landscape_chars: int = 46) -> int:
     """Tinh so ky tu toi da moi dong theo kich thuoc khung hinh that (ngang
-    1920x1080 hay doc 1080x1920), co chu va be rong hop chu (%).
+    1920x1080 hay doc 1080x1920), co chu thuc te va be rong hop chu (%).
     """
     clamped_width_pct = min(96.0, max(40.0, float(style.box_width_pct)))
     width_ratio = clamped_width_pct / 84.0
     landscape_limit = max(16, round(base_landscape_chars * width_ratio))
+    effective_fsize = _effective_font_size(style)
+    effective_outline = _effective_outline_width(style, float(style.outline_width))
     # Tren video doc (PlayResX < PlayResY, vd 1080x1920), uoc luong theo pixel thuc te
+    # (thuc do font Be Vietnam Pro / Arial bold tieng Viet: ~0.335 * font_size / ky tu)
     usable_px = float(style.play_res_x) * (clamped_width_pct / 100.0)
-    # Tru dem hop nen / vien de chu khong cham mep
-    usable_px = max(240.0, usable_px - max(40.0, float(style.outline_width) * 4.0))
-    char_px = max(12.0, float(style.font_size) * 0.56)
+    usable_px = max(240.0, usable_px - max(24.0, effective_outline * 2.0))
+    char_ratio = 0.39 if style.uppercase else 0.32
+    char_px = max(10.0, float(effective_fsize) * char_ratio)
     canvas_limit = max(16, int(usable_px / char_px))
     return min(landscape_limit, canvas_limit)
 
@@ -431,9 +460,14 @@ def _format_hormozi_chunk(
     return " ".join(parts)
 
 
-def _format_tech_text(text: str, highlight_bgr: str, primary_bgr: str) -> str:
+def _format_tech_text(
+    text: str,
+    highlight_bgr: str,
+    primary_bgr: str,
+    max_line_chars: int = 48,
+) -> str:
     """Nhan nhe cac thuat ngu viet tat / so lieu trong preset typewriter_tech."""
-    wrapped = _wrap_ass_lines(text, max_line_chars=48)
+    wrapped = _wrap_ass_lines(text, max_line_chars=max_line_chars)
     rendered_lines: list[str] = []
     for line in wrapped.split("\\N"):
         tokens: list[str] = []
@@ -537,6 +571,9 @@ def _build_ass_header(style: SubtitleStyle, animation: str) -> str:
         margin_l = side_margin
         margin_r = side_margin
 
+    effective_font_size = _effective_font_size(style)
+    effective_outline = _effective_outline_width(style, outline)
+
     return (
         "[Script Info]\n"
         "ScriptType: v4.00+\n"
@@ -547,9 +584,9 @@ def _build_ass_header(style: SubtitleStyle, animation: str) -> str:
         "OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, "
         "ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
         "Alignment, MarginL, MarginR, MarginV, Encoding\n"
-        f"Style: Default,{style.font},{style.font_size},{primary},{secondary},"
+        f"Style: Default,{style.font},{effective_font_size},{primary},{secondary},"
         f"{outline_color},{back_color},"
-        f"{bold},{italic_flag},0,0,100,100,{spacing:g},0,{border_style},{outline:g},{shadow:g},"
+        f"{bold},{italic_flag},0,0,100,100,{spacing:g},0,{border_style},{effective_outline:g},{shadow:g},"
         f"2,{margin_l},{margin_r},{margin_v},1\n\n"
         "[Events]\n"
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"
@@ -641,7 +678,12 @@ def _render_segment_events(
 
     if animation == "typewriter_tech":
         slide_start_y = min(style.play_res_y, pos_y + 24)
-        body = _format_tech_text(clean_text, highlight_bgr=highlight_bgr, primary_bgr=primary_bgr)
+        body = _format_tech_text(
+            clean_text,
+            highlight_bgr=highlight_bgr,
+            primary_bgr=primary_bgr,
+            max_line_chars=_effective_max_chars(style, base_landscape_chars=48),
+        )
         move_tag = f"{{\\an5\\move({pos_x},{slide_start_y},{pos_x},{pos_y},0,180)\\fad(120,80)}}"
         return [f"Dialogue: 0,{start_ts},{end_ts},Default,,0,0,0,,{move_tag}{body}"]
 
