@@ -36,6 +36,7 @@ from pipeline.pipeline_settings import PipelineConfig
 from worker.db.database_models import Job, JobStatus
 from worker.jobs.celery_app import celery_app
 from worker.jobs.job_repository import JobRepository
+from worker.jobs.schedule_repository import add_item
 from worker.voices.voice_repository import CustomVoiceRepository
 
 
@@ -132,11 +133,12 @@ def _resolve_input(job: Job, source: dict) -> Path:
             mb = input_path.stat().st_size / (1024 * 1024)
             print(f"[download] Dùng lại tệp video gốc đã lưu sẵn ({mb:.1f} MB), bỏ qua tải lại.")
         else:
+            input_path.parent.mkdir(exist_ok=True, parents=True)
             download_video(download["url"], download.get("quality", "best"), input_path)
 
     trim_seconds = source.get("trim_seconds")
     if trim_seconds:
-        trimmed = job_dir / f"_trimmed_{trim_seconds}s{input_path.suffix}"
+        trimmed = job_dir / f"_trimmed_{job.active_run_id}_{trim_seconds}s{input_path.suffix}"
         trim_media(input_path, trimmed, trim_seconds)
         return trimmed
     return input_path
@@ -147,7 +149,7 @@ def _cleanup_downloaded_input(job: Job) -> None:
     tao phien ban v2/v3 nhanh chong ma khong phai tai lai tu YouTube (xoa job se xoa ca thu muc).
     """
     job_dir = Path(job.output_dir).parent
-    for path in job_dir.glob("_trimmed_*"):
+    for path in job_dir.glob(f"_trimmed_{job.active_run_id}_*"):
         if path.is_file():
             with suppress(OSError):
                 path.unlink()
@@ -155,10 +157,6 @@ def _cleanup_downloaded_input(job: Job) -> None:
 
 class _JobCancelledError(RuntimeError):
     """Raised internally when a running job has been cancelled or deleted."""
-
-
-def _is_job_cancelled(job_dir: Path) -> bool:
-    return not job_dir.exists() or (job_dir / ".cancelled").exists()
 
 
 @celery_app.task(name="worker.jobs.job_tasks.process_video_job")
@@ -174,31 +172,34 @@ def process_video_job(job_id: str, options: dict | None = None) -> None:
         return
 
     job_dir = Path(job.output_dir).parent
-    if _is_job_cancelled(job_dir):
+    rid = process_video_job.request.id or job.active_run_id
+    if not rid or not repo.claim(job_id, rid):
         return
-    # Chan task cu / task bi Redis gui lai (redelivered) ghi de len job da DONE hoac dang chay
-    if job.status != JobStatus.QUEUED:
-        return
-    current_task_id = getattr(getattr(process_video_job, "request", None), "id", None)
-    active_task_file = job_dir / "active_task_id.txt"
-    if current_task_id and active_task_file.is_file():
-        with suppress(OSError):
-            expected_id = active_task_file.read_text(encoding="utf-8").strip()
-            if expected_id and expected_id != str(current_task_id):
-                return
+    log_dir = Path(job.output_dir) / "_logs"
+    beat = repo.heartbeat(job.id, rid)
+    pending = None
+
+    def cancelled():
+        current = repo.get(job_id)
+        return not current or current.active_run_id != rid or current.status != JobStatus.RUNNING
+
+    def finish(db):
+        finalize_active_version(job_dir, Path(job.output_dir), status="done")
+        if pending:
+            add_item(db, pending)
+
     job_started_at = time.monotonic()
     stage_state = {"name": "starting", "started_at": job_started_at}
 
-    repo.update_status(job_id, status=JobStatus.RUNNING, stage="starting")
     append_job_log(
-        job_dir,
+        log_dir,
         stage="starting",
         message=f"Bắt đầu xử lý tác vụ: {job.filename}",
         level="info",
     )
 
     def _guard_cancelled() -> None:
-        if _is_job_cancelled(job_dir):
+        if cancelled():
             raise _JobCancelledError("Tác vụ đã bị hủy hoặc xóa.")
 
     def on_stage(name: str) -> None:
@@ -208,35 +209,36 @@ def process_video_job(job_id: str, options: dict | None = None) -> None:
         if prev_name and prev_name != name:
             elapsed = now_m - stage_state["started_at"]
             append_job_log(
-                job_dir,
+                log_dir,
                 stage=prev_name,
                 message=f"Hoàn tất công đoạn '{stage_label_vi(prev_name)}' trong {elapsed:.1f}s.",
                 level="success",
             )
         stage_state["name"] = name
         stage_state["started_at"] = now_m
-        repo.update_status(job_id, status=JobStatus.RUNNING, stage=name)
+        if not repo.update_status(job_id, status=JobStatus.RUNNING, stage=name, run_id=rid):
+            raise _JobCancelledError()
         append_job_log(
-            job_dir,
+            log_dir,
             stage=name,
             message=f"Đang chạy công đoạn: {stage_label_vi(name)}...",
             level="info",
         )
 
     try:
-        with capture_job_stdout(job_dir, lambda: stage_state["name"]):
+        with capture_job_stdout(log_dir, lambda: stage_state["name"]):
             config = PipelineConfig.from_env()
             source = options.get("source") or {}
             downloaded_source = source.get("input_mode") == "download"
             if downloaded_source:
                 on_stage("download")
                 dl_url = (source.get("download") or {}).get("url", "")
-                append_job_log(job_dir, "download", f"Đang tải video từ: {dl_url}")
+                append_job_log(log_dir, "download", f"Đang tải video từ: {dl_url}")
             input_path = _resolve_input(job, source)
             if downloaded_source and input_path.is_file():
                 mb = input_path.stat().st_size / (1024 * 1024)
                 append_job_log(
-                    job_dir,
+                    log_dir,
                     "download",
                     f"Đã chuẩn bị tệp đầu vào: {input_path.name} ({mb:.1f} MB)",
                     level="success",
@@ -251,7 +253,7 @@ def process_video_job(job_id: str, options: dict | None = None) -> None:
             )
             src_lang_label = forced_language or "Tự nhận diện"
             append_job_log(
-                job_dir,
+                log_dir,
                 stage_state["name"],
                 f"Chế độ: {execution_mode}{device_desc} · Ngôn ngữ nguồn: {src_lang_label}",
             )
@@ -274,7 +276,7 @@ def process_video_job(job_id: str, options: dict | None = None) -> None:
             )
             segments, detected_language = pipeline.run(input_path, on_stage=on_stage)
             append_job_log(
-                job_dir,
+                log_dir,
                 stage_state["name"],
                 f"Đã trích xuất {len(segments)} đoạn lời thoại (ngôn ngữ: {detected_language}).",
                 level="success",
@@ -296,7 +298,7 @@ def process_video_job(job_id: str, options: dict | None = None) -> None:
                 try:
                     on_stage("translate")
                     append_job_log(
-                        job_dir,
+                        log_dir,
                         "translate",
                         f"Đang dịch {len(segments)} đoạn thoại "
                         f"({detected_language} → {dubbing['target_language']}) bằng Gemini...",
@@ -313,7 +315,7 @@ def process_video_job(job_id: str, options: dict | None = None) -> None:
                         max_lines=int(translation.get("max_lines", 2)),
                     )
                     append_job_log(
-                        job_dir,
+                        log_dir,
                         "translate",
                         f"Đã dịch và xuất phụ đề {len(translated)} đoạn thoại "
                         f"sang '{dubbing['target_language']}'.",
@@ -338,7 +340,7 @@ def process_video_job(job_id: str, options: dict | None = None) -> None:
                         )
                     )
                     append_job_log(
-                        job_dir,
+                        log_dir,
                         "dub",
                         f"Cấu hình lồng tiếng: giọng={dub_opts.voice or 'mặc định'}, "
                         f"hardsub={hardsub_desc}, nhạc nền={bgm_desc}, "
@@ -352,14 +354,14 @@ def process_video_job(job_id: str, options: dict | None = None) -> None:
                         out_dir=out_dir,
                         stem=stem,
                         options=dub_opts,
-                        cancel_check=lambda: _is_job_cancelled(job_dir),
+                        cancel_check=cancelled,
                         on_bgm_stage=lambda: on_stage("bgm"),
                     )
                     _guard_cancelled()
                     if dubbed_video.is_file():
                         out_mb = dubbed_video.stat().st_size / (1024 * 1024)
                         append_job_log(
-                            job_dir,
+                            log_dir,
                             "dub",
                             f"Đã xuất tệp kết quả: {dubbed_video.name} ({out_mb:.1f} MB).",
                             level="success",
@@ -393,19 +395,20 @@ def process_video_job(job_id: str, options: dict | None = None) -> None:
                         caption = tk.get("title") or generate_tiktok_caption(
                             "\n".join(seg.text for seg in translated), fallback_title=stem
                         )
-                        create_schedule(
+                        pending = create_schedule(
                             dubbed_video,
                             datetime.now(UTC),
                             caption=caption,
                             job_id=job_id,
                             kind="auto",
+                            persist=False,
                             version=(options.get("meta") or {}).get("version", 1),
                             convert_vertical=bool(tk.get("convert_vertical")),
                         )
-                        append_job_log(job_dir, "tiktok", "Đã xếp lịch gửi hộp thư.")
+                        append_job_log(log_dir, "tiktok", "Đã xếp lịch gửi hộp thư.")
                     except Exception as exc:
                         append_job_log(
-                            job_dir, "tiktok", f"Chưa gửi được vào hộp thư: {exc}", level="error"
+                            log_dir, "tiktok", f"Chưa gửi được vào hộp thư: {exc}", level="error"
                         )
 
             _guard_cancelled()
@@ -413,32 +416,28 @@ def process_video_job(job_id: str, options: dict | None = None) -> None:
             last_elapsed = time.monotonic() - stage_state["started_at"]
             last_label = stage_label_vi(stage_state["name"])
             append_job_log(
-                job_dir,
+                log_dir,
                 stage_state["name"],
                 f"Hoàn tất công đoạn '{last_label}' trong {last_elapsed:.1f}s.",
                 level="success",
             )
             mins, secs = divmod(int(total_elapsed), 60)
             append_job_log(
-                job_dir,
+                log_dir,
                 "done",
                 f"Hoàn thành toàn bộ tác vụ trong {mins}p {secs}s.",
                 level="success",
             )
-            repo.update_status(job_id, status=JobStatus.DONE, stage="done")
-            finalize_active_version(job_dir, out_dir, status="done")
-    except _JobCancelledError:
-        if job_dir.exists():
-            append_job_log(
-                job_dir,
-                stage_state["name"],
-                "Đã dừng tác vụ theo yêu cầu hủy.",
-                level="warn",
+            repo.update_status(
+                job_id, status=JobStatus.DONE, stage="done", run_id=rid, before_commit=finish
             )
+    except _JobCancelledError:
         return
     except Exception as exc:
+        if cancelled():
+            return
         append_job_log(
-            job_dir,
+            log_dir,
             stage_state["name"],
             f"Tác vụ thất bại: {exc}",
             level="error",
@@ -446,12 +445,14 @@ def process_video_job(job_id: str, options: dict | None = None) -> None:
         repo.update_status(
             job_id,
             status=JobStatus.FAILED,
+            run_id=rid,
             stage=None,
             error_message=f"Tác vụ xử lý thất bại: {exc}",
         )
-        finalize_active_version(job_dir, Path(job.output_dir), status="failed")
+
         raise
     finally:
+        beat.set()
         source = options.get("source") or {}
         if source.get("input_mode") == "download":
             _cleanup_downloaded_input(job)

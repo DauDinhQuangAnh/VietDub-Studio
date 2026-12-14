@@ -2,7 +2,7 @@
 
 Khi nguoi dung chinh sua cau hinh va tao lai 1 video:
 - Phien ban hien tai (vd. v1) duoc luu nguyen ven vao `storage/<job_id>/versions/v1/`
-  (gom `job_config.json`, `job_logs.jsonl`, va toan bo `output/*` tru `tts_cache/`).
+  (gom `job_config.json`, `job_logs.jsonl`, va ten thu muc output bat bien).
 - Cung `job_id` do se chay lai voi cau hinh moi thanh `v2` (khong sinh job rac trung
   lap tren Bang dieu khien), dong thoi ghi lich su cac diem khac biet (diff) giua cac
   phien ban de nguoi dung doi chieu, nghe/xem lai v1 va v2 ngay trong 1 man hinh.
@@ -30,7 +30,6 @@ from pipeline.application.job_logger import JOB_LOGS_FILENAME
 
 VERSIONS_DIRNAME = "versions"
 VERSIONS_MANIFEST_FILENAME = "versions.json"
-_SKIP_OUTPUT_ENTRIES = {"tts_cache", "_work"}
 _LOCK = threading.Lock()
 
 
@@ -89,37 +88,6 @@ def _has_output_video(output_dir: Path) -> bool:
     )
 
 
-def _copy_output_files(src_output: Path, dst_output: Path) -> None:
-    """Copy cac tep ket qua (mp4, phu de, quality_report...) tru thu muc tam/cache."""
-    dst_output.mkdir(parents=True, exist_ok=True)
-    if not src_output.is_dir():
-        return
-    for item in src_output.iterdir():
-        if item.name in _SKIP_OUTPUT_ENTRIES:
-            continue
-        target = dst_output / item.name
-        if item.is_file():
-            shutil.copy2(item, target)
-        elif item.is_dir():
-            if target.exists():
-                shutil.rmtree(target, ignore_errors=True)
-            shutil.copytree(item, target)
-
-
-def _clear_active_outputs(output_dir: Path) -> None:
-    """Xoa ket qua cu trong output/ truoc khi chay phien ban moi, nhung giu lai tts_cache/."""
-    if not output_dir.is_dir():
-        return
-    for item in output_dir.iterdir():
-        if item.name == "tts_cache":
-            continue
-        if item.is_file():
-            with suppress(OSError):
-                item.unlink()
-        elif item.is_dir():
-            shutil.rmtree(item, ignore_errors=True)
-
-
 def _snapshot_active_to_version(job_dir: Path, output_dir: Path, version: int) -> None:
     """Sao luu cau hinh, log va tep dau ra cua phien ban hien tai vao versions/v{version}/."""
     vdir = version_dir(job_dir, version)
@@ -130,7 +98,7 @@ def _snapshot_active_to_version(job_dir: Path, output_dir: Path, version: int) -
     log_src = job_dir / JOB_LOGS_FILENAME
     if log_src.is_file():
         shutil.copy2(log_src, vdir / JOB_LOGS_FILENAME)
-    _copy_output_files(output_dir, vdir / "output")
+    (vdir / "output_dir.txt").write_text(output_dir.name, encoding="utf-8")
 
 
 def compute_config_changes(
@@ -302,8 +270,7 @@ def prepare_new_job_version(
         manifest.sort(key=lambda item: int(item.get("version") or 1))
         _write_manifest(job_dir, manifest)
 
-        # 3. Don output active (giu tts_cache) & xoa log cu cua ban truoc (da luu trong versions/vN)
-        _clear_active_outputs(output_dir)
+        # 3. xoa log cu cua ban truoc (da luu trong versions/vN)
         active_log = job_dir / JOB_LOGS_FILENAME
         if active_log.is_file():
             with suppress(OSError):
@@ -323,7 +290,6 @@ def finalize_active_version(job_dir: Path, output_dir: Path, *, status: str) -> 
         if not manifest and active_ver <= 1:
             # Job chi co v1: chua can tao ban sao thua trong versions/, se snapshot khi co v2
             return
-        _snapshot_active_to_version(job_dir, output_dir, active_ver)
         quality = read_quality_report(output_dir)
         cfg = read_job_config(job_dir)
         for item in manifest:
@@ -349,7 +315,13 @@ def resolve_version_paths(
     vdir = version_dir(job_dir, version)
     if not vdir.is_dir():
         raise FileNotFoundError(f"Không tìm thấy phiên bản v{version}.")
-    return version, vdir, vdir / "output", vdir / JOB_CONFIG_FILENAME
+    marker = vdir / "output_dir.txt"
+    archived = vdir / "output"
+    if marker.is_file():
+        name = marker.read_text(encoding="utf-8")
+        if name.startswith("output") and Path(name).name == name:
+            archived = job_dir / name
+    return version, vdir, archived, vdir / JOB_CONFIG_FILENAME
 
 
 def list_job_versions(

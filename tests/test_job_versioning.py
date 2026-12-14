@@ -81,13 +81,11 @@ def test_in_place_versioning_snapshots_v1_and_creates_v2(tmp_path: Path) -> None
     assert updated["meta"]["version"] == 2
     assert get_active_version_number(job_dir) == 2
     assert get_version_count(job_dir) == 2
-    # v1 archived safely, tts_cache preserved, active outputs cleared for v2
-    assert (
-        job_dir / "versions" / "v1" / "output" / "demo.vi.dubbed.mp4"
-    ).read_bytes() == b"v1-video-bytes"
+    assert (out_dir / "demo.vi.dubbed.mp4").read_bytes() == b"v1-video-bytes"
     assert (out_dir / "tts_cache" / "cached.wav").exists()
-    assert not (out_dir / "demo.vi.dubbed.mp4").exists()
-
+    assert not (job_dir / "versions" / "v1" / "output").exists()
+    out_dir = job_dir / "output_v2"
+    out_dir.mkdir()
     # Simulate v2 finishing
     (out_dir / "demo.vi.dubbed.mp4").write_bytes(b"v2-video-bytes")
     finalize_active_version(job_dir, out_dir, status="done")

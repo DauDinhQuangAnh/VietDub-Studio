@@ -299,6 +299,10 @@ def test_06_07_selected_version(client, monkeypatch):
     (out / name).write_bytes(b"v1")
     (out / "video.en.txt").write_text("one")
     assert client.post(f"/api/jobs/{jid}/rerun").status_code == 200
+    from pathlib import Path
+
+    out = Path(api_db.job_repo().get(jid).output_dir)
+    out.mkdir(exist_ok=True)
     (out / name).write_bytes(b"v2")
     (out / "video.en.txt").write_text("two")
     monkeypatch.setattr(tiktok_routes, "generate_tiktok_caption", lambda text, **kw: text)

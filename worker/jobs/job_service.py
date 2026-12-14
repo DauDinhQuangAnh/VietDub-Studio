@@ -10,9 +10,10 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from api.database import job_repo
 from pipeline.infrastructure.media_downloader import sanitize_filename
 from worker.config import AppConfig
+from worker.db.database_models import JobStatus
+from worker.jobs.job_repository import JobRepository
 from worker.jobs.job_tasks import process_video_job
 
 DOWNLOAD_QUALITIES = {"best", "1080p", "720p", "480p"}
@@ -87,19 +88,13 @@ def create_download_job(
     quality: str = "best",
     options: dict[str, Any] | None = None,
     enqueue_task=process_video_job,
-    job_repo_factory=job_repo,
+    job_repo_factory=JobRepository,
 ) -> str:
     """Create and enqueue a URL-based pipeline job.
 
     This intentionally returns only the job id.  Callers that need more detail
     can read the job from JobRepository, keeping this adapter surface tiny.
 
-    Uses `api.database.job_repo` (the same cached session-factory singleton the
-    FastAPI api uses) instead of instantiating `JobRepository()` directly
-    - the latter calls `make_session_factory()` internally, which opens a
-    brand new SQLAlchemy engine/connection pool on every call. Since the
-    Telegram bot lives in a long-running polling loop and calls this once per
-    confirmed download, that would leak a new unclosed pool per job.
     """
     if quality not in DOWNLOAD_QUALITIES:
         raise JobCreationError("Chất lượng tải video không hợp lệ.")
@@ -119,11 +114,28 @@ def create_download_job(
     source["download"] = {"url": url, "quality": quality, "title": title}
 
     write_job_config(job_dir, job_options)
-    job_repo_factory().create(
+    repo = job_repo_factory()
+    job = repo.create(
+        options=job_options,
         filename=filename,
         input_path=input_path,
         output_dir=job_dir / "output",
         job_id=job_id,
     )
-    enqueue_task.delay(job_id, job_options)
+    dispatch(repo, enqueue_task, job_dir, job.id, job.active_run_id, job_options)
     return job_id
+
+
+def dispatch(repo, task, folder, jid, rid, options):
+    try:
+        (folder / "active_task_id.txt").write_text(rid, encoding="utf-8")
+        task.apply_async(args=(jid, options), task_id=rid)
+    except Exception:
+        repo.update_status(
+            jid,
+            JobStatus.FAILED,
+            error_message="Lỗi gửi hàng đợi.",
+            run_id=rid,
+            expected=[JobStatus.QUEUED],
+        )
+        raise

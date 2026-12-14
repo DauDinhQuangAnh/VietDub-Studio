@@ -68,20 +68,14 @@ _INTERNAL_SUFFIXES = (".source_language.txt",)
 _INTERNAL_FILES = {QUALITY_REPORT_FILENAME}
 _VIDEO_SUFFIXES = {".mp4", ".mkv", ".mov", ".webm"}
 _DOWNLOAD_QUALITIES = {"best", "1080p", "720p", "480p"}
-_ACTIVE_TASK_FILE = "active_task_id.txt"
-_CANCEL_MARKER_FILE = ".cancelled"
 
 
-def _dispatch_video_job(job_dir: Path, job_id: str, options: dict) -> None:
-    with suppress(OSError):
-        (job_dir / _CANCEL_MARKER_FILE).unlink(missing_ok=True)
-    task_id = str(uuid.uuid4())
+def _dispatch_video_job(job_dir, job_id, rid, options):
+    from worker.jobs.job_service import dispatch
+
     try:
-        (job_dir / _ACTIVE_TASK_FILE).write_text(task_id, encoding="utf-8")
-        process_video_job.apply_async(args=(job_id, options), task_id=task_id)
+        dispatch(job_repo(), process_video_job, job_dir, job_id, rid, options)
     except Exception as exc:
-        if _get_job(job_id).status == JobStatus.QUEUED:
-            job_repo().update_status(job_id, JobStatus.FAILED, error_message="Lỗi gửi hàng đợi.")
         raise HTTPException(
             503, "Không gửi được tác vụ. Kiểm tra hàng đợi trước khi thử lại."
         ) from exc
@@ -113,15 +107,7 @@ def _protect_schedules(job_id, folder, deleting=False):
             raise HTTPException(409, "Tác vụ còn lịch chờ. Hãy hủy hoặc đối soát lịch trước.")
 
 
-def _revoke_active_job_task(job_dir: Path) -> None:
-    if job_dir.exists():
-        with suppress(OSError):
-            (job_dir / _CANCEL_MARKER_FILE).write_text("1", encoding="utf-8")
-    task_file = job_dir / _ACTIVE_TASK_FILE
-    task_id = ""
-    if task_file.is_file():
-        with suppress(OSError):
-            task_id = task_file.read_text(encoding="utf-8").strip()
+def _revoke_active_job_task(task_id):
     if task_id:
         with suppress(Exception):
             celery_app.control.revoke(task_id, terminate=True, signal="SIGTERM")
@@ -169,6 +155,7 @@ def _create_job_from_options(
     bgm_upload: UploadFile | None = None,
 ) -> Job:
     options = _safe_options(options)
+    options["meta"] = {**(options.get("meta") or {}), "version": 1}
     job_id = str(uuid.uuid4())
     job_dir = AppConfig.from_env().storage_dir / job_id
     job_dir.mkdir(parents=True, exist_ok=True)
@@ -220,12 +207,13 @@ def _create_job_from_options(
 
     _write_job_config(job_dir, options)
     job = job_repo().create(
+        options=options,
         filename=filename,
         input_path=input_path,
         output_dir=job_dir / "output",
         job_id=job_id,
     )
-    _dispatch_video_job(job_dir, job.id, options)
+    _dispatch_video_job(job_dir, job.id, job.active_run_id, options)
     return job
 
 
@@ -353,8 +341,8 @@ def get_job_quality(job_id: str, version: int | None = Query(default=None)) -> d
 @router.get("/{job_id}/logs")
 def get_job_logs(job_id: str, version: int | None = Query(default=None)) -> dict:
     job = _get_job(job_id)
-    _, root_dir, _, _ = _resolve_job_version_dirs(job, version)
-    return read_job_logs(root_dir)
+    _, root_dir, out, _ = _resolve_job_version_dirs(job, version)
+    return read_job_logs(out / "_logs" if (out / "_logs").is_dir() else root_dir)
 
 
 @router.get("/{job_id}/config", response_model=JobConfigOut)
@@ -429,7 +417,7 @@ def _start_new_version_in_place(job: Job, edited_options: dict) -> JobOut:
     prev_cfg = read_job_config(job_dir) or {}
     prev_dl = (prev_cfg.get("source") or {}).get("download") or {}
 
-    _protect_schedules(job.id, Path(job.output_dir))
+    input_path = Path(job.input_path)
     options = _safe_options(edited_options)
     source = dict(options.get("source") or {})
     download = (
@@ -441,12 +429,11 @@ def _start_new_version_in_place(job: Job, edited_options: dict) -> JobOut:
         if quality not in _DOWNLOAD_QUALITIES:
             raise HTTPException(status_code=400, detail="Chất lượng tải video không hợp lệ.")
         new_url = str(download["url"]).strip()
-        # Neu doi URL hoac doi chat luong -> xoa tep cache cu de worker tai ban moi
+        # A different source must never overwrite a previous run.
         if new_url != str(prev_dl.get("url") or "").strip() or quality != str(
             prev_dl.get("quality") or "best"
         ):
-            with suppress(OSError):
-                Path(job.input_path).unlink(missing_ok=True)
+            input_path = job_dir / ("source_" + uuid.uuid4().hex) / job.filename
         source["input_mode"] = "download"
         source["download"] = {
             "url": new_url,
@@ -467,16 +454,23 @@ def _start_new_version_in_place(job: Job, edited_options: dict) -> JobOut:
         source.pop("download", None)
         options["source"] = source
 
-    _, updated_options = prepare_new_job_version(
-        job_dir,
-        Path(job.output_dir),
-        current_status=job.status.value,
-        current_created_at=job.created_at,
-        filename=job.filename,
-        new_options=options,
-    )
-    job_repo().reset_for_run(job.id)
-    _dispatch_video_job(job_dir, job.id, updated_options)
+    def prepare(version):
+        if get_active_version_number(job_dir) != version - 1:
+            raise HTTPException(409, "Lịch sử phiên bản chưa đồng bộ.")
+        _, updated = prepare_new_job_version(
+            job_dir,
+            Path(job.output_dir),
+            current_status=job.status.value,
+            current_created_at=job.created_at,
+            filename=job.filename,
+            new_options=options,
+        )
+        return updated
+
+    run = job_repo().reserve(job, options, prepare, input_path)
+    if not run:
+        raise HTTPException(409, "Đã có lượt chạy mới.")
+    _dispatch_video_job(job_dir, job.id, run.id, run.config)
     refreshed = _get_job(job.id)
     return JobOut.from_job(refreshed)
 
@@ -492,15 +486,13 @@ def recreate_job_with_config(job_id: str, body: RecreateJobIn) -> JobOut:
 def cancel_job(job_id: str) -> JobOut:
     """Huy tac vu dang cho / dang chay ngay lap tuc va giai phong worker."""
     job = _get_job(job_id)
-    job_dir = Path(job.output_dir).parent
-    _revoke_active_job_task(job_dir)
-    if job.status in (JobStatus.QUEUED, JobStatus.RUNNING):
-        job_repo().update_status(
-            job.id,
-            status=JobStatus.FAILED,
-            stage=None,
-            error_message="Đã hủy tác vụ theo yêu cầu người dùng.",
-        )
+    if job_repo().update_status(
+        job.id,
+        JobStatus.FAILED,
+        run_id=job.active_run_id,
+        error_message="Đã hủy tác vụ theo yêu cầu người dùng.",
+    ):
+        _revoke_active_job_task(job.active_run_id)
     return JobOut.from_job(_get_job(job.id))
 
 
@@ -509,9 +501,11 @@ def delete_job(job_id: str) -> dict:
     job = _get_job(job_id)
     job_dir = Path(job.output_dir).parent
     _protect_schedules(job.id, job_dir, deleting=True)
-    _revoke_active_job_task(job_dir)
+    if not job_repo().delete(job.id, job.active_run_id):
+        raise HTTPException(409, "Tác vụ hoặc lịch đã thay đổi.")
+    if job.status in (JobStatus.RUNNING, JobStatus.QUEUED):
+        _revoke_active_job_task(job.active_run_id)
     shutil.rmtree(job_dir, ignore_errors=True)
-    job_repo().delete(job.id)
     return {"deleted": job_id}
 
 

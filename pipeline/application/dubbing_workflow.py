@@ -679,7 +679,11 @@ def dub_and_export(
     options = options or DubRenderOptions()
     segment_dir = work_dir / f"dub_{target_language}_segments"
     segment_dir.mkdir(parents=True, exist_ok=True)
-    cache_dir = work_dir.parent / "tts_cache"
+    cache_dir = (
+        work_dir.parent.parent / "output"
+        if work_dir.parent.name.startswith("output_")
+        else work_dir.parent
+    ) / "tts_cache"
     cache_dir.mkdir(parents=True, exist_ok=True)
 
     use_cloned_voice = options.custom_voice_ref_audio is not None

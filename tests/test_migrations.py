@@ -2,14 +2,22 @@
 tao du bang tren DB moi, idempotent khi chay lai, va "nhan nuoi" duoc DB co
 san do create_all tao truoc khi du an co Alembic (kich ban may dev that)."""
 
+import os
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
 from pathlib import Path
 
+import pytest
 import sqlalchemy as sa
 from alembic import command
 from alembic.config import Config
 
 from api.main import _run_database_migrations
-from worker.db.database_models import Base
+from pipeline.application import schedule_manager as sm
+from worker.db.database import make_session_factory
+from worker.db.database_models import Base, Job, JobRun, JobStatus, Schedule
+from worker.jobs.job_repository import JobRepository
+from worker.jobs.schedule_repository import ScheduleStore, import_legacy
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -136,7 +144,7 @@ def test_api_startup_applies_migrations_to_sqlite(tmp_path, monkeypatch):
             version = connection.exec_driver_sql(
                 "SELECT version_num FROM alembic_version"
             ).scalar_one()
-        assert version == "0002_remove_auth"
+        assert version == "0003_runs"
     finally:
         engine.dispose()
 
@@ -149,3 +157,72 @@ def test_api_startup_creates_missing_sqlite_parent_directory(tmp_path, monkeypat
     _run_database_migrations()
 
     assert database_path.exists()
+
+
+@pytest.fixture(params=["sqlite"] + (["postgres"] if os.getenv("TEST_POSTGRES_URL") else []))
+def migrated(request, tmp_path, monkeypatch):
+    url = (
+        os.environ["TEST_POSTGRES_URL"]
+        if request.param == "postgres"
+        else _sqlite_url(tmp_path, "atomic.db")
+    )
+    _upgrade_head(url, monkeypatch)
+    factory = make_session_factory(url)
+    monkeypatch.setattr(sm, "_store", ScheduleStore(lambda: factory))
+    yield factory
+    factory.kw["bind"].dispose()
+
+
+def test_import_twice(migrated, tmp_path):
+    queue = tmp_path / "legacy.json"
+    queue.write_text('[{"id":"import-old","status":"pending","scheduled_at":"2020-01-01"}]')
+
+    def check():
+        import_legacy(migrated, queue)
+        with migrated() as db:
+            assert db.get(Schedule, "import-old").status == "held"
+            return db.scalar(sa.select(sa.func.count()).select_from(JobRun))
+
+    assert check() == check()
+    with migrated() as db:
+        assert not db.scalar(sa.select(Job.id).where(Job.active_run_id.is_(None)))
+
+
+def test_14_15_16_17_duplicate_or_expired_run(migrated, tmp_path):
+    repo = JobRepository(migrated)
+    job = repo.create("a", tmp_path / "a", tmp_path / "out")
+    rid = job.active_run_id
+    with ThreadPoolExecutor(2) as pool:
+        assert sum(pool.map(lambda _: repo.claim(job.id, rid), range(2))) == 1
+        assert repo.update_status(job.id, JobStatus.FAILED, run_id=rid)
+        runs = list(pool.map(lambda _: repo.reserve(job, {}), range(2)))
+    (new,) = filter(None, runs)
+    assert new.version == 2 and new.output_dir != job.output_dir
+    assert not repo.claim(job.id, rid)
+    assert not repo.update_status(
+        job.id, JobStatus.DONE, run_id=rid, before_commit=lambda _: pytest.fail("late publish")
+    )
+    assert repo.claim(job.id, new.id)
+    with migrated.begin() as db:
+        db.get(Job, job.id).updated_at = datetime.utcnow() - timedelta(hours=3)
+    assert repo.recover() >= 1
+    assert repo.get(job.id).status == JobStatus.FAILED and repo.recover() == 0
+    assert repo.delete(job.id)
+
+
+def test_12_interrupted_send_only_polls(migrated, tmp_path, monkeypatch):
+    import uuid
+
+    row = sm.create_schedule(tmp_path / "clip.mp4", datetime.now(), caption=str(uuid.uuid4()))
+    with ThreadPoolExecutor(2) as pool:
+        leases = list(pool.map(lambda _: sm._store.claim(row), range(2)))
+    (lease,) = filter(None, leases)
+    sid = row["id"]
+    sm._store.update(sid, lease, {"publish_id": "remote"})
+    with migrated.begin() as db:
+        db.get(Schedule, sid).updated_at = datetime.utcnow() - timedelta(hours=1)
+    monkeypatch.setattr(sm, "publish_video_to_tiktok", lambda **kw: pytest.fail("duplicate"))
+    monkeypatch.setattr(sm, "fetch_publish_status", lambda pid: {"status": "SEND_TO_USER_INBOX"})
+    assert sm.run_due_schedules(only_id=sid)[0]["status"] == "done"
+    assert not sm.run_due_schedules(only_id=sid)
+    assert sm.delete_schedule(sid)

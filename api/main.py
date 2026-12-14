@@ -40,9 +40,11 @@ def _run_database_migrations() -> None:
 
 def _scheduler_loop(stop_event: threading.Event) -> None:
     from pipeline.application.schedule_manager import run_due_schedules
+    from worker.jobs.job_repository import JobRepository
 
     while not stop_event.wait(15.0):
         try:
+            JobRepository().recover()
             run_due_schedules()
         except Exception as exc:
             print(f"[scheduler] Lỗi kiểm tra lịch đăng: {exc}")
@@ -50,7 +52,11 @@ def _scheduler_loop(stop_event: threading.Event) -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    from worker.db.database import get_session_factory
+    from worker.jobs.schedule_repository import import_legacy
+
     _run_database_migrations()
+    import_legacy(get_session_factory())
     stop_event = threading.Event()
     sched_thread = threading.Thread(
         target=_scheduler_loop, args=(stop_event,), daemon=True, name="vietdub-scheduler"

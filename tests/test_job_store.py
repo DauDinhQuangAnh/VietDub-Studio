@@ -13,7 +13,11 @@ from worker.jobs.job_repository import JobRepository
 
 
 def _make_repo() -> JobRepository:
-    return JobRepository(session_factory=make_session_factory("sqlite:///:memory:"))
+    from worker.db.database_models import Base
+
+    factory = make_session_factory("sqlite:///:memory:")
+    Base.metadata.create_all(factory.kw["bind"])
+    return JobRepository(session_factory=factory)
 
 
 def test_create_and_get_job():
@@ -83,8 +87,8 @@ def test_default_database_is_a_persistent_sqlite_file(tmp_path, monkeypatch):
     factory = make_session_factory()
     engine = factory.kw["bind"]
     try:
+        assert sa.inspect(engine).get_table_names() == []
         assert database_path.exists()
-        assert {"jobs", "custom_voices"} <= set(sa.inspect(engine).get_table_names())
     finally:
         engine.dispose()
 

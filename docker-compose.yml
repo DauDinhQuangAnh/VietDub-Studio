@@ -40,6 +40,12 @@ services:
       - postgres
       - redis
 
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health',timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+
   celery_worker:
     image: vietdub-studio-backend:latest
     build:
@@ -69,8 +75,12 @@ services:
       - ./storage:/app/storage
       - hf_cache:/root/.cache/huggingface
     depends_on:
-      - postgres
-      - redis
+      postgres:
+        condition: service_started
+      redis:
+        condition: service_started
+      api:
+        condition: service_healthy
 
   web:
     build:

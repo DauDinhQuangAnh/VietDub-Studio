@@ -6,13 +6,13 @@ from collections.abc import Callable, Sequence
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from worker.db.database import make_session_factory
+from worker.db.database import get_session_factory
 from worker.db.database_models import CustomVoice
 
 
 class CustomVoiceRepository:
     def __init__(self, session_factory: Callable[[], Session] | None = None):
-        self._session_factory = session_factory or make_session_factory()
+        self._session_factory = session_factory or get_session_factory()
 
     def create(self, name: str, ref_audio_path: str) -> CustomVoice:
         with self._session_factory() as session:

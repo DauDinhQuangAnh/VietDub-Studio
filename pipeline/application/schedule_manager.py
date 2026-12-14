@@ -3,7 +3,7 @@
 Ho tro:
 - Len lich dang 1 video hoac tu dong chia video dai thanh nhieu phan (vd. 10p -> 2 phan x 5p)
   va rai deu thoi gian dang cach nhau N phut/gio/ngay.
-- Luu ben vung vao `storage/schedule_queue.json` (an toan da luong, khong mat khi restart).
+- Production uses an injected DB store. Explicit queue files support offline tools.
 - Chay tu dong moi 15 giay trong background scheduler hoac goi truc tiep `run_due_schedules()`.
 """
 
@@ -26,6 +26,12 @@ from pipeline.infrastructure.tiktok_publisher import (
 from pipeline.infrastructure.video_splitter import split_video_into_parts
 
 _LOCK = threading.Lock()
+_store = None
+
+
+def set_store(store):
+    global _store
+    _store = store
 
 
 def default_schedule_file() -> Path:
@@ -62,9 +68,11 @@ def _save_items(queue_file: Path, items: list[dict[str, Any]]) -> None:
 
 
 def list_schedules(queue_file: Path | None = None) -> list[dict[str, Any]]:
-    qf = queue_file or default_schedule_file()
-    with _LOCK:
-        items = _load_items(qf)
+    if queue_file is None and _store:
+        items = _store.list()
+    else:
+        with _LOCK:
+            items = _load_items(queue_file or default_schedule_file())
     return sorted(items, key=lambda it: it.get("scheduled_at", ""))
 
 
@@ -81,6 +89,7 @@ def create_schedule(
     queue_file: Path | None = None,
     version: int | None = None,
     kind: str = "schedule",
+    persist=True,
 ) -> dict[str, Any]:
     qf = queue_file or default_schedule_file()
     dt = parse_iso_datetime(scheduled_at) if isinstance(scheduled_at, str) else scheduled_at
@@ -108,6 +117,11 @@ def create_schedule(
         "tiktok_status": None,
         "error": None,
     }
+    if not persist:
+        return item
+    if queue_file is None and _store:
+        _store.insert(item)
+        return item
     with _LOCK:
         items = _load_items(qf)
         items.append(item)
@@ -116,6 +130,8 @@ def create_schedule(
 
 
 def delete_schedule(schedule_id: str, queue_file: Path | None = None) -> bool:
+    if queue_file is None and _store:
+        return _store.delete(schedule_id)
     qf = queue_file or default_schedule_file()
     with _LOCK:
         items = _load_items(qf)
@@ -205,7 +221,9 @@ def publish_state(mode: str, remote: str) -> str:
     return "unknown"
 
 
-def _update(qf, item_id, fields):
+def _update(qf, item_id, fields, lease):
+    if lease:
+        return _store.update(item_id, lease, fields)
     with _LOCK:
         items = _load_items(qf)
         for row in items:
@@ -223,7 +241,10 @@ def run_due_schedules(now=None, dry_run=False, queue_file=None, poll_status=True
     if current.tzinfo is None:
         current = current.replace(tzinfo=_now_local().tzinfo)
     executed = []
-    for row in list_schedules(qf):
+    store = _store if queue_file is None else None
+    if store:
+        store.recover()
+    for row in list_schedules(queue_file):
         if only_id and row["id"] != only_id:
             continue
         due = parse_iso_datetime(row["scheduled_at"])
@@ -233,13 +254,19 @@ def run_due_schedules(now=None, dry_run=False, queue_file=None, poll_status=True
         if row["status"] != "pending" and (not pid or dry_run):
             continue
         sid = row["id"]
-        with _LOCK:
-            items = _load_items(qf)
-            target = next((r for r in items if r["id"] == sid), None)
-            if not target or target["status"] != row["status"]:
+        lease = None
+        if store:
+            lease = store.claim(row)
+            if not lease:
                 continue
-            target["status"] = "running"
-            _save_items(qf, items)
+        else:
+            with _LOCK:
+                items = _load_items(qf)
+                target = next((r for r in items if r["id"] == sid), None)
+                if not target or target["status"] != row["status"]:
+                    continue
+                target["status"] = "running"
+                _save_items(qf, items)
         fields = {
             "executed_at": row.get("executed_at") or current.isoformat(timespec="seconds"),
             "lag_seconds": row.get("lag_seconds")
@@ -261,8 +288,8 @@ def run_due_schedules(now=None, dry_run=False, queue_file=None, poll_status=True
                 if not pid:
                     sending = True
 
-                    def record_id(value, item_id=sid):
-                        _update(qf, item_id, {"publish_id": value})
+                    def record_id(value, item_id=sid, lease=lease):
+                        _update(qf, item_id, {"publish_id": value}, lease)
 
                     result = publish_video_to_tiktok(
                         video_path=path,
@@ -273,7 +300,7 @@ def run_due_schedules(now=None, dry_run=False, queue_file=None, poll_status=True
                         on_initialized=record_id,
                     )
                     pid = result["publish_id"]
-                    _update(qf, sid, {"publish_id": pid})
+                    _update(qf, sid, {"publish_id": pid}, lease)
                 info = fetch_publish_status(pid) if poll_status else {}
                 remote = str(info.get("status") or "")
                 fields.update(
@@ -283,5 +310,5 @@ def run_due_schedules(now=None, dry_run=False, queue_file=None, poll_status=True
                 )
         except Exception as exc:
             fields.update(status="unknown" if sending or pid else "failed", error=str(exc))
-        executed.append(_update(qf, sid, fields))
+        executed.append(_update(qf, sid, fields, lease))
     return executed
