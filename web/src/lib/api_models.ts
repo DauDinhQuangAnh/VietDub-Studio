@@ -367,7 +367,7 @@ export function defaultOptions(): JobOptions {
       ducking: true,
       broadcast_mastering: true,
       preserve_original_music: false,
-      original_music_volume: 0.85,
+      original_music_volume: 0.95,
       original_music_ducking: true,
     },
     background_music: {

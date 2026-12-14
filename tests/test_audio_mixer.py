@@ -259,8 +259,27 @@ def test_mux_command_with_bgm_and_original_both_ducking():
     filter_arg = cmd[cmd.index("-filter_complex") + 1]
     assert "asplit=3[dub][sc_orig][sc_bgm]" in filter_arg
     assert "[bg_raw][sc_orig]sidechaincompress=" in filter_arg
-    assert "[bgm_raw][sc_bgm]sidechaincompress=threshold=0.012:ratio=16" in filter_arg
+    assert "[bgm_raw][sc_bgm]sidechaincompress=threshold=0.018:ratio=9" in filter_arg
     assert "amix=inputs=3:duration=first:normalize=0" in filter_arg
+
+
+def test_mux_command_subtle_ducking_allows_original_music_boost():
+    cmd = _build_mux_command(
+        Path("in.mp4"),
+        Path("dub.wav"),
+        Path("out.mp4"),
+        original_volume=0.0,
+        dub_volume=1.0,
+        ducking=False,
+        broadcast_mastering=True,
+        bgm_path=Path("orig_inst.wav"),
+        bgm_volume=0.95,
+        bgm_ducking=True,
+        bgm_ducking_strength="subtle",
+    )
+    filter_arg = cmd[cmd.index("-filter_complex") + 1]
+    assert "volume=0.95[bgm_raw]" in filter_arg
+    assert "[bgm_raw][sc_bgm]sidechaincompress=threshold=0.06:ratio=1.8" in filter_arg
 
 
 def test_bgm_config_summary_and_version_diff():

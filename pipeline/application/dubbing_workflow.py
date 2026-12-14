@@ -111,7 +111,7 @@ class DubRenderOptions:
     broadcast_mastering: bool = True
     background_music: BackgroundMusicOptions | None = None
     preserve_original_music: bool = False
-    original_music_volume: float = 0.85
+    original_music_volume: float = 0.95
     original_music_ducking: bool = True
 
 
@@ -786,7 +786,7 @@ def dub_and_export(
             "bgm_path": prepared_bgm,
             "bgm_volume": max(0.05, min(1.25, float(options.original_music_volume))),
             "bgm_ducking": bool(options.original_music_ducking),
-            "bgm_ducking_strength": "light",
+            "bgm_ducking_strength": "subtle",
         }
 
     if options.burn_subtitles:

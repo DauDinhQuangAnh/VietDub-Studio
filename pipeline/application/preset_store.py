@@ -83,7 +83,7 @@ DEFAULT_PRESETS: list[dict[str, Any]] = [
                 "ducking": False,
                 "broadcast_mastering": True,
                 "preserve_original_music": True,
-                "original_music_volume": 0.85,
+                "original_music_volume": 0.95,
                 "original_music_ducking": True,
             },
             "background_music": {

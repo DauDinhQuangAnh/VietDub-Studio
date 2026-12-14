@@ -117,7 +117,7 @@ def _build_dub_options(options: dict, job_dir: Path | None = None) -> DubRenderO
         background_music=_build_bgm_options(options, job_dir),
         preserve_original_music=bool(audio.get("preserve_original_music", False)),
         original_music_volume=max(
-            0.05, min(1.25, float(audio.get("original_music_volume", 0.85)))
+            0.05, min(1.25, float(audio.get("original_music_volume", 0.95)))
         ),
         original_music_ducking=bool(audio.get("original_music_ducking", True)),
     )

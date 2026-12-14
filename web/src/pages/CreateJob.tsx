@@ -1513,7 +1513,7 @@ export default function NewJob() {
                               audio: {
                                 ...options.audio,
                                 preserve_original_music: checked,
-                                original_music_volume: options.audio.original_music_volume ?? 0.85,
+                                original_music_volume: options.audio.original_music_volume ?? 0.95,
                                 original_music_ducking: options.audio.original_music_ducking ?? true,
                                 original_volume: checked ? 0 : options.audio.original_volume,
                                 ducking: checked ? false : options.audio.ducking,
@@ -1526,7 +1526,7 @@ export default function NewJob() {
                             🎼 Tách lời gốc bằng AI & giữ nhạc nền gốc của video (UVR MDX-Net)
                           </strong>
                           <span className="mt-0.5 block text-xs text-indigo-900/80">
-                            Tự động xóa giọng nói nước ngoài gốc, giữ nguyên nhạc nền & hiệu ứng âm thanh (SFX) của video rồi phối thông minh theo giọng lồng tiếng Việt.
+                            Tự động xóa giọng nói nước ngoài gốc, giữ nguyên nhạc nền & hiệu ứng âm thanh (SFX) của video rồi hạ nhẹ (~4 dB) khi giọng lồng tiếng Việt đọc.
                           </span>
                         </span>
                       </label>
@@ -1535,7 +1535,7 @@ export default function NewJob() {
                           <div>
                             <label className="label text-indigo-950">
                               Âm lượng nhạc nền gốc:{" "}
-                              {Math.round((options.audio.original_music_volume ?? 0.85) * 100)}%
+                              {Math.round((options.audio.original_music_volume ?? 0.95) * 100)}%
                             </label>
                             <input
                               type="range"
@@ -1543,7 +1543,7 @@ export default function NewJob() {
                               max={120}
                               step={5}
                               value={Math.round(
-                                (options.audio.original_music_volume ?? 0.85) * 100
+                                (options.audio.original_music_volume ?? 0.95) * 100
                               )}
                               className="w-full accent-indigo-600"
                               onChange={(e) =>
@@ -1556,7 +1556,7 @@ export default function NewJob() {
                               }
                             />
                             <p className="text-[11px] text-indigo-900/75">
-                              Khuyên dùng 80–90% (nhạc trong video gốc vốn đã ở mức nền vừa tai).
+                              Khuyên dùng 90–100% (chỉ hạ nhẹ ~4 dB khi có giọng đọc để giữ trọn không khí & SFX gốc).
                             </p>
                           </div>
                           <label className="flex cursor-pointer items-center gap-2.5 text-xs font-medium text-indigo-950">

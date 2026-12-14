@@ -13,9 +13,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 BGM_DUCKING_PRESETS: dict[str, str] = {
-    "light": "threshold=0.025:ratio=4:attack=50:release=400:knee=4",
-    "medium": "threshold=0.018:ratio=8:attack=40:release=450:knee=4",
-    "strong": "threshold=0.012:ratio=16:attack=30:release=500:knee=3",
+    # Nhac nen goc tach tu video von da duoc master o muc nen vua tai -> chi ha
+    # rat nhe (~4-5 dB) khi co giong noi de giu tron khong khi & hieu ung goc.
+    "subtle": "threshold=0.06:ratio=1.8:attack=60:release=350:knee=6",
+    "light": "threshold=0.05:ratio=2.4:attack=50:release=380:knee=6",
+    "medium": "threshold=0.03:ratio=4.5:attack=45:release=420:knee=4",
+    "strong": "threshold=0.018:ratio=9:attack=30:release=480:knee=3",
 }
 
 
@@ -283,7 +286,7 @@ def _build_mux_command(
         else:
             filter_steps.append(f"[1:a:0]{dub_chain}[dub]")
 
-        bgm_vol = max(0.0, min(1.0, float(bgm_volume)))
+        bgm_vol = max(0.0, min(1.25, float(bgm_volume)))
         if need_bgm_sc:
             duck_params = BGM_DUCKING_PRESETS.get(
                 bgm_ducking_strength, BGM_DUCKING_PRESETS["medium"]
@@ -305,8 +308,8 @@ def _build_mux_command(
                     f"volume={original_volume}[bg_raw]"
                 )
                 filter_steps.append(
-                    "[bg_raw][sc_orig]sidechaincompress=threshold=0.02:ratio=12:"
-                    "attack=50:release=400[bg_out]"
+                    "[bg_raw][sc_orig]sidechaincompress=threshold=0.05:ratio=3:"
+                    "attack=50:release=380:knee=5[bg_out]"
                 )
             else:
                 filter_steps.append(
@@ -357,7 +360,7 @@ def _build_mux_command(
             filter_complex = (
                 f"[1:a:0]{dub_chain},asplit=2[sc][dub];"
                 f"[0:a:0]volume={original_volume}[bg];"
-                f"[bg][sc]sidechaincompress=threshold=0.02:ratio=12:attack=50:release=400[duck];"
+                f"[bg][sc]sidechaincompress=threshold=0.05:ratio=3:attack=50:release=380:knee=5[duck];"
                 f"[duck][dub]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.95[aout]"
             )
             audio_args = ["-filter_complex", filter_complex, "-map", "0:v:0", "-map", "[aout]"]
@@ -397,7 +400,7 @@ def _build_mux_command(
         filter_complex = (
             f"[1:a:0]volume={dub_volume},asplit=2[sc][dub];"
             f"[0:a:0]volume={original_volume}[bg];"
-            f"[bg][sc]sidechaincompress=threshold=0.02:ratio=12:attack=50:release=400[duck];"
+            f"[bg][sc]sidechaincompress=threshold=0.05:ratio=3:attack=50:release=380:knee=5[duck];"
             f"[duck][dub]amix=inputs=2:duration=longest:normalize=0[aout]"
         )
         audio_args = ["-filter_complex", filter_complex, "-map", "0:v:0", "-map", "[aout]"]

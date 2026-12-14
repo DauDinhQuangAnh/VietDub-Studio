@@ -14,7 +14,7 @@ def test_list_presets_seeds_htx_default_and_persists(tmp_path: Path):
     assert htx["name"] == "Bộ lưu Review Công nghệ HTX"
     assert htx["options"]["execution_mode"] == "GPU_LOCAL"
     assert htx["options"]["audio"]["preserve_original_music"] is True
-    assert htx["options"]["audio"]["original_music_volume"] == 0.85
+    assert htx["options"]["audio"]["original_music_volume"] == 0.95
     assert htx["options"]["dubbing"]["pitch_hz"] == 10
     assert htx["options"]["dubbing"]["rate_percent"] == 8
     assert htx["options"]["subtitle"]["style"]["animation"] == "pop_scale"
