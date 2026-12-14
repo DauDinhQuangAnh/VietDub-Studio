@@ -8,6 +8,9 @@ export class ApiError extends Error {
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
+  if (!headers.has("ngrok-skip-browser-warning")) {
+    headers.set("ngrok-skip-browser-warning", "true");
+  }
   const res = await fetch(path, { ...init, headers });
   if (!res.ok) {
     let detail = `Yêu cầu không thành công (${res.status}).`;

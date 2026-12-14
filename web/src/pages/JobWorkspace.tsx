@@ -251,7 +251,9 @@ export default function JobDetail() {
           },
         ],
       });
-      const response = await fetch(fileUrl(id, name, viewingVersion));
+      const response = await fetch(fileUrl(id, name, viewingVersion), {
+        headers: { "ngrok-skip-browser-warning": "true" },
+      });
       if (!response.ok) throw new Error("Không tải được tệp kết quả.");
       const writable = await handle.createWritable();
       await writable.write(await response.blob());
