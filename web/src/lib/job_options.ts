@@ -89,6 +89,7 @@ export const PIPELINE_STEPS = [
   { key: "merge", label: "Ghép kết quả" },
   { key: "translate", label: "Dịch" },
   { key: "dub", label: "Lồng tiếng" },
+  { key: "bgm", label: "Chèn nhạc nền" },
   { key: "done", label: "Hoàn thành" },
 ];
 

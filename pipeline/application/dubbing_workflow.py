@@ -42,9 +42,11 @@ from pipeline.application.quality_gate import evaluate_dub_quality, write_qualit
 from pipeline.domain.subtitle_types import SubtitleSegment
 from pipeline.export.subtitle_export import SubtitleStyle, to_ass
 from pipeline.infrastructure.audio_mixer import (
+    BackgroundMusicOptions,
     build_dub_track,
     burn_subtitles,
     mux_audio_into_video,
+    prepare_bgm_track,
 )
 from pipeline.infrastructure.audio_timing import (
     probe_duration_seconds,
@@ -106,6 +108,7 @@ class DubRenderOptions:
     speaker_voice_map: dict[str, str] = field(default_factory=dict)
     auto_pacing: bool = True
     broadcast_mastering: bool = True
+    background_music: BackgroundMusicOptions | None = None
 
 
 def _total_duration(work_dir: Path, source_video: Path) -> float:
@@ -628,6 +631,7 @@ def dub_and_export(
     stem: str,
     options: DubRenderOptions | None = None,
     cancel_check: Callable[[], bool] | None = None,
+    on_bgm_stage: Callable[[], None] | None = None,
 ) -> Path:
     options = options or DubRenderOptions()
     segment_dir = work_dir / f"dub_{target_language}_segments"
@@ -735,6 +739,33 @@ def dub_and_export(
     output_path = out_dir / f"{stem}.{target_language}.dubbed.{options.output_format}"
     use_mastering = options.broadcast_mastering and is_real_edge
 
+    prepared_bgm: Path | None = None
+    bgm_opts = options.background_music
+    if bgm_opts is not None:
+        if on_bgm_stage is not None:
+            on_bgm_stage()
+        end_desc = f"{bgm_opts.trim_end_sec:.1f}s" if bgm_opts.trim_end_sec else "hết bài"
+        duck_desc = f"Bật ({bgm_opts.ducking_strength})" if bgm_opts.ducking else "Tắt"
+        print(
+            f"[bgm] Đang chuẩn bị nhạc nền '{bgm_opts.path.name}' "
+            f"(cắt {bgm_opts.trim_start_sec:.1f}s → {end_desc}, "
+            f"âm lượng {int(round(bgm_opts.volume * 100))}%, "
+            f"lặp={'Bật' if bgm_opts.loop else 'Tắt'}, ducking={duck_desc})..."
+        )
+        prepared_bgm = prepare_bgm_track(bgm_opts, total_duration, work_dir / "bgm_prepared.wav")
+        print("[bgm] Đã cắt ghép và căn mượt track nhạc nền sẵn sàng trộn thông minh.")
+
+    bgm_mux_kwargs: dict = (
+        {
+            "bgm_path": prepared_bgm,
+            "bgm_volume": bgm_opts.volume,
+            "bgm_ducking": bgm_opts.ducking,
+            "bgm_ducking_strength": bgm_opts.ducking_strength,
+        }
+        if prepared_bgm is not None and bgm_opts is not None
+        else {}
+    )
+
     if options.burn_subtitles:
         # Mux ra file trung gian trong work_dir, roi gan cung phu de (styled
         # ASS sinh tu chinh segments da dich) vao file cuoi cung - buoc nay
@@ -753,6 +784,7 @@ def dub_and_export(
             dub_volume=options.dub_volume,
             ducking=options.ducking,
             broadcast_mastering=use_mastering,
+            **bgm_mux_kwargs,
         )
         ass_path = work_dir / f"burn_{target_language}.ass"
         ass_path.write_text(to_ass(segments, options.subtitle_style), encoding="utf-8")
@@ -777,6 +809,7 @@ def dub_and_export(
             dub_volume=options.dub_volume,
             ducking=options.ducking,
             broadcast_mastering=use_mastering,
+            **bgm_mux_kwargs,
         )
         print("[render] Đã xuất xong video lồng tiếng!")
 

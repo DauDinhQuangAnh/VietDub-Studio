@@ -2,6 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
+import BackgroundMusicEditor from "../components/BackgroundMusicEditor";
 import ExecutionEngineToggle, { type ExecutionMode } from "../components/ExecutionModeToggle";
 import NavBar from "../components/AppNavigation";
 import Spinner from "../components/Spinner";
@@ -51,6 +52,7 @@ export default function NewJob() {
   const [, setMaxStepReached] = useState(0);
   const [options, setOptions] = useState<JobOptions>(defaultOptions());
   const [file, setFile] = useState<File | null>(null);
+  const [bgmFile, setBgmFile] = useState<File | null>(null);
   const [sourceMode, setSourceMode] = useState<SourceMode>("upload");
   const [videoUrl, setVideoUrl] = useState("");
   const [videoMetadata, setVideoMetadata] = useState<VideoMetadata | null>(null);
@@ -130,8 +132,17 @@ export default function NewJob() {
 
   const createJob = useMutation({
     mutationFn: async () => {
+      const bgmCfg = options.background_music
+        ? { ...options.background_music }
+        : defaultOptions().background_music!;
+      const hasBgmSource = Boolean(bgmFile || bgmCfg.stored_name);
+      if (bgmCfg.enabled && !hasBgmSource) {
+        bgmCfg.enabled = false;
+      }
+
       const optionsToSubmit: JobOptions = {
         ...options,
+        background_music: bgmCfg,
         source: {
           ...options.source,
           input_mode: sourceMode,
@@ -148,6 +159,19 @@ export default function NewJob() {
       // Neu dang chinh cau hinh tu 1 tac vu cu (va khong thay bang tep local moi),
       // goi endpoint /recreate de giu nguyen chuoi lich su phien ban + dung lai tep goc.
       if (fromJobId && !(sourceMode === "upload" && file)) {
+        if (bgmCfg.enabled && bgmFile) {
+          const bgmForm = new FormData();
+          bgmForm.append("bgm_file", bgmFile);
+          const uploaded = await api.postForm<{ stored_name: string; filename: string }>(
+            `/api/jobs/${fromJobId}/bgm`,
+            bgmForm
+          );
+          optionsToSubmit.background_music = {
+            ...bgmCfg,
+            stored_name: uploaded.stored_name,
+            filename: uploaded.filename,
+          };
+        }
         return api.post<JobOut>(`/api/jobs/${fromJobId}/recreate`, {
           options: optionsToSubmit,
         });
@@ -162,6 +186,7 @@ export default function NewJob() {
       const form = new FormData();
       form.append("options", JSON.stringify(optionsToSubmit));
       if (sourceMode === "upload" && file) form.append("file", file);
+      if (bgmCfg.enabled && bgmFile) form.append("bgm_file", bgmFile);
       return api.postForm<JobOut>("/api/jobs", form);
     },
     onSuccess: (job) =>
@@ -221,6 +246,10 @@ export default function NewJob() {
       audio: {
         ...defaults.audio,
         ...(loaded.audio ?? {}),
+      },
+      background_music: {
+        ...defaults.background_music!,
+        ...(loaded.background_music ?? {}),
       },
       output: {
         ...defaults.output,
@@ -343,12 +372,18 @@ export default function NewJob() {
       return;
     }
     if (key === "audio") {
-      patch({ audio: defaults.audio, output: defaults.output });
+      patch({
+        audio: defaults.audio,
+        background_music: defaults.background_music,
+        output: defaults.output,
+      });
+      setBgmFile(null);
       return;
     }
 
     setOptions(defaults);
     setFile(null);
+    setBgmFile(null);
     setSourceMode("upload");
     setVideoUrl("");
     setVideoMetadata(null);
@@ -1265,7 +1300,8 @@ export default function NewJob() {
               )}
 
               {step === 4 && (
-                <div className="grid gap-6 sm:grid-cols-2">
+                <div>
+                  <div className="grid gap-6 sm:grid-cols-2">
                   <div className="space-y-5">
                     <h2 className="text-lg font-semibold">Phối âm</h2>
                     <div>
@@ -1386,6 +1422,14 @@ export default function NewJob() {
                       </select>
                     </div>
                   </div>
+                  </div>
+                  <BackgroundMusicEditor
+                    value={options.background_music ?? defaultOptions().background_music!}
+                    file={bgmFile}
+                    reusedJobId={fromJobId}
+                    onChange={(nextBgm) => patch({ background_music: nextBgm })}
+                    onFileChange={setBgmFile}
+                  />
                 </div>
               )}
 
@@ -1483,10 +1527,18 @@ export default function NewJob() {
                       <p className="font-medium">
                         Gốc {Math.round(options.audio.original_volume * 100)}% / Giọng{" "}
                         {Math.round(options.audio.dub_volume * 100)}%
+                        {options.background_music?.enabled &&
+                        (bgmFile || options.background_music.stored_name)
+                          ? ` · 🎵 Nhạc nền ${Math.round(options.background_music.volume * 100)}%`
+                          : ""}
                       </p>
                       <p className="text-xs text-ink-soft">
                         {options.audio.broadcast_mastering ?? true ? "Broadcast -14 LUFS · " : ""}
                         {options.audio.ducking ? "Tự giảm âm nền · " : ""}
+                        {options.background_music?.enabled &&
+                        (bgmFile || options.background_music.stored_name)
+                          ? `Nhạc: ${bgmFile?.name ?? options.background_music.filename} (${options.background_music.ducking ? "Auto-Ducking" : "Không ducking"}) · `
+                          : ""}
                         {options.output.format.toUpperCase()} ·{" "}
                         {RENDER_QUALITY_CHOICES.find(
                           (quality) => quality.value === options.output.quality

@@ -488,7 +488,7 @@ export default function JobConfigHistoryCard({
               Chỉnh âm thanh & xuất →
             </Link>
           </div>
-          <div className="grid gap-3 text-xs sm:grid-cols-3">
+          <div className="grid gap-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-lg bg-white p-3 ring-1 ring-line/70">
               <p className="text-[11px] text-ink-soft">Phối âm lượng</p>
               <p className="mt-0.5 font-semibold text-ink">
@@ -498,6 +498,19 @@ export default function JobConfigHistoryCard({
               <p className="mt-0.5 text-[11px] text-ink-soft">
                 {opts.audio?.ducking ? "✓ Ducking giảm nền" : "Không ducking"} ·{" "}
                 {(opts.audio?.broadcast_mastering ?? true) ? "✓ Broadcast -14 LUFS" : "Không master"}
+              </p>
+            </div>
+            <div className="rounded-lg bg-white p-3 ring-1 ring-line/70">
+              <p className="text-[11px] text-ink-soft">Nhạc nền (BGM)</p>
+              <p className="mt-0.5 truncate font-semibold text-ink">
+                {opts.background_music?.enabled
+                  ? `🎵 ${opts.background_music.filename || "Đã chèn"} (${Math.round((opts.background_music.volume ?? 0.22) * 100)}%)`
+                  : "Tắt"}
+              </p>
+              <p className="mt-0.5 text-[11px] text-ink-soft">
+                {opts.background_music?.enabled
+                  ? `${opts.background_music.ducking ? `✓ Tự giảm khi nói (${opts.background_music.ducking_strength})` : "Không ducking"} · Cắt ${opts.background_music.trim_start_sec ?? 0}s→${opts.background_music.trim_end_sec != null ? `${opts.background_music.trim_end_sec}s` : "hết"}`
+                  : "Có thể bật ở bước Âm thanh khi tạo v2"}
               </p>
             </div>
             <div className="rounded-lg bg-white p-3 ring-1 ring-line/70">

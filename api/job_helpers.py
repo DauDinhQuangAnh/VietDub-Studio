@@ -106,6 +106,9 @@ def summarize_job_config(options: dict[str, Any] | None) -> dict[str, Any] | Non
     subtitle = options.get("subtitle") if isinstance(options.get("subtitle"), dict) else {}
     sub_style = subtitle.get("style") if isinstance(subtitle.get("style"), dict) else {}
     audio = options.get("audio") if isinstance(options.get("audio"), dict) else {}
+    bgm = (
+        options.get("background_music") if isinstance(options.get("background_music"), dict) else {}
+    )
     output = options.get("output") if isinstance(options.get("output"), dict) else {}
     tiktok = options.get("tiktok") if isinstance(options.get("tiktok"), dict) else {}
     meta = options.get("meta") if isinstance(options.get("meta"), dict) else {}
@@ -145,6 +148,16 @@ def summarize_job_config(options: dict[str, Any] | None) -> dict[str, Any] | Non
         "dub_volume": float(audio.get("dub_volume", 1.0)),
         "ducking": bool(audio.get("ducking", False)),
         "broadcast_mastering": broadcast_mastering,
+        "bgm_enabled": bool(bgm.get("enabled", False)),
+        "bgm_filename": str(bgm["filename"]) if bgm.get("filename") else None,
+        "bgm_volume": float(bgm.get("volume", 0.22)),
+        "bgm_ducking": bool(bgm.get("ducking", True)),
+        "bgm_ducking_strength": str(bgm.get("ducking_strength") or "medium"),
+        "bgm_trim_start_sec": float(bgm.get("trim_start_sec") or 0.0),
+        "bgm_trim_end_sec": (
+            float(bgm["trim_end_sec"]) if bgm.get("trim_end_sec") not in (None, "") else None
+        ),
+        "bgm_loop": bool(bgm.get("loop", True)),
         "output_format": str(output.get("format") or "mp4"),
         "render_quality": str(output.get("quality") or "balanced"),
         "tiktok_auto_publish": bool(tiktok.get("auto_publish", False)),

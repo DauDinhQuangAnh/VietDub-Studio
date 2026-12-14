@@ -27,6 +27,7 @@ from pipeline.application.transcription_workflow import TranscriptionPipeline
 from pipeline.application.translation_workflow import translate_and_export
 from pipeline.domain.subtitle_types import SubtitleSegment
 from pipeline.export.subtitle_export import FORMAT_WRITERS, SubtitleStyle
+from pipeline.infrastructure.audio_mixer import BackgroundMusicOptions
 from pipeline.infrastructure.faster_whisper_transcriber import FasterWhisperTranscriber
 from pipeline.infrastructure.groq_transcriber import CloudGroqTranscriber
 from pipeline.infrastructure.media_audio import trim_media
@@ -57,7 +58,36 @@ def _build_subtitle_style(raw_style: object) -> SubtitleStyle:
     return SubtitleStyle(**filtered)
 
 
-def _build_dub_options(options: dict) -> DubRenderOptions:
+def _build_bgm_options(options: dict, job_dir: Path | None) -> BackgroundMusicOptions | None:
+    bgm = options.get("background_music")
+    if not isinstance(bgm, dict) or not bgm.get("enabled"):
+        return None
+    stored_name = str(bgm.get("stored_name") or "").strip()
+    if not stored_name or job_dir is None:
+        return None
+    safe_path = job_dir / Path(stored_name).name
+    if not safe_path.is_file():
+        return None
+    raw_end = bgm.get("trim_end_sec")
+    trim_end = float(raw_end) if raw_end not in (None, "") else None
+    strength = str(bgm.get("ducking_strength") or "medium").strip().lower()
+    if strength not in {"light", "medium", "strong"}:
+        strength = "medium"
+    return BackgroundMusicOptions(
+        path=safe_path,
+        volume=max(0.0, min(1.0, float(bgm.get("volume", 0.22)))),
+        ducking=bool(bgm.get("ducking", True)),
+        ducking_strength=strength,
+        trim_start_sec=max(0.0, float(bgm.get("trim_start_sec") or 0.0)),
+        trim_end_sec=trim_end,
+        loop=bool(bgm.get("loop", True)),
+        insert_at_sec=max(0.0, float(bgm.get("insert_at_sec") or 0.0)),
+        fade_in_sec=max(0.0, float(bgm.get("fade_in_sec", 1.5))),
+        fade_out_sec=max(0.0, float(bgm.get("fade_out_sec", 2.5))),
+    )
+
+
+def _build_dub_options(options: dict, job_dir: Path | None = None) -> DubRenderOptions:
     dubbing = options.get("dubbing") or {}
     audio = options.get("audio") or {}
     subtitle = options.get("subtitle") or {}
@@ -84,6 +114,7 @@ def _build_dub_options(options: dict) -> DubRenderOptions:
         ),
         custom_voice_ref_audio=_resolve_custom_voice_ref_audio(dubbing.get("custom_voice_id")),
         broadcast_mastering=broadcast_mastering,
+        background_music=_build_bgm_options(options, job_dir),
     )
 
 
@@ -286,17 +317,22 @@ def process_video_job(job_id: str, options: dict | None = None) -> None:
                     )
 
                     on_stage("dub")
-                    dub_opts = _build_dub_options(options)
+                    dub_opts = _build_dub_options(options, job_dir=job_dir)
                     hardsub_desc = (
                         f"Bật ({dub_opts.subtitle_style.animation})"
                         if dub_opts.burn_subtitles
+                        else "Tắt"
+                    )
+                    bgm_desc = (
+                        f"Bật ({dub_opts.background_music.path.name})"
+                        if dub_opts.background_music is not None
                         else "Tắt"
                     )
                     append_job_log(
                         job_dir,
                         "dub",
                         f"Cấu hình lồng tiếng: giọng={dub_opts.voice or 'mặc định'}, "
-                        f"hardsub={hardsub_desc}, "
+                        f"hardsub={hardsub_desc}, nhạc nền={bgm_desc}, "
                         f"mastering={'Bật' if dub_opts.broadcast_mastering else 'Tắt'}.",
                     )
                     dubbed_video = dub_and_export(
@@ -308,6 +344,7 @@ def process_video_job(job_id: str, options: dict | None = None) -> None:
                         stem=stem,
                         options=dub_opts,
                         cancel_check=lambda: _is_job_cancelled(job_dir),
+                        on_bgm_stage=lambda: on_stage("bgm"),
                     )
                     _guard_cancelled()
                     if dubbed_video.is_file():

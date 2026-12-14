@@ -16,6 +16,7 @@ PIPELINE_STAGES: list[tuple[str, str]] = [
     ("merge", "Gộp kết quả"),
     ("translate", "Dịch"),
     ("dub", "Lồng tiếng"),
+    ("bgm", "Chèn nhạc nền"),
     ("done", "Hoàn thành"),
 ]
 

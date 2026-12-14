@@ -216,3 +216,74 @@ def test_read_job_config_cache_invalidates_on_update(tmp_path: Path):
     st = cfg_file.stat()
     os.utime(cfg_file, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000))
     assert read_job_config(tmp_path) == {"version": 2}
+
+
+def test_mux_command_with_bgm_smart_ducking_no_original():
+    cmd = _build_mux_command(
+        Path("in.mp4"),
+        Path("dub.wav"),
+        Path("out.mp4"),
+        original_volume=0.0,
+        dub_volume=1.0,
+        ducking=False,
+        broadcast_mastering=True,
+        bgm_path=Path("bgm.wav"),
+        bgm_volume=0.25,
+        bgm_ducking=True,
+        bgm_ducking_strength="medium",
+    )
+    filter_arg = cmd[cmd.index("-filter_complex") + 1]
+    assert "asplit=2[dub][sc_bgm]" in filter_arg
+    assert "[bgm_raw][sc_bgm]sidechaincompress=" in filter_arg
+    assert "volume=0.25[bgm_raw]" in filter_arg
+    assert (
+        "[dub][bgm_out]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[aout]"
+        in filter_arg
+    )
+
+
+def test_mux_command_with_bgm_and_original_both_ducking():
+    cmd = _build_mux_command(
+        Path("in.mp4"),
+        Path("dub.wav"),
+        Path("out.mp4"),
+        original_volume=0.12,
+        dub_volume=1.0,
+        ducking=True,
+        broadcast_mastering=True,
+        bgm_path=Path("bgm.wav"),
+        bgm_volume=0.2,
+        bgm_ducking=True,
+        bgm_ducking_strength="strong",
+    )
+    filter_arg = cmd[cmd.index("-filter_complex") + 1]
+    assert "asplit=3[dub][sc_orig][sc_bgm]" in filter_arg
+    assert "[bg_raw][sc_orig]sidechaincompress=" in filter_arg
+    assert "[bgm_raw][sc_bgm]sidechaincompress=threshold=0.012:ratio=16" in filter_arg
+    assert "amix=inputs=3:duration=first:normalize=0" in filter_arg
+
+
+def test_bgm_config_summary_and_version_diff():
+    from api.job_helpers import summarize_job_config
+    from pipeline.application.job_versioning import compute_config_changes
+
+    raw_v1 = {"background_music": {"enabled": False}}
+    raw_v2 = {
+        "background_music": {
+            "enabled": True,
+            "filename": "lofi.mp3",
+            "volume": 0.25,
+            "ducking": True,
+            "ducking_strength": "medium",
+            "trim_start_sec": 10.0,
+            "trim_end_sec": 45.0,
+        }
+    }
+    v1 = summarize_job_config(raw_v1)
+    v2 = summarize_job_config(raw_v2)
+    assert v1 is not None and v2 is not None
+    assert v1["bgm_enabled"] is False
+    assert v2["bgm_enabled"] is True
+    assert v2["bgm_filename"] == "lofi.mp3"
+    diffs = compute_config_changes(raw_v1, raw_v2)
+    assert any("Nhạc nền: Tắt → Bật" in d for d in diffs)

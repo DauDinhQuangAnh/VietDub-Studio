@@ -194,6 +194,34 @@ def compute_config_changes(
             f"Broadcast -14 LUFS: {'Bật' if p.get('broadcast_mastering') else 'Tắt'} → "
             f"{'Bật' if c.get('broadcast_mastering') else 'Tắt'}"
         )
+    if p.get("bgm_enabled") != c.get("bgm_enabled"):
+        changes.append(
+            f"Nhạc nền: {'Bật' if p.get('bgm_enabled') else 'Tắt'} → "
+            f"{'Bật' if c.get('bgm_enabled') else 'Tắt'}"
+        )
+    elif c.get("bgm_enabled"):
+        if p.get("bgm_filename") != c.get("bgm_filename"):
+            changes.append(
+                f"Bài nhạc nền: {p.get('bgm_filename') or '—'} → {c.get('bgm_filename') or '—'}"
+            )
+        if p.get("bgm_volume") != c.get("bgm_volume"):
+            changes.append(
+                f"Âm lượng nhạc nền: {round(float(p.get('bgm_volume', 0.22)) * 100)}% → "
+                f"{round(float(c.get('bgm_volume', 0.22)) * 100)}%"
+            )
+        if p.get("bgm_trim_start_sec") != c.get("bgm_trim_start_sec") or p.get(
+            "bgm_trim_end_sec"
+        ) != c.get("bgm_trim_end_sec"):
+            changes.append("Cắt đoạn nhạc nền: đã thay đổi")
+        if p.get("bgm_ducking") != c.get("bgm_ducking") or p.get("bgm_ducking_strength") != c.get(
+            "bgm_ducking_strength"
+        ):
+            duck_label = (
+                f"Bật ({c.get('bgm_ducking_strength', 'medium')})"
+                if c.get("bgm_ducking")
+                else "Tắt"
+            )
+            changes.append(f"Tự giảm nhạc khi nói: {duck_label}")
     if p.get("output_format") != c.get("output_format") or p.get("render_quality") != c.get(
         "render_quality"
     ):

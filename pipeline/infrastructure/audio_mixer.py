@@ -9,7 +9,138 @@ khac), soundfile can khai bao trong requirements.txt.
 """
 
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
+
+BGM_DUCKING_PRESETS: dict[str, str] = {
+    "light": "threshold=0.025:ratio=4:attack=50:release=400:knee=4",
+    "medium": "threshold=0.018:ratio=8:attack=40:release=450:knee=4",
+    "strong": "threshold=0.012:ratio=16:attack=30:release=500:knee=3",
+}
+
+
+@dataclass(frozen=True)
+class BackgroundMusicOptions:
+    """Cau hinh chen nhac nen tuy chon: cat doan, tu dong lap, fade in/out va
+    smart sidechain ducking (nho lai khi co giong noi, noi len khi im lang).
+    """
+
+    path: Path
+    volume: float = 0.22
+    ducking: bool = True
+    ducking_strength: str = "medium"  # light | medium | strong
+    trim_start_sec: float = 0.0
+    trim_end_sec: float | None = None
+    loop: bool = True
+    insert_at_sec: float = 0.0
+    fade_in_sec: float = 1.5
+    fade_out_sec: float = 2.5
+
+
+def prepare_bgm_track(
+    bgm: BackgroundMusicOptions,
+    total_duration: float,
+    output_wav: Path,
+) -> Path:
+    """Cat doan nhac nguoi dung chon, tu dong lap cho du thoi luong video (khong
+    tieng tach o diem noi), them fade in/out va can dung vi tri `insert_at_sec`.
+    """
+    import soundfile as sf
+
+    if not bgm.path.is_file():
+        raise FileNotFoundError(f"Không tìm thấy tệp nhạc nền: {bgm.path}")
+
+    output_wav.parent.mkdir(parents=True, exist_ok=True)
+    trim_start = max(0.0, float(bgm.trim_start_sec))
+    trim_end = (
+        float(bgm.trim_end_sec)
+        if bgm.trim_end_sec is not None and float(bgm.trim_end_sec) > trim_start + 0.1
+        else None
+    )
+    insert_at = max(0.0, min(float(bgm.insert_at_sec), max(0.0, total_duration - 0.2)))
+    remaining = max(0.2, total_duration - insert_at)
+
+    clip_wav = output_wav.with_name(f"{output_wav.stem}_clip.wav")
+    try:
+        extract_cmd = ["ffmpeg", "-y"]
+        if trim_start > 0:
+            extract_cmd.extend(["-ss", f"{trim_start:.3f}"])
+        extract_cmd.extend(["-i", str(bgm.path)])
+        if trim_end is not None:
+            extract_cmd.extend(["-t", f"{trim_end - trim_start:.3f}"])
+        extract_cmd.extend(["-ar", "48000", "-ac", "2", str(clip_wav)])
+        subprocess.run(extract_cmd, check=True, capture_output=True, text=True)
+
+        info = sf.info(str(clip_wav))
+        clip_dur = info.frames / max(1, info.samplerate)
+        if clip_dur <= 0.05:
+            raise RuntimeError("Đoạn nhạc nền đã cắt quá ngắn hoặc không có âm thanh.")
+
+        # Them 40ms fade o mep doan cat neu se lap nhieu lan de khong co tieng tach (click)
+        loop_source = clip_wav
+        if bgm.loop and clip_dur < remaining and clip_dur > 0.25:
+            seam_wav = output_wav.with_name(f"{output_wav.stem}_seam.wav")
+            seam_fade = min(0.04, clip_dur * 0.1)
+            seam_af = (
+                f"afade=t=in:st=0:d={seam_fade:.3f},"
+                f"afade=t=out:st={max(0.0, clip_dur - seam_fade):.3f}:d={seam_fade:.3f}"
+            )
+            subprocess.run(
+                [
+                    "ffmpeg",
+                    "-y",
+                    "-i",
+                    str(clip_wav),
+                    "-af",
+                    seam_af,
+                    "-ar",
+                    "48000",
+                    "-ac",
+                    "2",
+                    str(seam_wav),
+                ],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            loop_source = seam_wav
+
+        play_dur = remaining if bgm.loop else min(remaining, clip_dur)
+        filters: list[str] = []
+        fade_in = max(0.0, min(float(bgm.fade_in_sec), play_dur * 0.4))
+        fade_out = max(0.0, min(float(bgm.fade_out_sec), play_dur * 0.4))
+        if fade_in > 0.05:
+            filters.append(f"afade=t=in:st=0:d={fade_in:.3f}")
+        if fade_out > 0.05:
+            filters.append(f"afade=t=out:st={max(0.0, play_dur - fade_out):.3f}:d={fade_out:.3f}")
+        if insert_at > 0.01:
+            delay_ms = int(round(insert_at * 1000))
+            filters.append(f"adelay={delay_ms}|{delay_ms}")
+        filters.append(f"apad=whole_dur={total_duration:.3f}")
+
+        build_cmd = ["ffmpeg", "-y"]
+        if bgm.loop and clip_dur < remaining:
+            build_cmd.extend(["-stream_loop", "-1"])
+        build_cmd.extend(
+            [
+                "-i",
+                str(loop_source),
+                "-t",
+                f"{play_dur:.3f}",
+                "-af",
+                ",".join(filters),
+                "-ar",
+                "48000",
+                "-ac",
+                "2",
+                str(output_wav),
+            ]
+        )
+        subprocess.run(build_cmd, check=True, capture_output=True, text=True)
+        return output_wav
+    finally:
+        clip_wav.unlink(missing_ok=True)
+        output_wav.with_name(f"{output_wav.stem}_seam.wav").unlink(missing_ok=True)
 
 
 def _resample_linear(data, src_rate: int, dst_rate: int):
@@ -101,22 +232,111 @@ def _build_mux_command(
     dub_volume: float = 1.0,
     ducking: bool = False,
     broadcast_mastering: bool = False,
+    bgm_path: Path | None = None,
+    bgm_volume: float = 0.22,
+    bgm_ducking: bool = True,
+    bgm_ducking_strength: str = "medium",
 ) -> list[str]:
     """Ham thuan dung lenh ffmpeg (tach rieng de test khong can ffmpeg that).
 
-    - original_volume=0: thay audio hoan toan bang track long tieng (che do
-      "xoa tieng goc" cu - gio la 1 diem tren slider thay vi radio rieng).
-    - original_volume>0: tron tieng goc (giam con muc nay) voi track long
-      tieng - `amix normalize=0` de amix khong tu chia deu am luong 2 track.
-      LUU Y: yeu cau video goc PHAI co audio stream (`0:a:0`).
+    - original_volume=0: thay audio hoan toan bang track long tieng.
+    - original_volume>0: tron tieng goc (giam con muc nay) voi track long tieng.
     - dub_volume: he so am luong track long tieng (1.0 = giu nguyen).
-    - ducking: tu dong nen tieng goc XUONG THEM moi khi giong long tieng dang
-      noi (ffmpeg sidechaincompress, track dub lam sidechain) - tieng goc chi
-      to len o khoang lang giua cac cau, kieu thuyet minh chuyen nghiep.
-      Can `asplit` vi track dub dung 2 lan (lam sidechain + tron vao output).
-    - broadcast_mastering: ap dung chuoi EQ + Compressor + Loudnorm (-14 LUFS)
-      len giong long tieng truoc khi tron/ducking de dat am thanh chuan studio.
+    - ducking: nen tieng goc khi giong long tieng dang noi (sidechaincompress).
+    - broadcast_mastering: ap dung chuoi EQ + Compressor + Loudnorm (-14 LUFS).
+    - bgm_path: neu co, tron them track nhac nen da cat/lap (input 2) kem
+      smart auto-ducking theo giong long tieng (nho lai khi noi, noi len khi im lang).
     """
+    if bgm_path is not None:
+        base = [
+            "ffmpeg",
+            "-y",
+            "-i",
+            str(video_path),
+            "-i",
+            str(audio_path),
+            "-i",
+            str(bgm_path),
+        ]
+        dub_parts: list[str] = []
+        if broadcast_mastering:
+            dub_parts.append(BROADCAST_VOICE_FILTER)
+        if dub_volume != 1.0:
+            dub_parts.append(f"volume={dub_volume}")
+        dub_parts.append("aformat=sample_rates=48000:channel_layouts=stereo")
+        dub_chain = ",".join(dub_parts)
+
+        need_orig = original_volume > 0
+        need_orig_sc = need_orig and ducking
+        need_bgm_sc = bgm_ducking
+        split_labels = ["[dub]"]
+        if need_orig_sc:
+            split_labels.append("[sc_orig]")
+        if need_bgm_sc:
+            split_labels.append("[sc_bgm]")
+
+        filter_steps: list[str] = []
+        if len(split_labels) > 1:
+            filter_steps.append(
+                f"[1:a:0]{dub_chain},asplit={len(split_labels)}{''.join(split_labels)}"
+            )
+        else:
+            filter_steps.append(f"[1:a:0]{dub_chain}[dub]")
+
+        bgm_vol = max(0.0, min(1.0, float(bgm_volume)))
+        if need_bgm_sc:
+            duck_params = BGM_DUCKING_PRESETS.get(
+                bgm_ducking_strength, BGM_DUCKING_PRESETS["medium"]
+            )
+            filter_steps.append(
+                f"[2:a:0]aformat=sample_rates=48000:channel_layouts=stereo,volume={bgm_vol}[bgm_raw]"
+            )
+            filter_steps.append(f"[bgm_raw][sc_bgm]sidechaincompress={duck_params}[bgm_out]")
+        else:
+            filter_steps.append(
+                f"[2:a:0]aformat=sample_rates=48000:channel_layouts=stereo,volume={bgm_vol}[bgm_out]"
+            )
+
+        mix_inputs = ["[dub]", "[bgm_out]"]
+        if need_orig:
+            if need_orig_sc:
+                filter_steps.append(
+                    f"[0:a:0]aformat=sample_rates=48000:channel_layouts=stereo,"
+                    f"volume={original_volume}[bg_raw]"
+                )
+                filter_steps.append(
+                    "[bg_raw][sc_orig]sidechaincompress=threshold=0.02:ratio=12:"
+                    "attack=50:release=400[bg_out]"
+                )
+            else:
+                filter_steps.append(
+                    f"[0:a:0]aformat=sample_rates=48000:channel_layouts=stereo,"
+                    f"volume={original_volume}[bg_out]"
+                )
+            mix_inputs.append("[bg_out]")
+
+        filter_steps.append(
+            f"{''.join(mix_inputs)}amix=inputs={len(mix_inputs)}:duration=first:"
+            "normalize=0,alimiter=limit=0.95[aout]"
+        )
+        return [
+            *base,
+            "-filter_complex",
+            ";".join(filter_steps),
+            "-map",
+            "0:v:0",
+            "-map",
+            "[aout]",
+            "-c:v",
+            "copy",
+            "-c:a",
+            "aac",
+            "-movflags",
+            "+faststart",
+            "-shortest",
+            str(output_path),
+        ]
+
     base = ["ffmpeg", "-y", "-i", str(video_path), "-i", str(audio_path)]
     if broadcast_mastering:
         dub_chain = (
@@ -210,6 +430,10 @@ def mux_audio_into_video(
     dub_volume: float = 1.0,
     ducking: bool = False,
     broadcast_mastering: bool = False,
+    bgm_path: Path | None = None,
+    bgm_volume: float = 0.22,
+    bgm_ducking: bool = True,
+    bgm_ducking_strength: str = "medium",
 ) -> None:
     output_path.parent.mkdir(parents=True, exist_ok=True)
     cmd = _build_mux_command(
@@ -220,6 +444,10 @@ def mux_audio_into_video(
         dub_volume,
         ducking,
         broadcast_mastering=broadcast_mastering,
+        bgm_path=bgm_path,
+        bgm_volume=bgm_volume,
+        bgm_ducking=bgm_ducking,
+        bgm_ducking_strength=bgm_ducking_strength,
     )
     subprocess.run(cmd, check=True, capture_output=True, text=True)
 

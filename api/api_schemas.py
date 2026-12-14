@@ -60,6 +60,14 @@ class JobConfigSummaryOut(BaseModel):
     dub_volume: float = 1.0
     ducking: bool = False
     broadcast_mastering: bool = True
+    bgm_enabled: bool = False
+    bgm_filename: str | None = None
+    bgm_volume: float = 0.22
+    bgm_ducking: bool = True
+    bgm_ducking_strength: str = "medium"
+    bgm_trim_start_sec: float = 0.0
+    bgm_trim_end_sec: float | None = None
+    bgm_loop: bool = True
     output_format: str = "mp4"
     render_quality: str = "balanced"
     tiktok_auto_publish: bool = False

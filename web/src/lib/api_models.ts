@@ -24,6 +24,14 @@ export interface JobConfigSummaryOut {
   dub_volume: number;
   ducking: boolean;
   broadcast_mastering: boolean;
+  bgm_enabled?: boolean;
+  bgm_filename?: string | null;
+  bgm_volume?: number;
+  bgm_ducking?: boolean;
+  bgm_ducking_strength?: string;
+  bgm_trim_start_sec?: number;
+  bgm_trim_end_sec?: number | null;
+  bgm_loop?: boolean;
   output_format: string;
   render_quality: string;
   tiktok_auto_publish: boolean;
@@ -225,6 +233,21 @@ export interface SubtitleStyleConfig {
 
 // Schema options giu NGUYEN dict cua wizard cu (job_config.json) + bo sung
 // cac truong v3 tuong thich nguoc.
+export interface BackgroundMusicConfig {
+  enabled: boolean;
+  filename?: string | null;
+  stored_name?: string | null;
+  volume: number;
+  ducking: boolean;
+  ducking_strength: "light" | "medium" | "strong";
+  trim_start_sec: number;
+  trim_end_sec: number | null;
+  loop: boolean;
+  insert_at_sec: number;
+  fade_in_sec: number;
+  fade_out_sec: number;
+}
+
 export interface JobOptions {
   execution_mode?: "CLOUD_FREE_API" | "GPU_LOCAL";
   source: {
@@ -264,6 +287,7 @@ export interface JobOptions {
     ducking: boolean;
     broadcast_mastering?: boolean;
   };
+  background_music?: BackgroundMusicConfig;
   output: {
     format: "mp4" | "mkv";
     quality: "fast" | "balanced" | "high";
@@ -327,6 +351,20 @@ export function defaultOptions(): JobOptions {
       dub_volume: 1,
       ducking: true,
       broadcast_mastering: true,
+    },
+    background_music: {
+      enabled: false,
+      filename: null,
+      stored_name: null,
+      volume: 0.22,
+      ducking: true,
+      ducking_strength: "medium",
+      trim_start_sec: 0,
+      trim_end_sec: null,
+      loop: true,
+      insert_at_sec: 0,
+      fade_in_sec: 1.5,
+      fade_out_sec: 2.5,
     },
     output: { format: "mp4", quality: "balanced" },
     tiktok: {

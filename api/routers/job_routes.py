@@ -61,7 +61,9 @@ from worker.jobs.job_tasks import dub_job, process_video_job, translate_job
 router = APIRouter(prefix="/jobs", tags=["jobs"])
 
 ALLOWED_EXTENSIONS = {"mp4", "mkv", "mov", "wav", "mp3", "m4a"}
+ALLOWED_BGM_EXTENSIONS = {"mp3", "wav", "m4a", "aac", "ogg", "flac"}
 MAX_FILE_SIZE_MB = 500
+MAX_BGM_FILE_SIZE_MB = 100
 _INTERNAL_SUFFIXES = (".source_language.txt",)
 _INTERNAL_FILES = {QUALITY_REPORT_FILENAME}
 _VIDEO_SUFFIXES = {".mp4", ".mkv", ".mov", ".webm"}
@@ -107,12 +109,47 @@ def _get_job(job_id: str) -> Job:
     return job
 
 
-def _create_job_from_options(options: dict, upload: UploadFile | None = None) -> Job:
+def _save_bgm_upload(job_dir: Path, bgm_upload: UploadFile) -> tuple[str, str]:
+    raw_name = Path(bgm_upload.filename or "bgm.mp3").name
+    ext = raw_name.rsplit(".", 1)[-1].lower() if "." in raw_name else ""
+    if ext not in ALLOWED_BGM_EXTENSIONS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Định dạng nhạc nền '.{ext}' chưa hỗ trợ (dùng mp3, wav, m4a, aac, ogg, flac).",
+        )
+    data = bgm_upload.file.read()
+    if not data:
+        raise HTTPException(status_code=400, detail="Tệp nhạc nền rỗng.")
+    if len(data) > MAX_BGM_FILE_SIZE_MB * 1024 * 1024:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Tệp nhạc nền vượt quá giới hạn {MAX_BGM_FILE_SIZE_MB} MB.",
+        )
+    clean_name = sanitize_filename(raw_name)
+    stored_name = f"bgm_{uuid.uuid4().hex[:8]}_{clean_name}"
+    job_dir.mkdir(parents=True, exist_ok=True)
+    (job_dir / stored_name).write_bytes(data)
+    return stored_name, clean_name
+
+
+def _create_job_from_options(
+    options: dict,
+    upload: UploadFile | None = None,
+    bgm_upload: UploadFile | None = None,
+) -> Job:
     job_id = str(uuid.uuid4())
     job_dir = AppConfig.from_env().storage_dir / job_id
     job_dir.mkdir(parents=True, exist_ok=True)
     source = options.get("source") or {}
     download = source.get("download") or {}
+
+    if bgm_upload is not None and bgm_upload.filename:
+        stored_name, clean_name = _save_bgm_upload(job_dir, bgm_upload)
+        bgm_cfg = dict(options.get("background_music") or {})
+        bgm_cfg["enabled"] = True
+        bgm_cfg["stored_name"] = stored_name
+        bgm_cfg["filename"] = clean_name
+        options["background_music"] = bgm_cfg
 
     if upload is not None and upload.filename:
         extension = upload.filename.rsplit(".", 1)[-1].lower()
@@ -184,6 +221,7 @@ def analyze_source(body: VideoAnalyzeIn) -> VideoMetadataOut:
 def create_job(
     options: str = Form(...),
     file: UploadFile | None = File(default=None),
+    bgm_file: UploadFile | None = File(default=None),
 ) -> JobOut:
     try:
         parsed = json.loads(options)
@@ -191,7 +229,36 @@ def create_job(
         raise HTTPException(
             status_code=400, detail=f"Cấu hình không phải JSON hợp lệ: {exc}"
         ) from exc
-    return JobOut.from_job(_create_job_from_options(parsed, file))
+    return JobOut.from_job(_create_job_from_options(parsed, file, bgm_file))
+
+
+@router.post("/{job_id}/bgm")
+def upload_job_bgm(job_id: str, bgm_file: UploadFile = File(...)) -> dict:
+    """Tai tep nhac nen rieng cho 1 job (dung khi chinh cau hinh tao v2/v3)."""
+    job = _get_job(job_id)
+    job_dir = Path(job.output_dir).parent
+    stored_name, clean_name = _save_bgm_upload(job_dir, bgm_file)
+    return {"stored_name": stored_name, "filename": clean_name}
+
+
+@router.get("/{job_id}/bgm")
+def get_job_bgm(job_id: str, name: str | None = Query(default=None)) -> FileResponse:
+    """Phat lai tep nhac nen da luu trong job de nghe thu va cat lai khi tao v2."""
+    job = _get_job(job_id)
+    job_dir = Path(job.output_dir).parent
+    stored_name = (name or "").strip()
+    if not stored_name:
+        cfg = read_job_config(job_dir) or {}
+        bgm_cfg = cfg.get("background_music") if isinstance(cfg, dict) else {}
+        stored_name = (
+            str(bgm_cfg.get("stored_name") or "").strip() if isinstance(bgm_cfg, dict) else ""
+        )
+    if not stored_name:
+        raise HTTPException(status_code=404, detail="Tác vụ này chưa có tệp nhạc nền.")
+    safe_path = job_dir / Path(stored_name).name
+    if not safe_path.is_file():
+        raise HTTPException(status_code=404, detail="Không tìm thấy tệp nhạc nền.")
+    return FileResponse(safe_path, filename=safe_path.name)
 
 
 @router.post("/batch", response_model=BatchCreateJobsOut)
