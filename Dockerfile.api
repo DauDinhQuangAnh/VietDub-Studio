@@ -59,6 +59,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && curl -fsSL -O https://raw.githubusercontent.com/google/fonts/main/ofl/anton/Anton-Regular.ttf \
     && fc-cache -f
 
+ENV PYTHONPATH=/app
+
 COPY . .
 
 EXPOSE 8000
