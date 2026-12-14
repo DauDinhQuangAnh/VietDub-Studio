@@ -57,7 +57,7 @@ export default function JobConfigHistoryCard({
   });
 
   const rerunExact = useMutation({
-    mutationFn: () => api.post<JobOut>(`/api/jobs/${jobId}/rerun`, {}),
+    mutationFn: () => api.post<JobOut>(`/api/jobs/${jobId}/rerun`+(selectedVersion?"?version="+selectedVersion:""), {}),
     onMutate: () => setRerunError(null),
     onSuccess: (updatedJob) => {
       queryClient.invalidateQueries({ queryKey: ["jobs"] });

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams, useNavigate } from "react-router-dom";
 
 import NavBar from "../components/AppNavigation";
 import Spinner from "../components/Spinner";
@@ -32,9 +32,12 @@ function emptySegment(): SubtitleSegment {
 
 export default function Editor() {
   const { id = "" } = useParams();
+  const [query] = useSearchParams();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<Tab>("edit");
   const [language, setLanguage] = useState<string | null>(null);
+  const [dirty, setDirty] = useState(false);
   const [rows, setRows] = useState<SubtitleSegment[]>([]);
   const [activeRowIndex, setActiveRowIndex] = useState(0);
   const [previewStyle, setPreviewStyle] = useState<SubtitleStyleConfig>(() => ({
@@ -56,9 +59,16 @@ export default function Editor() {
     queryFn: () => api.get<JobOut>(`/api/jobs/${id}`),
   });
 
+  const version = Number(query.get("version")) || job?.current_version || 1;
+  const qs = "?version=" + version;
+  function goToRun(data: { version: number }) {
+    void queryClient.invalidateQueries({ queryKey: ["jobs"] });
+    void queryClient.invalidateQueries({ queryKey: ["job", id] });
+    navigate("/studio/jobs/" + id + "?version=" + data.version);
+  }
   const { data: files } = useQuery({
-    queryKey: ["job-files", id],
-    queryFn: () => api.get<JobFilesOut>(`/api/jobs/${id}/files`),
+    queryKey: ["job-files", id, version],
+    queryFn: () => api.get<JobFilesOut>(`/api/jobs/${id}/files` + qs),
     enabled: job?.status === "done",
   });
 
@@ -87,57 +97,85 @@ export default function Editor() {
     isLoading: segmentsLoading,
     isError: segmentsError,
   } = useQuery({
-    queryKey: ["subtitles", id, language],
-    queryFn: () => api.get<SubtitleSegment[]>(`/api/jobs/${id}/subtitles/${language}`),
-    enabled: Boolean(language),
+    queryKey: ["subtitles", id, language, version],
+    queryFn: () => api.get<SubtitleSegment[]>(`/api/jobs/${id}/subtitles/${language}` + qs),
+    enabled: Boolean(job && language),
+    refetchOnWindowFocus: false,
   });
 
   useEffect(() => {
-    if (segments) setRows(segments);
+    if (segments && !dirty) {
+      setRows(segments);
+      setActiveRowIndex(0);
+      setSaveMessage(null);
+    }
   }, [segments]);
 
   const saveSegments = useMutation({
-    mutationFn: () => api.put(`/api/jobs/${id}/subtitles/${language}`, { segments: rows }),
+    mutationFn: () => api.put(`/api/jobs/${id}/subtitles/${language}` + qs, { segments: rows }),
     onSuccess: () => {
-      setSaveMessage("Đã lưu và xuất lại tệp phụ đề.");
+      setDirty(false);
+      queryClient.setQueryData(["subtitles", id, language, version], rows);
+      setSaveMessage("Đã lưu bản nháp v" + version + ". Bấm Xuất bản mới để tạo tệp.");
       queryClient.invalidateQueries({ queryKey: ["job-files", id] });
     },
     onError: (err) =>
       setSaveMessage(err instanceof ApiError ? err.message : "Không lưu được. Vui lòng thử lại."),
   });
 
+  const render = useMutation({
+    mutationFn: async () => {
+      await saveSegments.mutateAsync();
+      return api.post<{ version: number }>("/api/jobs/" + id + "/render" + qs, {});
+    },
+    onSuccess: goToRun,
+  });
+  const listen = useMutation({
+    mutationFn: async () => {
+      const form = new FormData();
+      form.append("text", rows[activeRowIndex]?.text ?? "");
+      form.append("language", language && language !== "goc" ? language : "vi");
+      if (dubVoice && dubLanguage === language) form.append("voice", dubVoice);
+      const blob = await api.postForm<Blob>("/api/jobs/" + id + "/subtitles/preview-tts", form);
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      audio.onended = audio.onerror = () => URL.revokeObjectURL(url);
+      await audio.play();
+    },
+    onError: () => setSaveMessage("Chưa nghe thử được câu này."),
+  });
   const translate = useMutation({
     mutationFn: () =>
-      api.post(`/api/jobs/${id}/translate`, { target_language: translateLanguage }),
-    onSuccess: () =>
-      setTranslateMessage(
-        `Đã gửi yêu cầu dịch sang ${languageName(translateLanguage)}. Quá trình có thể mất vài phút; hãy quay lại mục Chỉnh sửa phụ đề để xem kết quả.`
-      ),
+      api.post<{ version: number }>(`/api/jobs/${id}/translate`, {
+        version,
+        target_language: translateLanguage,
+      }),
+    onSuccess: goToRun,
     onError: (err) =>
       setTranslateMessage(err instanceof ApiError ? err.message : "Không gửi được yêu cầu dịch."),
   });
 
   const dub = useMutation({
     mutationFn: () =>
-      api.post(`/api/jobs/${id}/dub`, {
+      api.post<{ version: number }>(`/api/jobs/${id}/dub`, {
+        version,
         target_language: dubLanguage,
         voice: dubVoice,
         keep_original_audio: dubKeepOriginal,
         custom_voice_id: dubCustomVoiceId,
       }),
-    onSuccess: () =>
-      setDubMessage(
-        "Đã gửi yêu cầu dịch và lồng tiếng. Quá trình có thể mất vài phút; video kết quả sẽ xuất hiện trong bảng điều khiển."
-      ),
+    onSuccess: goToRun,
     onError: (err) =>
       setDubMessage(err instanceof ApiError ? err.message : "Không gửi được yêu cầu lồng tiếng."),
   });
 
   function updateRow(index: number, patch: Partial<SubtitleSegment>) {
+    setDirty(true);
     setRows((prev) => prev.map((row, i) => (i === index ? { ...row, ...patch } : row)));
   }
 
   function removeRow(index: number) {
+    setDirty(true);
     setRows((prev) => prev.filter((_, i) => i !== index));
   }
 
@@ -159,7 +197,7 @@ export default function Editor() {
         <main className="mx-auto max-w-5xl px-4 py-8">
           <div className="card text-ink-soft">
             Tác vụ này chưa xử lý xong nên chưa thể sửa phụ đề.{" "}
-            <Link to={`/studio/jobs/${id}`} className="text-primary hover:underline">
+            <Link to={"/studio/jobs/" + id + qs} className="text-primary hover:underline">
               Xem tiến trình
             </Link>
           </div>
@@ -169,7 +207,7 @@ export default function Editor() {
   }
 
   const matchingVideo = files?.videos.find((v) => v.language === language);
-  const videoSrc = matchingVideo ? fileUrl(id, matchingVideo.name) : originalUrl(id);
+  const videoSrc = matchingVideo ? fileUrl(id, matchingVideo.name, version) : originalUrl(id) + qs;
   const activeSampleText =
     rows[activeRowIndex]?.text?.trim() ||
     rows.find((r) => r.text.trim())?.text?.trim() ||
@@ -179,11 +217,14 @@ export default function Editor() {
     <div className="min-h-screen">
       <NavBar />
       <main className="mx-auto max-w-5xl px-3.5 py-5 sm:px-4 sm:py-8">
-        <Link to={`/studio/jobs/${id}`} className="text-xs font-semibold text-ink-soft hover:text-primary sm:text-sm">
+        <Link
+          to={"/studio/jobs/" + id + qs}
+          className="text-xs font-semibold text-ink-soft hover:text-primary sm:text-sm"
+        >
           ← Quay lại chi tiết tác vụ
         </Link>
         <h1 className="mb-1 mt-2 break-words text-lg font-bold sm:text-2xl">
-          Chỉnh sửa phụ đề: {job.filename}
+          Chỉnh sửa phụ đề v{version} · {job.filename}
         </h1>
 
         <div className="no-scrollbar -mx-3.5 mb-5 mt-3 flex flex-nowrap gap-1.5 overflow-x-auto border-b border-line px-3.5 sm:mx-0 sm:mb-6 sm:mt-4 sm:gap-2 sm:px-0">
@@ -219,7 +260,12 @@ export default function Editor() {
                   <select
                     className="input"
                     value={language ?? ""}
-                    onChange={(e) => setLanguage(e.target.value)}
+                    onChange={(e) => {
+                      if (!dirty || confirm("Bỏ các thay đổi chưa lưu?")) {
+                        setDirty(false);
+                        setLanguage(e.target.value);
+                      }
+                    }}
                   >
                     {files.subtitles.map((group) => (
                       <option key={group.language} value={group.language}>
@@ -293,6 +339,7 @@ export default function Editor() {
                           <textarea
                             className="input"
                             rows={2}
+                            onFocus={() => setActiveRowIndex(i)}
                             value={row.text}
                             onChange={(e) => updateRow(i, { text: e.target.value })}
                           />
@@ -311,7 +358,10 @@ export default function Editor() {
                     <button
                       type="button"
                       className="btn-ghost whitespace-nowrap"
-                      onClick={() => setRows((prev) => [...prev, emptySegment()])}
+                      onClick={() => {
+                        setDirty(true);
+                        setRows((prev) => [...prev, emptySegment()]);
+                      }}
                     >
                       + Thêm dòng
                     </button>
@@ -322,9 +372,28 @@ export default function Editor() {
                       onClick={() => saveSegments.mutate()}
                     >
                       {saveSegments.isPending && <Spinner className="h-3 w-3" />}
-                      {saveSegments.isPending ? "Đang lưu..." : "Lưu phụ đề"}
+                      {saveSegments.isPending ? "Đang lưu..." : "Lưu nháp"}
                     </button>
                   </div>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      className="btn-ghost"
+                      disabled={listen.isPending || !rows[activeRowIndex]?.text.trim()}
+                      onClick={() => listen.mutate()}
+                    >
+                      Nghe thử câu {activeRowIndex + 1}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-primary"
+                      disabled={render.isPending || saveSegments.isPending}
+                      onClick={() => render.mutate()}
+                    >
+                      Xuất bản mới
+                    </button>
+                  </div>
+                  {render.error && <p role="alert">{render.error.message}</p>}
                   {saveMessage && <p className="mt-2 text-sm text-ink-soft">{saveMessage}</p>}
                 </>
               )}
@@ -336,11 +405,10 @@ export default function Editor() {
           <div className="card space-y-5">
             <div className="flex flex-col gap-3 border-b border-line pb-4 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <h2 className="text-base font-bold text-ink">
-                  Studio hiệu ứng phụ đề trực tiếp
-                </h2>
+                <h2 className="text-base font-bold text-ink">Studio hiệu ứng phụ đề trực tiếp</h2>
                 <p className="text-xs text-ink-soft">
-                  Thử trước các phong cách Karaoke Pop, Hormozi Bold, Tech Slide, Neon Glow trực tiếp trên lời thoại thật của video này.
+                  Thử trước các phong cách Karaoke Pop, Hormozi Bold, Tech Slide, Neon Glow trực
+                  tiếp trên lời thoại thật của video này.
                 </p>
               </div>
               {rows.length > 0 && (
@@ -370,6 +438,11 @@ export default function Editor() {
           </div>
         )}
 
+        {dirty && tab !== "edit" && (
+          <p role="alert" className="text-sm text-amber-800">
+            Hãy lưu bản nháp trước khi dịch hoặc lồng tiếng.
+          </p>
+        )}
         {tab === "translate" && (
           <div className="card max-w-lg space-y-4">
             <p className="text-sm text-ink-soft">
@@ -393,7 +466,7 @@ export default function Editor() {
             <button
               type="button"
               className="btn-primary"
-              disabled={translate.isPending}
+              disabled={translate.isPending || dirty}
               onClick={() => translate.mutate()}
             >
               {translate.isPending && <Spinner className="h-3 w-3" />}
@@ -406,9 +479,9 @@ export default function Editor() {
         {tab === "dub" && (
           <div className="card max-w-lg space-y-4">
             <p className="text-sm text-ink-soft">
-              Tự động dịch nếu chưa có bản dịch, sau đó lồng tiếng lại bằng ngôn ngữ, giọng đọc
-              hoặc chế độ khác. Nếu video có nhiều người nói, giọng bên dưới áp dụng cho người nói
-              đầu tiên; những người còn lại sẽ tự động được gán giọng khác.
+              Tự động dịch nếu chưa có bản dịch, sau đó lồng tiếng lại bằng ngôn ngữ, giọng đọc hoặc
+              chế độ khác. Nếu video có nhiều người nói, giọng bên dưới áp dụng cho người nói đầu
+              tiên; những người còn lại sẽ tự động được gán giọng khác.
             </p>
             <div>
               <label className="label">Ngôn ngữ lồng tiếng</label>
@@ -479,7 +552,7 @@ export default function Editor() {
             <button
               type="button"
               className="btn-primary"
-              disabled={dub.isPending}
+              disabled={dub.isPending || dirty}
               onClick={() => dub.mutate()}
             >
               {dub.isPending && <Spinner className="h-3 w-3" />}

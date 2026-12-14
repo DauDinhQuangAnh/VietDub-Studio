@@ -564,10 +564,37 @@ def test_20_font_only_preserves_approved_audio_and_subtitles(client, monkeypatch
     change()
     assert calls["translation"] == 2 and calls["stt"] == 1
     assert (folder / "output" / "a.vi.dubbed.mp4").read_bytes() == first
-    draft = folder / "drafts" / "v6" / "vi.json"
-    draft.parent.mkdir(parents=True)
-    draft.write_text(json.dumps([{"start": 0, "end": 1, "text": "bản đã duyệt EDIT"}]))
-    assert b"EDIT" in change()
+    edit = f"/api/jobs/{jid}/subtitles/vi?version=6"
+    source = Path(api_db.job_repo().get(jid).output_dir) / "a.vi.json"
+    before = source.read_bytes()
+    rows = [{"start": 0, "end": 1, "text": "bản đã duyệt EDIT"}]
+    assert client.put(edit, json={"segments": rows}).json()["draft"]
+    assert source.read_bytes() == before and client.get(edit).json()[0]["text"].endswith("EDIT")
+    assert client.post(f"/api/jobs/{jid}/render?version=6").json()["version"] == 7
+    assert b"EDIT" in render()
     opts["subtitle"]["style"]["font"] = "Arial"
     assert b"EDIT" in change()
     assert calls["translation"] == 2 and calls["stt"] == 1
+
+
+def test_ngrok_preflight(client):
+    origin = "https://studio.ngrok-free.app"
+    res = client.options(
+        "/api/jobs",
+        headers={
+            "Origin": origin,
+            "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": "ngrok-skip-browser-warning",
+        },
+    )
+    assert res.headers["access-control-allow-origin"] == origin
+
+
+def test_openapi_options_match_typescript_contract(client):
+    from pipeline.domain.generate_options import TARGET, render
+    from pipeline.domain.job_options import JobOptions
+
+    schema = app.openapi()["components"]["schemas"]
+    assert set(schema["JobOptions"]["properties"]) == set(JobOptions.model_fields)
+    if TARGET.is_file():
+        assert TARGET.read_text(encoding="utf8") == render()

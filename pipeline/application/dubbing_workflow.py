@@ -379,7 +379,7 @@ def dub_and_export(
     engine_chain = engine_order(use_cloned_voice, voice_by_speaker, segments)
     dub_track_path = work_dir / f"dub_track_{target_language}.wav"
     speech_key = key(
-        "voice-v2",
+        "voice-v3",
         stage_cache.source if stage_cache else None,
         target_language,
         segments,

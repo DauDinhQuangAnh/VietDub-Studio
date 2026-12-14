@@ -198,11 +198,11 @@ class UpdateSubtitlesIn(BaseModel):
 
 
 class TranslateJobIn(BaseModel):
-    target_language: str
+    target_language: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,24}$")
+    version: int | None = Field(None, ge=1)
 
 
-class DubJobIn(BaseModel):
-    target_language: str
+class DubJobIn(TranslateJobIn):
     voice: str | None = None
     keep_original_audio: bool = False
     custom_voice_id: str | None = None

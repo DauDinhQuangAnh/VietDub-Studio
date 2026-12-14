@@ -247,8 +247,10 @@ def run_due_schedules(now=None, dry_run=False, queue_file=None, poll_status=True
     for row in list_schedules(queue_file):
         if only_id and row["id"] != only_id:
             continue
+        if row["status"] not in ("pending", "processing", "unknown"):
+            continue
         due = parse_iso_datetime(row["scheduled_at"])
-        if due > current or row["status"] not in ("pending", "processing", "unknown"):
+        if due > current:
             continue
         pid = row.get("publish_id")
         if row["status"] != "pending" and (not pid or dry_run):

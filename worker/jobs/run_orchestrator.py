@@ -329,65 +329,66 @@ def run(job_id: str, options: dict | None = None, task_id=None) -> None:
                         level="success",
                     )
 
-                    on_stage("dub")
-                    dub_opts = _build_dub_options(options, job_dir=job_dir)
-                    hardsub_desc = (
-                        f"Bật ({dub_opts.subtitle_style.animation})"
-                        if dub_opts.burn_subtitles
-                        else "Tắt"
-                    )
-                    orig_bgm_pct = int(round(dub_opts.original_music_volume * 100))
-                    bgm_desc = (
-                        f"Bật ({dub_opts.background_music.path.name})"
-                        if dub_opts.background_music is not None
-                        else (
-                            f"Giữ nhạc nền gốc AI ({orig_bgm_pct}%)"
-                            if dub_opts.preserve_original_music
+                    if not options["meta"].get("translate_only"):
+                        on_stage("dub")
+                        dub_opts = _build_dub_options(options, job_dir=job_dir)
+                        hardsub_desc = (
+                            f"Bật ({dub_opts.subtitle_style.animation})"
+                            if dub_opts.burn_subtitles
                             else "Tắt"
                         )
-                    )
-                    append_job_log(
-                        log_dir,
-                        "dub",
-                        f"Cấu hình lồng tiếng: giọng={dub_opts.voice or 'mặc định'}, "
-                        f"hardsub={hardsub_desc}, nhạc nền={bgm_desc}, "
-                        f"mastering={'Bật' if dub_opts.broadcast_mastering else 'Tắt'}.",
-                    )
-                    dubbed_video = dub_and_export(
-                        segments=translated,
-                        target_language=dubbing["target_language"],
-                        source_video=input_path,
-                        work_dir=work_dir,
-                        out_dir=out_dir,
-                        stem=stem,
-                        options=dub_opts,
-                        stage_cache=cache,
-                        cancel_check=cancelled,
-                        on_bgm_stage=lambda: on_stage("bgm"),
-                    )
-                    _guard_cancelled()
-                    if dubbed_video.is_file():
-                        out_mb = dubbed_video.stat().st_size / (1024 * 1024)
+                        orig_bgm_pct = int(round(dub_opts.original_music_volume * 100))
+                        bgm_desc = (
+                            f"Bật ({dub_opts.background_music.path.name})"
+                            if dub_opts.background_music is not None
+                            else (
+                                f"Giữ nhạc nền gốc AI ({orig_bgm_pct}%)"
+                                if dub_opts.preserve_original_music
+                                else "Tắt"
+                            )
+                        )
                         append_job_log(
                             log_dir,
                             "dub",
-                            f"Đã xuất tệp kết quả: {dubbed_video.name} ({out_mb:.1f} MB).",
-                            level="success",
+                            f"Cấu hình lồng tiếng: giọng={dub_opts.voice or 'mặc định'}, "
+                            f"hardsub={hardsub_desc}, nhạc nền={bgm_desc}, "
+                            f"mastering={'Bật' if dub_opts.broadcast_mastering else 'Tắt'}.",
                         )
+                        dubbed_video = dub_and_export(
+                            segments=translated,
+                            target_language=dubbing["target_language"],
+                            source_video=input_path,
+                            work_dir=work_dir,
+                            out_dir=out_dir,
+                            stem=stem,
+                            options=dub_opts,
+                            stage_cache=cache,
+                            cancel_check=cancelled,
+                            on_bgm_stage=lambda: on_stage("bgm"),
+                        )
+                        _guard_cancelled()
+                        if dubbed_video.is_file():
+                            out_mb = dubbed_video.stat().st_size / (1024 * 1024)
+                            append_job_log(
+                                log_dir,
+                                "dub",
+                                f"Đã xuất tệp kết quả: {dubbed_video.name} ({out_mb:.1f} MB).",
+                                level="success",
+                            )
 
-                    else:
-                        raise RuntimeError("Không có tệp video đầu ra.")
-                    from pipeline.infrastructure.audio_timing import probe_video_dimensions
+                        else:
+                            raise RuntimeError("Không có tệp video đầu ra.")
+                        from pipeline.infrastructure.audio_timing import probe_video_dimensions
 
-                    if not probe_video_dimensions(dubbed_video):
-                        raise RuntimeError("Tệp video không hợp lệ.")
+                        if not probe_video_dimensions(dubbed_video):
+                            raise RuntimeError("Tệp video không hợp lệ.")
                 except _JobCancelledError:
                     raise
                 except Exception as exc:
                     raise RuntimeError(f"Lỗi dịch hoặc lồng tiếng: {exc}") from exc
 
                 tk = options.get("tiktok") or {}
-                if tk.get("auto_publish"):
+                if tk.get("auto_publish") and not options["meta"].get("translate_only"):
                     _guard_cancelled()
                     try:
                         from datetime import UTC, datetime

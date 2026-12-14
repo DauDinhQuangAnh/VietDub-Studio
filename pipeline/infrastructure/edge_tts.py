@@ -48,7 +48,7 @@ VI_VOICE_PRESETS: dict[str, dict[str, float | int | str]] = {
     "vi-preset:tiktok_review": {
         "base_voice": "vi-VN-NamMinhNeural",
         "rate_offset": 0,
-        "pitch_offset": 4,
+        "pitch_offset": 0,
         "gtts_pitch": 0.98,
         "gtts_speed": 1.08,
     },

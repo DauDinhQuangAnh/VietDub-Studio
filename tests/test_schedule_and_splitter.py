@@ -124,3 +124,26 @@ def test_11_failed_is_not_published(tmp_path, monkeypatch):
     monkeypatch.setattr(sm, "publish_video_to_tiktok", lambda **kw: {"publish_id": "fake"})
     monkeypatch.setattr(sm, "fetch_publish_status", lambda pid: {"status": "FAILED"})
     assert sm.run_due_schedules(queue_file=q)[0]["status"] == "failed"
+
+
+def test_07_portrait_keeps_original_bytes(tmp_path, monkeypatch):
+    from pipeline.infrastructure import audio_timing
+    from pipeline.infrastructure import tiktok_publisher as publisher
+    from pipeline.infrastructure.edge_tts import resolve_voice_profile
+
+    assert resolve_voice_profile("vi-preset:tiktok_review", 8, 10)[:3] == (
+        "vi-VN-NamMinhNeural",
+        8,
+        10,
+    )
+    path = tmp_path / "short.mp4"
+    path.write_bytes(b"short")
+    monkeypatch.setattr(audio_timing, "probe_video_dimensions", lambda p: (1080, 1920))
+    monkeypatch.setattr(publisher, "get_valid_access_token", lambda cfg: "fake")
+    monkeypatch.setattr(
+        publisher, "_post_json", lambda *a: {"data": {"publish_id": "test", "upload_url": "mock"}}
+    )
+    uploads = []
+    monkeypatch.setattr(publisher, "_upload_video_chunks", lambda url, p, *a: uploads.append(p))
+    result = publisher.publish_video_to_tiktok(path, "test", convert_vertical=True)
+    assert not result["vertical_9x16"] and uploads == [path]

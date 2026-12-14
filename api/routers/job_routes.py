@@ -49,14 +49,14 @@ from pipeline.application.job_versioning import (
     list_job_versions,
     prepare_new_job_version,
     resolve_version_paths,
+    version_dir,
 )
-from pipeline.domain.subtitle_types import SubtitleSegment
-from pipeline.export.subtitle_export import FORMAT_WRITERS
+from pipeline.application.stage_cache import atomic_write, encode, restore_segments
 from pipeline.infrastructure.media_downloader import analyze_video, sanitize_filename
 from worker.config import AppConfig
 from worker.db.database_models import Job, JobStatus
 from worker.jobs.celery_app import celery_app
-from worker.jobs.job_tasks import dub_job, process_video_job, translate_job
+from worker.jobs.job_tasks import process_video_job
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
 
@@ -356,7 +356,7 @@ def get_job_config(job_id: str, version: int | None = Query(default=None)) -> Jo
     download = source.get("download") if isinstance(source.get("download"), dict) else {}
     source_url = str(download["url"]) if download.get("url") else None
     source_mode = str(source.get("input_mode") or ("download" if source_url else "upload"))
-    source_file_exists = Path(job.input_path).is_file()
+    source_file_exists = _source_path(job, root_dir).is_file()
     can_reuse_source = bool(source_url) if source_mode == "download" else source_file_exists
 
     versions_raw = list_job_versions(
@@ -399,7 +399,9 @@ def get_job_config(job_id: str, version: int | None = Query(default=None)) -> Jo
     )
 
 
-def _start_new_version_in_place(job: Job, edited_options: dict) -> JobOut:
+def _start_new_version_in_place(
+    job: Job, edited_options: dict, *, base=None, translate_only=False
+) -> JobOut:
     """Luu ban hien tai thanh snapshot v{N} va chay phien ban v{N+1} trong CUNG job_id."""
     if job.status in (JobStatus.QUEUED, JobStatus.RUNNING):
         raise HTTPException(
@@ -415,7 +417,17 @@ def _start_new_version_in_place(job: Job, edited_options: dict) -> JobOut:
     prev_dl = (prev_cfg.get("source") or {}).get("download") or {}
 
     input_path = Path(job.input_path)
+    if base:
+        _, base_folder, _, _ = _resolve_job_version_dirs(job, base)
+        input_path = _source_path(job, base_folder)
+        prev_dl = ((read_job_config(base_folder) or {}).get("source") or {}).get("download") or {}
     options = _safe_options(edited_options)
+    options["meta"].pop("edit_version", None)
+    options["meta"].pop("translate_only", None)
+    if base:
+        options["meta"]["edit_version"] = base
+    if translate_only:
+        options["meta"]["translate_only"] = True
     source = dict(options.get("source") or {})
     download = (
         dict(source.get("download") or {}) if isinstance(source.get("download"), dict) else {}
@@ -439,7 +451,7 @@ def _start_new_version_in_place(job: Job, edited_options: dict) -> JobOut:
         }
         options["source"] = source
     else:
-        if not Path(job.input_path).is_file():
+        if not input_path.is_file():
             raise HTTPException(
                 status_code=400,
                 detail=(
@@ -454,6 +466,11 @@ def _start_new_version_in_place(job: Job, edited_options: dict) -> JobOut:
     def prepare(version):
         if get_active_version_number(job_dir) != version - 1:
             raise HTTPException(409, "Lịch sử phiên bản chưa đồng bộ.")
+        pointer = version_dir(job_dir, version - 1) / "source_path.txt"
+        atomic_write(
+            pointer,
+            Path(job.input_path).resolve().relative_to(job_dir.resolve()).as_posix().encode(),
+        )
         _, updated = prepare_new_job_version(
             job_dir,
             Path(job.output_dir),
@@ -476,7 +493,10 @@ def _start_new_version_in_place(job: Job, edited_options: dict) -> JobOut:
 def recreate_job_with_config(job_id: str, body: RecreateJobIn) -> JobOut:
     """Tao phien ban moi (v2, v3...) trong CUNG 1 job voi cau hinh da chinh sua."""
     job = _get_job(job_id)
-    return _start_new_version_in_place(job, body.options.model_dump())
+    base = body.options.meta.version if "meta" in body.options.model_fields_set else None
+    if base:
+        _resolve_job_version_dirs(job, base)
+    return _start_new_version_in_place(job, body.options.model_dump(), base=base)
 
 
 @router.post("/{job_id}/cancel", response_model=JobOut)
@@ -507,74 +527,103 @@ def delete_job(job_id: str) -> dict:
 
 
 @router.post("/{job_id}/rerun", response_model=JobOut)
-def rerun_job(job_id: str) -> JobOut:
+def rerun_job(job_id: str, version: int | None = None) -> JobOut:
     job = _get_job(job_id)
-    config_path = Path(job.output_dir).parent / "job_config.json"
+    resolved, _, _, config_path = _resolve_job_version_dirs(job, version)
     if not config_path.exists():
         raise HTTPException(
             status_code=400,
             detail="Tác vụ này không có tệp job_config.json để chạy lại.",
         )
     raw_options = json.loads(config_path.read_text(encoding="utf-8"))
-    return _start_new_version_in_place(job, _safe_options(raw_options, rerun=True))
+    return _start_new_version_in_place(job, _safe_options(raw_options, rerun=True), base=resolved)
 
 
-def _subtitle_json_path(job: Job, language: str) -> Path:
-    suffix = "" if language == "goc" else f".{language}"
-    return Path(job.output_dir) / f"{Path(job.input_path).stem}{suffix}.json"
+def _subtitle_paths(job, language, version):
+    import re
+
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{1,24}", language):
+        raise HTTPException(400, "Ngôn ngữ không hợp lệ.")
+    n, _, out, _ = _resolve_job_version_dirs(job, version)
+    suffix = "" if language == "goc" else "." + language
+    target = out / f"{Path(job.input_path).stem}{suffix}.json"
+    if not target.is_file():
+        raise HTTPException(404, "Không tìm thấy phụ đề.")
+    return target, Path(job.output_dir).parent / "drafts" / f"v{n}" / f"{language}.json"
 
 
 @router.get("/{job_id}/subtitles/{language}", response_model=list[SubtitleSegmentOut])
-def get_subtitles(job_id: str, language: str) -> list[SubtitleSegmentOut]:
-    job = _get_job(job_id)
-    path = _subtitle_json_path(job, language)
-    if not path.exists():
-        raise HTTPException(status_code=404, detail="Không tìm thấy phụ đề cho ngôn ngữ này")
-    return [SubtitleSegmentOut(**seg) for seg in json.loads(path.read_text(encoding="utf-8"))]
+def get_subtitles(job_id: str, language: str, version: int | None = None):
+    source, draft = _subtitle_paths(_get_job(job_id), language, version)
+    return json.loads((draft if draft.exists() else source).read_bytes())
 
 
 @router.put("/{job_id}/subtitles/{language}")
-def update_subtitles(job_id: str, language: str, body: UpdateSubtitlesIn) -> dict:
+def update_subtitles(
+    job_id: str, language: str, body: UpdateSubtitlesIn, version: int | None = None
+):
     job = _get_job(job_id)
-    path = _subtitle_json_path(job, language)
-    if not path.exists():
-        raise HTTPException(status_code=404, detail="Không tìm thấy phụ đề cho ngôn ngữ này")
-    segments = [
-        SubtitleSegment(start=s.start, end=s.end, text=s.text, speaker=s.speaker)
-        for s in body.segments
-    ]
-    suffix = "" if language == "goc" else f".{language}"
-    stem = f"{Path(job.input_path).stem}{suffix}"
-    out_dir = Path(job.output_dir)
-    for fmt, writer in FORMAT_WRITERS.items():
-        (out_dir / f"{stem}.{fmt}").write_text(writer(segments), encoding="utf-8")
-    return {"saved": len(segments)}
+    if job.status in (JobStatus.RUNNING, JobStatus.QUEUED):
+        raise HTTPException(409, "Đang xử lý.")
+    _, draft = _subtitle_paths(job, language, version)
+    try:
+        segments = restore_segments([s.model_dump() for s in body.segments])
+    except ValueError as exc:
+        raise HTTPException(422, "Kiểm tra nội dung và thời gian các câu.") from exc
+    atomic_write(draft, encode(segments))
+    return {"saved": len(segments), "draft": True}
+
+
+def _export_edits(job, version, body=None):
+    resolved, folder, _, _ = _resolve_job_version_dirs(job, version)
+    raw = read_job_config(folder)
+    if not raw:
+        raise HTTPException(404, "Không tìm thấy cấu hình phiên bản.")
+    options = _safe_options(raw, rerun=True)
+    dub = options["dubbing"]
+    translate_only = type(body) is TranslateJobIn
+    if body:
+        dub.update(enabled=True, target_language=body.target_language)
+    if isinstance(body, DubJobIn):
+        dub.update(voice=body.voice, custom_voice_id=body.custom_voice_id)
+        options["audio"]["original_volume"] = 0.3 if body.keep_original_audio else 0
+    updated = _start_new_version_in_place(
+        job, options, base=resolved, translate_only=translate_only
+    )
+    return {"queued": True, "version": updated.current_version}
+
+
+@router.post("/{job_id}/render")
+def render_edits(job_id: str, version: int):
+    return _export_edits(_get_job(job_id), version)
 
 
 @router.post("/{job_id}/translate")
-def translate_job_endpoint(job_id: str, body: TranslateJobIn) -> dict:
-    job = _get_job(job_id)
-    if job.status != JobStatus.DONE:
-        raise HTTPException(status_code=400, detail="Tác vụ chưa xử lý xong.")
-    translate_job.delay(job.id, body.target_language)
-    return {"queued": True}
+def translate_job_endpoint(job_id: str, body: TranslateJobIn):
+    return _export_edits(_get_job(job_id), body.version, body)
 
 
 @router.post("/{job_id}/dub")
-def dub_job_endpoint(job_id: str, body: DubJobIn) -> dict:
-    job = _get_job(job_id)
-    if job.status != JobStatus.DONE:
-        raise HTTPException(status_code=400, detail="Tác vụ chưa xử lý xong.")
-    dub_job.delay(
-        job.id, body.target_language, body.voice, body.keep_original_audio, body.custom_voice_id
-    )
-    return {"queued": True}
+def dub_job_endpoint(job_id: str, body: DubJobIn):
+    return _export_edits(_get_job(job_id), body.version, body)
+
+
+def _source_path(job, folder):
+    input_path = Path(job.input_path)
+    marker = folder / "source_path.txt"
+    if marker.is_file():
+        root = Path(job.output_dir).parent.resolve()
+        input_path = (root / marker.read_text(encoding="utf8")).resolve()
+        if not input_path.is_relative_to(root):
+            raise HTTPException(404, "Không tìm thấy tệp.")
+    return input_path
 
 
 @router.get("/{job_id}/original")
-def download_original(job_id: str) -> FileResponse:
+def download_original(job_id: str, version: int | None = None) -> FileResponse:
     job = _get_job(job_id)
-    input_path = Path(job.input_path)
+    _, folder, _, _ = _resolve_job_version_dirs(job, version)
+    input_path = _source_path(job, folder)
     if not input_path.exists():
         raise HTTPException(status_code=404, detail="Không tìm thấy tệp nguồn.")
     media_type = "video/mp4" if input_path.suffix.lower() in (".mp4", ".mkv", ".mov") else None

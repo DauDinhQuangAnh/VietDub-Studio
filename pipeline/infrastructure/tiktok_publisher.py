@@ -456,13 +456,16 @@ def publish_video_to_tiktok(
     _report("Đang xác thực phiên TikTok...", 15)
     access_token = get_valid_access_token(config)
     upload_path = video_path
+    import tempfile
+
     temp_vertical: Path | None = None
     if convert_vertical:
         _report("Đang chuyển video sang khung dọc 9:16 cho TikTok...", 35)
-        temp_vertical = video_path.with_name(f"{video_path.stem}.9x16.mp4")
-        upload_path = convert_to_vertical_9x16(video_path, temp_vertical)
-
+        with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False) as temp:
+            temp_vertical = Path(temp.name)
     try:
+        if temp_vertical:
+            upload_path = convert_to_vertical_9x16(video_path, temp_vertical)
         video_size = upload_path.stat().st_size
         mb = video_size / (1024 * 1024)
         if video_size <= _CHUNK_SIZE_BYTES:

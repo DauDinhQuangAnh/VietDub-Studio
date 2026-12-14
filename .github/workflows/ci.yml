@@ -31,6 +31,11 @@ jobs:
       - name: Ruff format check
         run: ruff format --check .
 
+      - name: Check generated JobOptions
+        run: |
+          python -m pipeline.domain.generate_options
+          git diff --exit-code -- web/src/lib/options.generated.ts
+
       - name: Run tests
         run: pytest
 
@@ -47,8 +52,15 @@ jobs:
 
       - name: Install dependencies
         working-directory: web
-        run: npm install
+        run: npm ci
 
       - name: Typecheck + build
         working-directory: web
         run: npm run build
+
+      - name: Studio unit and browser tests
+        working-directory: web
+        run: |
+          npm test
+          npx playwright install --with-deps chromium
+          npm run e2e
