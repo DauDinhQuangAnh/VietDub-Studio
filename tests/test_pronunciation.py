@@ -4,7 +4,9 @@ can model TTS that. Xac nhan file mac dinh JSON co that + duoc doc dung.
 
 from pipeline.application.pronunciation import (
     apply_pronunciation,
+    list_available_domains,
     load_default_pronunciation,
+    load_domain_pronunciation,
     parse_pronunciation_overrides,
     resolve_pronunciation_glossary,
 )
@@ -108,3 +110,12 @@ def test_normalizes_semiconductor_units_and_chip_models():
     assert "tơn ki" in out
     assert "brót com" in out
     assert "73 tỷ đô la Mỹ" in out
+
+
+def test_all_registered_pronunciation_domains_are_valid_json():
+    domains = list_available_domains()
+    assert domains
+    for meta in domains:
+        entries = load_domain_pronunciation(meta["id"])
+        assert isinstance(entries, dict) and entries, f"Domain '{meta['id']}' empty or unreadable"
+        assert all(isinstance(k, str) and isinstance(v, str) for k, v in entries.items())
