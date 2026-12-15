@@ -1,19 +1,9 @@
-"""Adapter dich da ngon ngu bang NLLB-200 (distilled 600M) qua thu vien
-transformers. Import thu vien nang chi trong __enter__/translate, khong o
-top-level, giong cac adapter khac (xem docs/CODE_STYLE.md).
+"""Offline NLLB-200 translation through the worker's CTranslate2 CPU runtime."""
 
-CANH BAO RUI RO CAO HON CAC ADAPTER KHAC: day la adapter DUY NHAT chua tung
-duoc chay/kiem thu du mot lan nao (kha ca faster-whisper/whisperx/pyannote it
-nhat da dua tren API quen thuoc, con cach goi NLLB qua tokenizer.generate() o
-day chi dua theo tai lieu HuggingFace, CHUA verify tren may that). Cac diem co
-the sai: ten tham so co the doi giua cac phien ban `transformers`, hoac
-`forced_bos_token_id` can lay tu `tokenizer.lang_code_to_id` thay vi
-`convert_tokens_to_ids` tuy phien ban. Xem HANDOFF.md Phase 5 truoc khi tin
-tuong ket qua dich.
-"""
+from dataclasses import replace
 
 from pipeline.domain.subtitle_types import SubtitleSegment
-from pipeline.infrastructure.gpu_memory import release_gpu_memory
+from pipeline.infrastructure.nllb_model import prepare_model
 
 # NLLB dung ma ngon ngu rieng (vd. "vie_Latn" cho tieng Viet), khac voi ma ISO
 # 639-1 ngan gon dung o cac buoc khac cua pipeline (vd. "vi").
@@ -52,60 +42,55 @@ SUPPORTED_LANGUAGES = ["vi", "en", "zh", "ja", "ko", "fr", "es"]
 
 
 class NLLBTranslator:
-    def __init__(
-        self,
-        source_language: str,
-        target_language: str,
-        device: str,
-        model_name: str = "facebook/nllb-200-distilled-600M",
-    ):
-        if source_language not in NLLB_LANGUAGE_CODES:
-            raise ValueError(f"Ngôn ngữ nguồn chưa được hỗ trợ: {source_language}")
-        if target_language not in NLLB_LANGUAGE_CODES:
-            raise ValueError(f"Ngôn ngữ đích chưa được hỗ trợ: {target_language}")
-        self._source_code = NLLB_LANGUAGE_CODES[source_language]
-        self._target_code = NLLB_LANGUAGE_CODES[target_language]
-        self._device = device
-        self._model_name = model_name
-        self._tokenizer = None
-        self._model = None
+    """Use int8 CPU weights so offline translation does not occupy the GPU."""
 
-    def __enter__(self) -> "NLLBTranslator":
-        from transformers import AutoModelForSeq2SeqLM, AutoTokenizer
+    def __init__(self, source_language: str, target_language: str, device: str = "cpu"):
+        for language in (source_language, target_language):
+            if language not in NLLB_LANGUAGE_CODES:
+                raise ValueError(f"NLLB chưa hỗ trợ ngôn ngữ {language}.")
+        self.source = NLLB_LANGUAGE_CODES[source_language]
+        self.target = NLLB_LANGUAGE_CODES[target_language]
+        self.model = None
+        self.tokenizer = None
 
-        self._tokenizer = AutoTokenizer.from_pretrained(
-            self._model_name, src_lang=self._source_code
+    def __enter__(self):
+        import ctranslate2
+        from tokenizers import Tokenizer
+
+        root = prepare_model()
+        self.tokenizer = Tokenizer.from_file(str(root / "tokenizer.json"))
+        self.model = ctranslate2.Translator(
+            str(root), device="cpu", compute_type="int8", intra_threads=4, inter_threads=1
         )
-        self._model = AutoModelForSeq2SeqLM.from_pretrained(self._model_name)
-        if self._device == "cuda":
-            import torch
-
-            self._model = self._model.to(torch.device("cuda"))
         return self
 
-    def __exit__(self, exc_type, exc, tb) -> None:
-        self._tokenizer = None
-        self._model = None
-        release_gpu_memory()
-
-    def _resolve_target_token_id(self) -> int:
-        lang_map = getattr(self._tokenizer, "lang_code_to_id", None)
-        if isinstance(lang_map, dict) and self._target_code in lang_map:
-            return lang_map[self._target_code]
-        return self._tokenizer.convert_tokens_to_ids(self._target_code)
+    def __exit__(self, *args):
+        self.model = None
+        self.tokenizer = None
 
     def translate(self, segments: list[SubtitleSegment]) -> list[SubtitleSegment]:
-        target_token_id = self._resolve_target_token_id()
-        translated = []
-        for seg in segments:
-            inputs = self._tokenizer(seg.text, return_tensors="pt", truncation=True, max_length=512)
-            if self._device == "cuda":
-                inputs = {key: value.to("cuda") for key, value in inputs.items()}
-            output_tokens = self._model.generate(
-                **inputs, forced_bos_token_id=target_token_id, max_length=512
-            )
-            text = self._tokenizer.batch_decode(output_tokens, skip_special_tokens=True)[0]
-            translated.append(
-                SubtitleSegment(start=seg.start, end=seg.end, text=text, speaker=seg.speaker)
-            )
-        return translated
+        if not segments or self.source == self.target:
+            return list(segments)
+        inputs = [
+            [self.source, *self.tokenizer.encode(seg.text, add_special_tokens=False).tokens, "</s>"]
+            for seg in segments
+        ]
+        if any(len(tokens) > 1024 for tokens in inputs):
+            raise ValueError("Câu quá dài cho NLLB. Hãy tách thành các câu ngắn hơn.")
+        outputs = self.model.translate_batch(
+            inputs,
+            target_prefix=[[self.target] for _ in segments],
+            beam_size=3,
+            max_batch_size=8,
+            max_input_length=1024,
+            max_decoding_length=512,
+        )
+        results = []
+        for segment, result in zip(segments, outputs, strict=True):
+            tokens = result.hypotheses[0]
+            ids = [self.tokenizer.token_to_id(t) for t in tokens if t != self.target]
+            text = self.tokenizer.decode(ids, skip_special_tokens=True).strip()
+            if not text:
+                raise ValueError("NLLB trả về câu trống.")
+            results.append(replace(segment, text=text))
+        return results

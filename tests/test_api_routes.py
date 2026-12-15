@@ -598,3 +598,24 @@ def test_openapi_options_match_typescript_contract(client):
     assert set(schema["JobOptions"]["properties"]) == set(JobOptions.model_fields)
     if TARGET.is_file():
         assert TARGET.read_text(encoding="utf8") == render()
+
+
+def test_api_progress_for_translation_batches(client):
+    from worker.db.database_models import JobStatus
+
+    job = _create_job(client)
+    jid = job["id"]
+    api_db.job_repo().update_status(jid, JobStatus.RUNNING, stage="translate")
+    folder = client.storage_dir / jid / "output" / "_logs"
+    folder.mkdir(parents=True, exist_ok=True)
+    stages = []
+    for n in (0, 20, 40, 60, 65):
+        label = f"Dịch {n}/65 câu"
+        (folder / "translation.json").write_text(
+            json.dumps({"label": label, "done": n, "total": 65})
+        )
+        data = client.get("/api/jobs/" + jid).json()
+        assert data["stage_label"] == label and data["stage"] == "translate"
+        stages.append(data["progress"])
+    assert all(a < b for a, b in zip(stages, stages[1:], strict=False))
+    assert stages[-1] < 1

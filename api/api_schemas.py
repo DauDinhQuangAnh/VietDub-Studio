@@ -142,6 +142,15 @@ class JobOut(BaseModel):
         cur_ver = 1
         ver_count = 1
         if job.output_dir:
+            if job.status == "running" and job.stage == "translate":
+                from pipeline.application.job_helpers import _read_cached_json
+
+                progress = _read_cached_json(Path(job.output_dir) / "_logs" / "translation.json")
+                if isinstance(progress, dict) and progress.get("total", 0) > 0:
+                    fraction += (stage_progress("dub")[0] - fraction) * min(
+                        1, progress["done"] / progress["total"]
+                    )
+                    label = progress["label"]
             job_dir = Path(job.output_dir).parent
             summary_dict = summarize_job_config(read_job_config(job_dir))
             cur_ver = get_active_version_number(job_dir)

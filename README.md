@@ -30,7 +30,7 @@
 flowchart LR
     A["YouTube / Upload / Batch"] --> B["yt-dlp 1080p H.264"]
     B --> C["STT: RTX CUDA Whisper / Cloud Gemini"]
-    C --> D["Gemini Dịch + Từ điển phát âm"]
+    C --> D["Dịch bằng Gemini hoặc NLLB + Từ điển phát âm"]
     D --> E["TTS Giọng Nam + Adaptive Pacing"]
     E --> F["Broadcast Mastering (-14 LUFS) + LibASS Hardsub"]
     F --> G["Quality Gate + Versioning (v1/v2/v3)"]
@@ -51,6 +51,20 @@ docker compose up -d --build
 3. Mở trình duyệt tại **http://localhost:5173** (API Swagger tại http://localhost:8000/docs).
 
 > **Chạy cục bộ không cần Docker (Windows):** Bấm đúp `Start Project.bat` (dùng SQLite + hàng đợi cục bộ trong `storage/`) và `Stop Project.bat` để dừng.
+
+### Dịch dự phòng khi Gemini quá tải
+
+Worker dịch theo đợt tối đa 20 câu. Mỗi đợt gọi Gemini tối đa 3 lần, với thời gian chờ phản hồi 25 giây mỗi lần. Nếu không có khóa hoặc Gemini vẫn lỗi, worker chuyển sang NLLB trên CPU cho phần còn lại của lần chạy. Studio hiển thị số câu đã dịch và công cụ đang dùng. Khi chạy lại, worker có thể dùng lại các đợt đã lưu nếu đầu vào, cấu hình và ngữ cảnh dịch còn khớp.
+
+Để chuẩn bị trước khi mất mạng, chạy lệnh sau một lần khi worker đang hoạt động.
+
+```bash
+docker compose exec celery_worker python -m pipeline.infrastructure.nllb_model
+```
+
+Trên Windows chạy trực tiếp, dùng `python -m pipeline.infrastructure.nllb_model` trong môi trường của dự án. Lần đầu cần mạng để tải khoảng 640 MB. Worker kiểm tra SHA-256 và lưu mô hình vào thư mục `vietdub-nllb` trong bộ nhớ đệm Hugging Face. Bước dịch bằng NLLB sau đó chạy được ngoại tuyến. Các bước khác như tạo giọng nói vẫn có thể cần mạng.
+
+[NLLB-200 bản INT8](https://huggingface.co/JustFrederik/nllb-200-distilled-600M-ct2-int8) có giấy phép CC BY-NC 4.0. Hãy kiểm tra điều kiện sử dụng trước khi dùng cho dự án thương mại và rà lại bản dịch, nhất là tên riêng và thành ngữ.
 
 ---
 

@@ -12,13 +12,14 @@ from pipeline.application.job_logger import (
 )
 from pipeline.application.job_versioning import finalize_active_version
 from pipeline.application.pronunciation import resolve_pronunciation_glossary
-from pipeline.application.stage_cache import StageCache, file_hash, key
+from pipeline.application.stage_cache import StageCache, atomic_write, encode, file_hash, key
 from pipeline.application.transcription_workflow import TranscriptionPipeline
 from pipeline.application.translation_workflow import translate_and_export
 from pipeline.domain.job_options import normalize_options
 from pipeline.export.subtitle_export import FORMAT_WRITERS, SubtitleStyle
 from pipeline.infrastructure.audio_mixer import BackgroundMusicOptions
 from pipeline.infrastructure.faster_whisper_transcriber import FasterWhisperTranscriber
+from pipeline.infrastructure.gemini_translator import BATCH_SIZE
 from pipeline.infrastructure.groq_transcriber import CloudGroqTranscriber
 from pipeline.infrastructure.media_audio import trim_media
 from pipeline.infrastructure.media_downloader import download_video
@@ -304,18 +305,36 @@ def run(job_id: str, options: dict | None = None, task_id=None) -> None:
                         log_dir,
                         "translate",
                         f"Đang dịch {len(segments)} đoạn thoại "
-                        f"({detected_language} → {dubbing['target_language']}) bằng Gemini...",
+                        f"({detected_language} → {dubbing['target_language']})...",
                     )
+
+                    def translation_progress(done, total, engine, completed=False):
+                        _guard_cancelled()
+                        count = (total + BATCH_SIZE - 1) // BATCH_SIZE
+                        number = (done - 1 if completed else done) // BATCH_SIZE + 1
+                        state = "Đã dịch" if completed else "Đang dịch"
+                        label = f"{state} đợt {number}/{count} · {done}/{total} câu · {engine}"
+                        atomic_write(
+                            log_dir / "translation.json",
+                            encode({"label": label, "done": done, "total": total}),
+                        )
+                        append_job_log(
+                            log_dir, "translate", label, level="success" if completed else "info"
+                        )
+
                     translated = stages.translate(
                         segments,
                         detected_language,
-                        lambda: translate_and_export(
+                        lambda identity: translate_and_export(
                             segments,
                             detected_language,
                             dubbing["target_language"],
                             config.device,
                             out_dir,
                             stem,
+                            cache=cache,
+                            identity=identity,
+                            on_progress=translation_progress,
                             glossary_text=translation.get("glossary", ""),
                             max_chars_per_line=int(translation.get("max_chars_per_line", 42)),
                             max_lines=int(translation.get("max_lines", 2)),

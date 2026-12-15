@@ -287,3 +287,82 @@ def test_translate_segments_uses_gemini_when_key_present(monkeypatch):
 
     assert result[0].text == "gemini:hello"
     assert _FakeNLLB.created == 0  # khong dung toi NLLB khi Gemini chay ngon
+
+
+def test_timeout_chooses_different_model_and_caps_total_calls(monkeypatch):
+    monkeypatch.setenv("GEMINI_BACKUP_API_KEY", "backup")
+    monkeypatch.setattr(gemini_module, "RETRY_BACKOFF_SECONDS", 0)
+    translator = _make_translator(monkeypatch)
+    models = []
+
+    def fail(prompt):
+        models.append(translator._model)
+        raise TimeoutError()
+
+    monkeypatch.setattr(translator, "_call_api", fail)
+    with pytest.raises(RuntimeError):
+        translator.translate([SubtitleSegment(0, 1, "hello")])
+    assert len(models) == gemini_module.MAX_ATTEMPTS
+    assert models[0] != models[1]
+
+
+def test_resume_after_partial_translation(tmp_path, monkeypatch):
+    from pipeline.application.stage_cache import StageCache
+
+    cache = StageCache(tmp_path, "job")
+    monkeypatch.setattr(translate_module, "resolve_gemini_api_keys", lambda: [])
+    calls = []
+
+    class Local(_FakeNLLB):
+        def translate(self, batch):
+            calls.append(len(batch))
+            if len(calls) == 2:
+                raise RuntimeError("interrupt")
+            return super().translate(batch)
+
+    monkeypatch.setattr(translate_module, "NLLBTranslator", Local)
+    segments = [SubtitleSegment(i, i + 1, f"Line {i}", "A") for i in range(43)]
+    events = []
+
+    def run(identity="vi"):
+        return translate_module._translate_segments(
+            segments,
+            "en",
+            "vi",
+            "cpu",
+            cache=cache,
+            identity=identity,
+            on_progress=lambda done, total, engine, complete=False: events.append(
+                (done, total, engine, complete)
+            ),
+        )
+
+    with pytest.raises(RuntimeError, match="interrupt"):
+        run()
+    assert calls == [20, 20]
+    assert len(run()) == 43 and calls == [20, 20, 20, 3]
+    assert (20, 43, "bộ nhớ đệm", True) in events and events[-1][:2] == (43, 43)
+    assert len(run()) == 43 and len(calls) == 4
+    next(tmp_path.rglob("translated-002.json")).write_bytes(b"truncated")
+    run()
+    assert calls[4:] == [20]
+    run("changed")
+    assert calls[5:] == [20, 20, 3]
+
+
+def test_switch_to_offline_keeps_completed_cloud_batches(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "fake")
+    calls = []
+
+    def translate(self, batch, **context):
+        calls.append(len(batch))
+        if len(calls) > 1:
+            raise TimeoutError()
+        return batch
+
+    monkeypatch.setattr(GeminiTranslator, "translate", translate)
+    monkeypatch.setattr(translate_module, "NLLBTranslator", _FakeNLLB)
+    segments = [SubtitleSegment(i, i + 1, f"Line {i}") for i in range(65)]
+    result = translate_module._translate_segments(segments, "en", "vi", "cpu")
+    assert calls == [20, 20]
+    assert result[:20] == segments[:20] and result[-1].text == "nllb:Line 64"

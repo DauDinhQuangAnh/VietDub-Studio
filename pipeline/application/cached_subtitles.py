@@ -134,7 +134,7 @@ class SubtitleStages:
         if translated is None and cached:
             translated = restore_segments(cached)
         if translated is None:
-            translated = run()
+            translated = run(identity)
         rows = [asdict(s) for s in translated]
         restore_segments(rows)
         if approved:

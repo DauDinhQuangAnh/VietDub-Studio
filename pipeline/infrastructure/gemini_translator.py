@@ -35,7 +35,7 @@ FALLBACK_GEMINI_MODELS = (
 BATCH_SIZE = 20
 MAX_ATTEMPTS = 3
 RETRY_BACKOFF_SECONDS = 2.0
-REQUEST_TIMEOUT_SECONDS = 120
+REQUEST_TIMEOUT_SECONDS = 25
 
 # Ten ngon ngu day du cho prompt - LLM hieu ten tieng Anh chinh xac hon ma
 # ISO 2 chu cai tran (vd. "vi" de nham voi ten bien). Ngon ngu nguon la ket
@@ -203,13 +203,15 @@ class GeminiTranslator:
     def __exit__(self, exc_type, exc, tb) -> None:
         return None
 
-    def translate(self, segments: list[SubtitleSegment]) -> list[SubtitleSegment]:
+    def translate(
+        self, segments: list[SubtitleSegment], *, previous=None, upcoming=None
+    ) -> list[SubtitleSegment]:
         translated: list[SubtitleSegment] = []
         for offset in range(0, len(segments), BATCH_SIZE):
             batch = segments[offset : offset + BATCH_SIZE]
-            prev_ctx = [seg.text for seg in translated[-2:]] if translated else None
+            prev_ctx = [seg.text for seg in translated[-2:]] if translated else previous
             next_slice = segments[offset + BATCH_SIZE : offset + BATCH_SIZE + 2]
-            next_ctx = [seg.text for seg in next_slice] if next_slice else None
+            next_ctx = [seg.text for seg in next_slice] if next_slice else upcoming
             batch_durs = [max(0.8, seg.end - seg.start) for seg in batch]
             texts = self._translate_batch(
                 [seg.text for seg in batch],
@@ -238,43 +240,46 @@ class GeminiTranslator:
             next_context=next_context,
             segment_durations=segment_durations,
         )
-        last_error: Exception | None = None
-        pairs = iter_gemini_key_model_pairs(self._api_keys, self._model)
-        tried_pairs: set[tuple[str, str]] = set()
+        # Budget applies to all keys and models together, including HTTP errors.
+        keys = [self._api_key, *[k for k in self._api_keys if k != self._api_key]]
+        pairs = iter_gemini_key_model_pairs(keys, self._model)
+        reason = "Phản hồi không hợp lệ"
         for attempt in range(1, MAX_ATTEMPTS + 1):
+            self._api_key, self._model = pairs.pop(0)
+            prefer_other_model = True
             try:
                 raw = self._call_api(prompt)
                 return _parse_batch_response(raw, expected_count=len(texts))
             except urllib.error.HTTPError as exc:
-                last_error = exc
-                if exc.code in {401, 403, 404, 429}:
-                    tried_pairs.add((self._api_key, self._model))
-                    for next_key, next_model in pairs:
-                        if (next_key, next_model) not in tried_pairs:
-                            key_tag = "backup" if next_key != self._api_keys[0] else "primary"
-                            print(
-                                f"[translate] HTTP {exc.code} -> chuyen ({key_tag}, {next_model})"
-                            )
-                            self._api_key = next_key
-                            self._model = next_model
-                            tried_pairs.add((next_key, next_model))
-                            try:
-                                raw = self._call_api(prompt)
-                                return _parse_batch_response(raw, expected_count=len(texts))
-                            except urllib.error.HTTPError as inner_http:
-                                last_error = inner_http
-                                if inner_http.code not in {401, 403, 404, 429}:
-                                    break
-                            except Exception as inner_exc:
-                                last_error = inner_exc
-                                break
-                if attempt < MAX_ATTEMPTS:
-                    time.sleep(RETRY_BACKOFF_SECONDS * attempt)
-            except Exception as exc:  # loi mang/quota/JSON sai deu retry nhu nhau
-                last_error = exc
-                if attempt < MAX_ATTEMPTS:
-                    time.sleep(RETRY_BACKOFF_SECONDS * attempt)
-        raise RuntimeError(f"Gemini dịch thất bại sau {MAX_ATTEMPTS} lần thử: {last_error}")
+                reason = f"HTTP {exc.code}"
+                if exc.code in (401, 403, 429):
+                    prefer_other_model = False
+                    if exc.code in (401, 403):
+                        pairs = [pair for pair in pairs if pair[0] != self._api_key]
+                elif exc.code == 404:
+                    pairs = [pair for pair in pairs if pair[1] != self._model]
+                elif exc.code < 500 and exc.code != 408:
+                    break
+            except (TimeoutError, urllib.error.URLError, OSError) as exc:
+                reason = (
+                    "Quá thời gian chờ"
+                    if isinstance(getattr(exc, "reason", exc), TimeoutError)
+                    else "Lỗi kết nối"
+                )
+            except (KeyError, IndexError, ValueError, TypeError):
+                reason = "Phản hồi sai định dạng"
+            if prefer_other_model:
+                pairs.sort(key=lambda pair: pair[1] == self._model)
+            if not pairs:
+                break
+            if attempt < MAX_ATTEMPTS:
+                tag = "dự phòng" if pairs[0][0] != self._api_keys[0] else "chính"
+                print(
+                    f"[translate] {reason}. Thử {attempt + 1}/{MAX_ATTEMPTS} "
+                    f"với {pairs[0][1]} (khóa {tag})."
+                )
+                time.sleep(RETRY_BACKOFF_SECONDS)
+        raise RuntimeError(f"Gemini không dịch được sau {attempt} lần thử ({reason}).")
 
     def _call_api(self, prompt: str) -> str:
         gen_config: dict[str, object] = {
@@ -314,7 +319,9 @@ def _parse_batch_response(raw: str, expected_count: int) -> list[str]:
             f"Gemini trả về {len(parsed) if isinstance(parsed, list) else 'không phải mảng'} "
             f"phần tử, cần đúng {expected_count}"
         )
-    return [str(item) for item in parsed]
+    if not all(isinstance(item, str) and item.strip() for item in parsed):
+        raise ValueError("Có câu dịch trống hoặc sai định dạng.")
+    return parsed
 
 
 # Danh sach tu tieng Viet pho bien khong dau/viet hoa dau cau can bo qua khi
@@ -590,7 +597,7 @@ def extract_dynamic_pronunciations(
     }
     encoded = json.dumps(body).encode("utf-8")
 
-    for key, cand_model in iter_gemini_key_model_pairs(api_keys, primary_model):
+    for key, cand_model in iter_gemini_key_model_pairs(api_keys, primary_model)[:2]:
         req = urllib.request.Request(
             GEMINI_API_URL.format(model=cand_model),
             data=encoded,
@@ -598,7 +605,7 @@ def extract_dynamic_pronunciations(
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=25) as resp:
+            with urllib.request.urlopen(req, timeout=10) as resp:
                 payload = json.loads(resp.read().decode("utf-8"))
             raw = payload["candidates"][0]["content"]["parts"][0]["text"].strip()
             parsed = json.loads(raw)

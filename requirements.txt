@@ -12,6 +12,7 @@ whisperx>=3.5.0
 # DeepFilterNet 0.5.6 metadata still caps NumPy below 2, so Start Project
 # installs it separately after installing this runtime dependency set.
 ctranslate2==4.8.0
+tokenizers>=0.20,<1
 numpy>=2.1.0,<2.2
 pyannote.audio>=3.3.0
 python-dotenv>=1.0.1
@@ -35,8 +36,7 @@ psycopg2-binary>=2.9.9
 celery>=5.4.0
 redis>=5.0.4
 
-# Phase 5 - Dich da ngon ngu (NLLB-200 qua transformers - xem canh bao rui ro
-# trong pipeline/infrastructure/translator_nllb.py)
+# Offline translation uses CTranslate2 and tokenizers. Keep these for other AI tools.
 transformers>=4.40.0
 sentencepiece>=0.2.0
 
