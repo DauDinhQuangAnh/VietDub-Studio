@@ -368,3 +368,159 @@ def test_gemini_voice_job_falls_back_to_namminh_not_gtts(monkeypatch, clock, tmp
     log = capsys.readouterr().out
     assert "Edge dự phòng dùng giọng nam vi-VN-NamMinhNeural" in log
     assert "Invalid voice" not in log and "gTTS dự phòng" not in log
+
+
+def test_dead_edge_falls_to_azure_namminh_before_gtts(monkeypatch, tmp_path, capsys):
+    """Edge vi-VN dong 1006 hang loat: co khoa Azure thi doc lai ca video bang Azure Speech
+    (cung giong NamMinh + prosody HTX), khong roi xuong gTTS ha tong."""
+    import io
+
+    import pipeline.infrastructure.azure_tts as azure_module
+
+    monkeypatch.setenv("TTS_ENGINE", "auto")
+    monkeypatch.setenv("AZURE_SPEECH_KEY", "azure-test-key")
+    monkeypatch.setenv("AZURE_SPEECH_REGION", "southeastasia")
+    ssml_sent: list[str] = []
+    gtts_calls: list[str] = []
+
+    def fake_urlopen(request, timeout):
+        ssml_sent.append(request.data.decode("utf-8"))
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as out:
+            out.setparams((1, 2, 24000, 0, "NONE", ""))
+            out.writeframes(bytes(9600))
+
+        class Response(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return None
+
+        return Response(buf.getvalue())
+
+    monkeypatch.setattr(azure_module.urllib.request, "urlopen", fake_urlopen)
+
+    class DeadEdge:
+        def __init__(self, *a, **kw):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return None
+
+        def synthesize(self, text, path):
+            raise ConnectionClosedBeforeAudio(CLOSED_1006)
+
+    class FakeGtts(DeadEdge):
+        def synthesize(self, text, path):
+            gtts_calls.append(text)
+            _wav(path)
+
+    quality: dict = {}
+    monkeypatch.setattr(dub, "extract_dynamic_pronunciations", lambda *a, **k: {})
+    monkeypatch.setattr(
+        dub, "evaluate_dub_quality", lambda **kw: quality.update(kw) or {"passed": True}
+    )
+    monkeypatch.setattr(dub, "_total_duration", lambda *a: 3)
+    monkeypatch.setattr(dub, "build_dub_track", lambda *a, **kw: _wav(a[3]))
+    monkeypatch.setattr(dub, "mux_audio_into_video", lambda *a, **kw: a[2].write_bytes(b"v"))
+    monkeypatch.setattr(dub, "trim_clip_silence", lambda *a: 0)
+    monkeypatch.setattr(dub, "time_stretch_to_duration", lambda *a, **kw: None)
+    monkeypatch.setattr(dub, "_clip_duration_seconds", lambda p: 0.4)
+
+    dub.dub_and_export(
+        [SubtitleSegment(0, 1, "Lấy nước, nhận điểm."), SubtitleSegment(1, 2, "Làm tốt lắm.")],
+        "vi",
+        tmp_path / "a.mp4",
+        tmp_path / "w",
+        tmp_path / "out",
+        "a",
+        options=DubRenderOptions(voice="vi-preset:tiktok_review", rate_percent=8, pitch_hz=10),
+        providers=dub.Providers(edge=DeadEdge, gtts=FakeGtts),
+    )
+
+    assert len(ssml_sent) == 2 and gtts_calls == []
+    assert all("vi-VN-NamMinhNeural" in s and 'rate="+8%" pitch="+10Hz"' in s for s in ssml_sent)
+    assert quality.get("tts_engine") == "azure"
+    log = capsys.readouterr().out
+    assert "chạy lại toàn bộ bằng 'azure'" in log
+    assert "gTTS dự phòng" not in log and "azure-test-key" not in log
+
+
+def test_rerun_retries_primary_engine_instead_of_cached_fallback_track(
+    monkeypatch, tmp_path, capsys
+):
+    """stage_cache dung chung moi phien ban: luot truoc phai xuong gTTS (Edge sap) thi luot chay
+    lai khong duoc dung lai track gTTS, ma phai thu lai Edge; track Edge thi duoc dung lai."""
+    from pipeline.application.stage_cache import StageCache
+
+    monkeypatch.setenv("TTS_ENGINE", "auto")
+    state = {"edge_up": False}
+    calls: list[str] = []
+
+    class Edge:
+        def __init__(self, *a, **kw):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return None
+
+        def synthesize(self, text, path):
+            calls.append("edge")
+            if not state["edge_up"]:
+                raise ConnectionClosedBeforeAudio(CLOSED_1006)
+            _wav(path)
+
+    class FakeGtts(Edge):
+        def synthesize(self, text, path):
+            calls.append("gtts")
+            _wav(path)
+
+    engines: list[str] = []
+    monkeypatch.setattr(dub, "extract_dynamic_pronunciations", lambda *a, **k: {})
+    monkeypatch.setattr(
+        dub,
+        "evaluate_dub_quality",
+        lambda **kw: engines.append(kw["tts_engine"]) or {"passed": True},
+    )
+    monkeypatch.setattr(dub, "_total_duration", lambda *a: 3)
+    monkeypatch.setattr(dub, "build_dub_track", lambda *a, **kw: _wav(a[3]))
+    monkeypatch.setattr(dub, "mux_audio_into_video", lambda *a, **kw: a[2].write_bytes(b"v"))
+    monkeypatch.setattr(dub, "trim_clip_silence", lambda *a: 0)
+    monkeypatch.setattr(dub, "time_stretch_to_duration", lambda *a, **kw: None)
+    monkeypatch.setattr(dub, "_clip_duration_seconds", lambda p: 0.4)
+    cache = StageCache(tmp_path / "stage_cache", "src")
+
+    def run(version: str) -> None:
+        dub.dub_and_export(
+            [SubtitleSegment(0, 1, "Lấy nước."), SubtitleSegment(1, 2, "Nhận điểm.")],
+            "vi",
+            tmp_path / "a.mp4",
+            tmp_path / f"w_{version}",
+            tmp_path / f"out_{version}",
+            "a",
+            options=DubRenderOptions(voice="vi-preset:tiktok_review", rate_percent=8, pitch_hz=10),
+            providers=dub.Providers(edge=Edge, gtts=FakeGtts),
+            stage_cache=cache,
+        )
+
+    run("v1")
+    assert engines == ["gtts"] and calls.count("gtts") == 2 and calls[0] == "edge"
+
+    state["edge_up"] = True
+    calls.clear()
+    capsys.readouterr()
+    run("v2")
+    assert engines[-1] == "edge" and calls == ["edge", "edge"]
+    assert "Bỏ qua track lồng tiếng đã lưu bằng giọng dự phòng 'gtts'" in capsys.readouterr().out
+
+    calls.clear()
+    run("v3")
+    assert engines[-1] == "edge" and calls == []
+    assert "Dùng lại pacing.json" in capsys.readouterr().out

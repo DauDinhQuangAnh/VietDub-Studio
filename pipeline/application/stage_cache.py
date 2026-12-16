@@ -55,7 +55,8 @@ class StageCache:
     def path(self, name, identity):
         return self.root / identity / name
 
-    def load(self, name, identity, media=None):
+    def load(self, name, identity, media=None, accept=None):
+        """`accept(data) -> bool` cho phep bo qua ban luu hop le nhung khong nen dung lai."""
         if not self.enabled:
             return None
         try:
@@ -64,6 +65,8 @@ class StageCache:
             if doc["check"] != key(identity, doc["data"], doc["sha256"]):
                 return None
             if media and file_hash(path.parent / media) != doc["sha256"]:
+                return None
+            if accept is not None and not accept(doc["data"]):
                 return None
             print(f"[cache] Dùng lại {name}.")
             return doc["data"]

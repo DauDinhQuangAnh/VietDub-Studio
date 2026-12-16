@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 from pipeline.application.pronunciation import apply_pronunciation
 from pipeline.application.stage_cache import atomic_write, file_hash
 from pipeline.domain.subtitle_types import SubtitleSegment
+from pipeline.infrastructure.azure_tts import AzureSpeechSynthesizer, azure_speech_config
 from pipeline.infrastructure.edge_tts import (
     EDGE_BATCH_SIZE,
     EDGE_GATE,
@@ -76,6 +77,7 @@ class Providers:
     clone: Callable = VieNeuCloneSynthesizer
     gtts: Callable = GoogleTranslateTTSSynthesizer
     gemini: Callable = GeminiTTSSynthesizer
+    azure: Callable = AzureSpeechSynthesizer
 
 
 def engine_order(use_cloned_voice, voice_by_speaker, segments):
@@ -84,19 +86,24 @@ def engine_order(use_cloned_voice, voice_by_speaker, segments):
         isinstance(v, str) and v.startswith("gemini:") for v in voice_by_speaker.values()
     )
 
+    # Azure Speech doc dung giong Neural cua Edge (NamMinh, cung prosody) qua API chinh thuc:
+    # dung ngay sau Edge khi .env co AZURE_SPEECH_KEY + AZURE_SPEECH_REGION.
+    azure = ["azure"] if azure_speech_config() else []
     if use_cloned_voice:
         engine_chain = ["clone"]
     elif has_gemini_voice:
-        engine_chain = ["gemini", "edge", "gtts"]
-    elif preferred in {"gtts", "gemini", "edge"}:
+        engine_chain = ["gemini", "edge", *azure, "gtts"]
+    elif preferred in {"gtts", "gemini", "edge", "azure"}:
         engine_chain = [preferred]
     else:
-        # Chuoi giong NAM: Edge NamMinh -> Gemini TTS (giong nam Studio, xoay khoa chinh/du
-        # phong) -> gTTS (da ha tong ve dai nam, xem resolve_voice_profile). Gemini TTS mien phi
-        # ~3 RPM nen mac dinh chi du phong cho clip <= 35 cau (doi qua GEMINI_TTS_MAX_SEGMENTS).
+        # Chuoi giong NAM: Edge NamMinh -> Azure Speech (cung giong NamMinh) -> Gemini TTS (giong
+        # nam Studio, xoay khoa chinh/du phong) -> gTTS (da ha tong ve dai nam, xem
+        # resolve_voice_profile). Gemini TTS mien phi ~3 RPM nen mac dinh chi du phong cho clip
+        # <= 35 cau (doi qua GEMINI_TTS_MAX_SEGMENTS).
         has_gemini_key = bool(resolve_gemini_api_keys())
         use_gemini_fallback = has_gemini_key and len(segments) <= _gemini_tts_max_segments()
-        engine_chain = ["edge", "gemini", "gtts"] if use_gemini_fallback else ["edge", "gtts"]
+        gemini = ["gemini"] if use_gemini_fallback else []
+        engine_chain = ["edge", *azure, *gemini, "gtts"]
 
     return engine_chain
 
@@ -446,13 +453,16 @@ def synthesize_pass(
                     edge_voice, options.rate_percent, options.pitch_hz
                 )
                 if seg_voice not in synthesizers:
+                    # Edge va Azure Speech dung chung giong/prosody Neural (cung khoa cache giong).
+                    label = "Azure Speech" if engine == "azure" else "Edge"
                     if edge_voice != seg_voice:
                         print(
-                            f"[tts] Giọng {seg_voice} chỉ Gemini đọc được -> Edge dự phòng dùng "
-                            f"giọng nam {resolved_voice}."
+                            f"[tts] Giọng {seg_voice} chỉ Gemini đọc được -> {label} dự phòng "
+                            f"dùng giọng nam {resolved_voice}."
                         )
+                    factory = providers.azure if engine == "azure" else providers.edge
                     synthesizers[seg_voice] = stack.enter_context(
-                        providers.edge(
+                        factory(
                             target_language,
                             voice=seg_voice,
                             rate_percent=options.rate_percent,

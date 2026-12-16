@@ -57,6 +57,7 @@ function formatEngineLabel(engine?: string): string {
   if (!engine) return "Edge Neural";
   const low = engine.toLowerCase();
   if (low.includes("edge")) return "Edge Neural TTS";
+  if (low.includes("azure")) return "Azure Speech";
   if (low.includes("vieneu") || low.includes("clone")) return "VieNeu Voice Clone";
   if (low.includes("gemini")) return "Gemini TTS";
   return engine;

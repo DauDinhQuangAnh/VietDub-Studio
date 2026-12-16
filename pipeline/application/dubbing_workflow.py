@@ -396,7 +396,23 @@ def dub_and_export(
         # Chi chuoi co Gemini TTS doi khoa (dub track cu lech giong); Edge/gTTS giu cache cu.
         speech_parts.append(GEMINI_TTS_PROFILE)
     speech_key = key(*speech_parts)
-    saved = stage_cache and stage_cache.load("pacing.json", speech_key, "dub_track.wav")
+
+    def _made_by_primary_engine(data: dict) -> bool:
+        # Track luu tu luot phai dung giong du phong (Edge/Gemini sap -> gTTS) khong duoc dung
+        # lai: stage_cache chung moi phien ban, chay lai phai thu engine chinh. Cau da tao van
+        # lay tu tts_cache nen chi ton thoi gian cho cac cau con thieu.
+        engine = data.get("engine")
+        if engine in (None, engine_chain[0]):
+            return True
+        print(
+            f"[cache] Bỏ qua track lồng tiếng đã lưu bằng giọng dự phòng '{engine}' -> thử lại "
+            f"'{engine_chain[0]}' (câu đã tạo vẫn lấy từ cache)."
+        )
+        return False
+
+    saved = stage_cache and stage_cache.load(
+        "pacing.json", speech_key, "dub_track.wav", accept=_made_by_primary_engine
+    )
     if saved:
         dub_track_path = stage_cache.path("dub_track.wav", speech_key)
         total_duration = saved["duration"]
@@ -454,6 +470,11 @@ def dub_and_export(
                     "gTTS dự phòng (đã hạ tông về dải giọng nam, chất lượng thấp hơn NamMinh). "
                     "Nên chạy lại phiên bản mới khi Edge TTS ổn định."
                 )
+                if "azure" not in engine_chain:
+                    print(
+                        "[dub] Gợi ý: thêm AZURE_SPEECH_KEY và AZURE_SPEECH_REGION vào .env để "
+                        "dùng Azure Speech (cùng giọng NamMinh, API chính thức) khi Edge lỗi."
+                    )
 
         total_duration = _total_duration(work_dir, source_video)
         pacing_plan: PacingPlan | None = None
