@@ -52,10 +52,11 @@ GEMINI_TTS_SEED = 7
 GEMINI_TTS_BATCH_SIZE = 5
 GEMINI_TTS_BATCH_CHARS = 450
 # Chi model da kiem chung doc gop nhom on dinh (3.1: tach dung 11/11 cau qua 4 lan thu that).
-# 2.5-flash-preview-tts doc cau dau roi tra ~97s im lang -> doc tung cau.
+# 2.5-flash-preview-tts doc cau dau roi tra ~97s im lang / finishReason=OTHER -> doc tung cau.
+# synthesize_batch chi goi cac model nay; ca nhom het quota thi tat gop nhom ca phien ngay.
 BATCH_CAPABLE_MODELS = frozenset({DEFAULT_GEMINI_TTS_MODEL})
 # Doi khi doi chi dan/cach goi: clip cu trong tts_cache va dub track da luu khong bi dung lai.
-GEMINI_TTS_PROFILE = "style-v2"
+GEMINI_TTS_PROFILE = "style-v3"
 # 429 co retryDelay dai hon nguong nay (het quota trong ngay) thi khong cho.
 MAX_RATE_LIMIT_WAIT_SECONDS = 45.0
 # Tach nhom theo khoang lang (-40 dB, >= 0.3s); moi cau >= MIN_LINE_SEC va toc do doc
@@ -67,18 +68,20 @@ LINE_RATE_TOLERANCE = (0.55, 1.8)
 MIN_RATE_CHARS = 6
 MAX_CUT_CANDIDATES = 12
 
-# Chot sau 4 lan thu that tren ca clip CrunchLabs (16/12/2026): "brisk" giu nhip gan ban cu,
-# cau cam than/cau hoi bi "dien" len cao hoac het neu khong dan rieng.
+# Giong nam tre 25-30 tuoi, tong trung-sang theo yeu cau nguoi dung (ban truoc qua tram/gia).
+# Giu cac rang buoc da kiem chung that: chi doc TRANSCRIPT, 1 cao do / nhip / do to moi cau,
+# cau cam than va cau hoi khong "dien" (truoc do bi het, to hon ~5 dB).
 STYLE_PROMPT = (
     "Read the TRANSCRIPT below aloud in {language}. Speak ONLY the transcript lines; never read "
     "these notes or the word TRANSCRIPT.\n"
-    "Voice: a deep baritone {language} man in his 40s, low and resonant, warm and manly, clear "
-    "standard {language} pronunciation.\n"
-    "Style: a confident science storyteller talking to one viewer at a natural, brisk "
-    "conversational pace; expressive but restrained. Stay low in the voice for the whole "
-    "reading: the same low pitch, pace, loudness and timbre on every line. Exclamations, names "
-    "and short questions use that same calm low voice: no acting, no character voices, no "
-    "shouting, never high or loud.\n"
+    "Voice: a young {language} man aged 25 to 30 with a clear mid-to-bright pitch, crisp "
+    "articulation and a healthy, energetic tone; clear standard {language} pronunciation. Not "
+    "deep, not husky, not old-sounding.\n"
+    "Style: a confident TikTok tech reviewer talking to one viewer at a tight, lively "
+    "conversational pace, never slow or drawn out; upbeat but controlled. Keep one voice for the "
+    "whole reading: the same pitch, pace, loudness and timbre on every line. Exclamations, names "
+    "and short questions use that same voice: no acting, no character voices, no shouting, no "
+    "sudden pitch or tone changes.\n"
 )
 BATCH_PAUSE_PROMPT = (
     "Pauses: leave a clear silent pause of about 0.7 seconds between transcript lines.\n"
@@ -89,6 +92,7 @@ _CONFIG_FIELD_ERROR = re.compile(r"seed|temperature|unknown name|invalid json pa
 
 # Dong ho/sleep tach rieng de test khong cho that.
 _sleep = time.sleep
+_now = time.monotonic
 
 
 def build_tts_prompt(texts: list[str], language: str = "vi", styled: bool = True) -> str:
@@ -192,6 +196,20 @@ class GeminiNoAudioError(ValueError):
     """Gemini tra ve 200 nhung khong co du lieu audio."""
 
 
+class GeminiModelsUnavailableError(RuntimeError):
+    """Moi cap (khoa, model) duoc phep dang het quota hoac khong dung duoc."""
+
+
+def _fmt_wait(seconds: float | None) -> str:
+    if seconds is None:
+        return "không rõ"
+    if seconds < 120:
+        return f"{seconds:.0f} giây"
+    if seconds < 7200:
+        return f"{seconds / 60:.0f} phút"
+    return f"{seconds / 3600:.1f} giờ"
+
+
 def _write_wav(path: Path, pcm: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with wave.open(str(path), "wb") as wf:
@@ -255,6 +273,11 @@ class GeminiTTSSynthesizer:
         if not self._api_keys:
             raise ValueError("Chưa cấu hình GEMINI_API_KEY.")
         self._api_key = self._api_keys[0]
+        # Nhan hien thi trong log thay cho khoa that.
+        self._key_labels = {
+            key: "khóa chính" if i == 0 else "khóa dự phòng" if i == 1 else f"khóa dự phòng {i}"
+            for i, key in enumerate(self._api_keys)
+        }
         self._voice = voice
         self._language = language
         self._preferred_model = model or os.environ.get(
@@ -265,6 +288,7 @@ class GeminiTTSSynthesizer:
         self._locked_model: str | None = None
         self._dead_models: set[str] = set()
         self._batch_notice = False
+        self._batch_disabled = False
         self._plain_models: set[str] = set()
         self._generation_extra: dict[str, float | int] = {
             "temperature": GEMINI_TTS_TEMPERATURE,
@@ -290,21 +314,40 @@ class GeminiTTSSynthesizer:
         _write_wav(output_path, pcm)
 
     def can_batch(self) -> bool:
-        """Model se dung (da khoa, hoac cap con quota dau tien) co doc gop nhom on dinh khong."""
+        """Co nen doc gop nhom khong: model se dung phai thuoc BATCH_CAPABLE_MODELS va con cap
+        (khoa, model) gop nhom chua dinh 429 trong tien trinh nay."""
+        if self._batch_disabled:
+            return False
         pairs = self._pairs()
         model = self._locked_model or (pairs[0][1] if pairs else None)
-        if model in BATCH_CAPABLE_MODELS and model not in self._plain_models:
-            return True
-        if not self._batch_notice:
-            self._batch_notice = True
-            print(f"[tts] Gemini TTS: model {model} không đọc gộp nhóm ổn định -> đọc từng câu.")
-        return False
+        if model not in BATCH_CAPABLE_MODELS or model in self._plain_models:
+            if not self._batch_notice:
+                self._batch_notice = True
+                print(
+                    f"[tts] Gemini TTS: model {model} không đọc gộp nhóm ổn định -> đọc từng câu."
+                )
+            return False
+        if all(quota_cooling(*pair) for pair in self._pairs(BATCH_CAPABLE_MODELS)):
+            self._disable_batch("đang hết quota (HTTP 429) trên mọi khóa")
+            return False
+        return True
+
+    def _disable_batch(self, reason: str) -> None:
+        if not self._batch_disabled:
+            self._batch_disabled = True
+            models = ", ".join(sorted(BATCH_CAPABLE_MODELS))
+            print(
+                f"[tts] Gemini TTS: model đọc gộp nhóm ({models}) {reason} -> tắt gộp nhóm, "
+                "đọc từng câu ngay."
+            )
 
     def synthesize_batch(self, items: list[tuple[str, Path]]) -> bool:
         """Doc lien nhieu cau trong 1 lan goi (cung 1 chat giong) roi tach theo khoang lang.
 
-        False neu request loi hoac tach khong chac chan; nguoi goi doc tung cau (van cung chi
-        dan phong cach, temperature/seed va model da khoa nen giong van dong nhat)."""
+        Chi goi model trong BATCH_CAPABLE_MODELS, khong cho retryDelay: ca nhom model nay het
+        quota thi tat gop nhom ca phien va tra False ngay. False con khi request loi hoac tach
+        khong chac chan; nguoi goi doc tung cau (van cung chi dan phong cach, temperature/seed
+        va model da khoa nen giong van dong nhat)."""
         if not items:
             return True
         if len(items) == 1:
@@ -315,7 +358,12 @@ class GeminiTTSSynthesizer:
         texts = [text for text, _ in items]
         timeout = TTS_TIMEOUT_SECONDS + TTS_TIMEOUT_PER_EXTRA_LINE * (len(items) - 1)
         try:
-            pcm = self._request_audio(texts, timeout)
+            pcm = self._request_audio(
+                texts, timeout, models=BATCH_CAPABLE_MODELS, wait_on_429=False
+            )
+        except GeminiModelsUnavailableError as exc:
+            self._disable_batch(f"không dùng được ({_short(exc)})")
+            return False
         except Exception as exc:
             print(f"[tts] Gemini TTS lỗi khi đọc nhóm {len(items)} câu ({_short(exc)}).")
             return False
@@ -340,43 +388,69 @@ class GeminiTTSSynthesizer:
         finally:
             batch_wav.unlink(missing_ok=True)
 
-    def _pairs(self) -> list[tuple[str, str]]:
+    def _pairs(self, models: frozenset[str] | None = None) -> list[tuple[str, str]]:
         """Cap (khoa, model) theo thu tu thu: model da khoa dung truoc (doi model = doi mau
-        giong), trong cung model thi cap dang nghi 429 xuong cuoi."""
+        giong), trong cung model thi cap dang nghi 429 xuong cuoi. `models`: chi cac model nay."""
         pairs = [
             pair
             for pair in iter_gemini_key_model_pairs(
                 self._api_keys, self._preferred_model, GEMINI_TTS_MODELS
             )
-            if pair[1] not in self._dead_models
+            if pair[1] not in self._dead_models and (models is None or pair[1] in models)
         ]
         if self._locked_model:
             pairs.sort(key=lambda pair: (pair[1] != self._locked_model, quota_cooling(*pair)))
         return pairs
 
-    def _next_pair(self, tried: set[tuple[str, str]]) -> tuple[str, str] | None:
-        candidates = [pair for pair in self._pairs() if pair not in tried]
+    def _next_pair(
+        self, tried: set[tuple[str, str]], models: frozenset[str] | None = None
+    ) -> tuple[str, str] | None:
+        candidates = [pair for pair in self._pairs(models) if pair not in tried]
         same_model = [pair for pair in candidates if pair[1] == self._model]
         return (same_model or candidates or [None])[0]
 
-    def _request_audio(self, texts: list[str], timeout: float) -> bytes:
+    def _label(self, key: str) -> str:
+        return self._key_labels.get(key, "khóa")
+
+    def _request_audio(
+        self,
+        texts: list[str],
+        timeout: float,
+        models: frozenset[str] | None = None,
+        wait_on_429: bool = True,
+    ) -> bytes:
         """Goi Gemini TTS giu nguyen 1 model: 429 -> khoa du phong cung model -> cho ngan
-        (retryDelay) roi thu lai cung model -> chi khi van het quota moi doi model."""
+        (retryDelay) roi thu lai cung model -> chi khi van het quota moi doi model.
+
+        `models`: chi goi cac model nay (doc gop nhom); het cap dung duoc thi bao
+        GeminiModelsUnavailableError. `wait_on_429=False`: khong cho retryDelay.
+        Moi lan xoay khoa / cho / doi model / thu lai deu in 1 dong log (khong lo khoa)."""
         last_error: Exception | str = "Không còn khóa hoặc model Gemini TTS dùng được"
         tried: set[tuple[str, str]] = set()
         waited_models: set[str] = set()
         no_audio: dict[str, int] = {}
-        pairs = self._pairs()
-        if pairs and self._locked_model is None:
+        pairs = self._pairs(models)
+        if not pairs:
+            raise GeminiModelsUnavailableError(last_error)
+        if self._locked_model is None or self._locked_model not in {p[1] for p in pairs}:
             self._model = pairs[0][1]  # cap con quota truoc (cap dang nghi 429 xuong cuoi)
+        else:
+            self._model = self._locked_model
         budget = MAX_TTS_ATTEMPTS + len(pairs)
-        for attempt in range(1, budget + 1):
-            pair = self._next_pair(tried)
+        attempt = 0
+        while attempt < budget:
+            attempt += 1
+            pair = self._next_pair(tried, models)
             if pair is None:
+                if models is not None:
+                    raise GeminiModelsUnavailableError(_short(last_error))
                 break
+            if pair[1] != self._model:
+                print(f"[tts] Gemini TTS chuyển sang model {pair[1]}.")
             self._api_key, self._model = pair
             styled = pair[1] not in self._plain_models
             prompt = build_tts_prompt(texts, self._language, styled=styled)
+            label, started = self._label(pair[0]), _now()
             try:
                 pcm = self._call_api(prompt, timeout)
             except urllib.error.HTTPError as exc:
@@ -386,13 +460,28 @@ class GeminiTTSSynthesizer:
                     tried.add(pair)
                     cooldown = min(QUOTA_COOLDOWN_SECONDS, max(60.0, delay or 0.0))
                     mark_quota_exhausted(pair[0], pair[1], seconds=cooldown)
-                    if any(p[1] == pair[1] for p in self._pairs() if p not in tried):
-                        continue  # khoa du phong cung model
+                    others = [p for p in self._pairs(models) if p[1] == pair[1] and p not in tried]
+                    if others:
+                        print(
+                            f"[tts] Gemini TTS gặp 429 trên {pair[1]} ({label}) -> chuyển sang "
+                            f"{self._label(others[0][0])}."
+                        )
+                        continue
                     short = delay is None or delay <= MAX_RATE_LIMIT_WAIT_SECONDS
-                    if short and pair[1] not in waited_models and attempt < budget:
+                    if wait_on_429 and short and pair[1] not in waited_models and attempt < budget:
                         waited_models.add(pair[1])
-                        _sleep(min(MAX_RATE_LIMIT_WAIT_SECONDS, max(delay or 0.0, 6.0)))
+                        wait = min(MAX_RATE_LIMIT_WAIT_SECONDS, max(delay or 0.0, 6.0))
+                        print(
+                            f"[tts] Gemini TTS gặp 429 trên {pair[1]} ở mọi khóa, chờ {wait:.0f} "
+                            "giây rồi thử lại cùng model..."
+                        )
+                        _sleep(wait)
                         tried = {p for p in tried if p[1] != pair[1]}
+                        continue
+                    print(
+                        f"[tts] Gemini TTS: {pair[1]} hết quota trên mọi khóa (Gemini hẹn thử lại "
+                        f"sau {_fmt_wait(delay)})."
+                    )
                     continue  # het cach giu model: _next_pair chuyen sang model con lai
                 if (
                     exc.code == 400
@@ -403,38 +492,54 @@ class GeminiTTSSynthesizer:
                     self._generation_extra = {}
                     continue
                 if exc.code in (401, 403):
+                    print(f"[tts] Gemini TTS: {label} bị từ chối (HTTP {exc.code}) -> bỏ khóa này.")
                     self._api_keys = [k for k in self._api_keys if k != pair[0]]
                     continue
                 if exc.code == 404:
+                    print(f"[tts] Gemini TTS: model {pair[1]} không khả dụng (HTTP 404) -> bỏ.")
                     self._dead_models.add(pair[1])
                     if self._locked_model == pair[1]:
                         self._locked_model = None
                     continue
                 if exc.code >= 500 or exc.code == 408:
-                    if attempt < budget:
-                        _sleep(3.0 * min(attempt, 3))
+                    self._retry_pause(f"HTTP {exc.code} trên {pair[1]}", attempt, budget)
                     continue
                 break
             except GeminiNoAudioError as exc:
                 last_error = exc
                 no_audio[pair[1]] = no_audio.get(pair[1], 0) + 1
+                elapsed = _now() - started
                 if styled and no_audio[pair[1]] >= MAX_NO_AUDIO_WITH_STYLE:
                     self._plain_models.add(pair[1])
                     print(
                         f"[tts] Cảnh báo: {pair[1]} không trả audio khi kèm chỉ dẫn giọng ({exc}) "
                         "-> gửi lời thoại trần cho model này (vẫn khóa temperature/seed)."
                     )
+                else:
+                    print(
+                        f"[tts] Gemini TTS: {pair[1]} không trả audio sau {elapsed:.0f} giây "
+                        f"({exc}) -> thử lại."
+                    )
                 if attempt < budget:
                     _sleep(1.0)
                 continue
             except (OSError, ValueError, KeyError, IndexError, TypeError) as exc:
                 last_error = exc  # mat mang / qua thoi gian / phan hoi sai dinh dang
-                if attempt < budget:
-                    _sleep(3.0 * min(attempt, 3))
+                detail = f"{type(exc).__name__} sau {_now() - started:.0f} giây trên {pair[1]}"
+                self._retry_pause(detail, attempt, budget)
                 continue
             self._lock(self._model)
             return pcm
-        raise RuntimeError(f"Gemini TTS thất bại sau {budget} lần thử: {_short(last_error)}")
+        raise RuntimeError(f"Gemini TTS thất bại sau {attempt} lần thử: {_short(last_error)}")
+
+    def _retry_pause(self, detail: str, attempt: int, budget: int) -> None:
+        if attempt >= budget:
+            return
+        wait = 3.0 * min(attempt, 3)
+        print(
+            f"[tts] Gemini TTS lỗi ({detail}), thử lại sau {wait:.0f} giây ({attempt}/{budget})..."
+        )
+        _sleep(wait)
 
     def _lock(self, model: str) -> None:
         if self._locked_model == model:

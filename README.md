@@ -91,14 +91,16 @@ Thứ tự giọng dự phòng, đều là giọng nam:
 
 Gemini TTS là mô hình sinh giọng ngẫu nhiên. Bản cũ gửi từng câu dưới dạng văn bản trần, nên mỗi câu ra một tông khác nhau. Đo trên clip CrunchLabs (11 câu, `gemini:Fenrir`), cao độ dao động từ 183 đến 250 Hz; riêng câu cuối dài ra giọng trầm khoảng 119 Hz. Cách xử lý hiện tại:
 
-- Mỗi request kèm chỉ dẫn giọng cố định (nam trung trầm, ấm, kể chuyện khoa học, giữ cùng cao độ, nhịp và độ to; câu cảm thán và câu hỏi cũng đọc cùng giọng, không hét), cùng `temperature=0.25` và `seed=7`.
+- Mỗi request kèm chỉ dẫn giọng cố định: nam trẻ 25–30 tuổi, tông trung-sáng, rõ chữ, năng lượng tự tin kiểu reviewer công nghệ TikTok, nhịp gọn, không trầm ồm, không đọc chậm. Mọi câu giữ cùng cao độ, nhịp và độ to; câu cảm thán và câu hỏi cũng đọc cùng giọng, không hét. Kèm `temperature=0.25` và `seed=7`.
 - Mô hình chỉ đọc phần `TRANSCRIPT`. Chép lời lại 11/11 câu không lọt chữ nào của chỉ dẫn.
 - Giữ cố định 1 model sau câu đầu tiên thành công. Khi gặp 429, worker thử khóa dự phòng cùng model, rồi chờ theo `retryDelay` (tối đa 45 giây) và thử lại cùng model. Chỉ đổi model khi model đang dùng hết quota hẳn; log có cảnh báo.
 - Model `gemini-3.1-flash-tts-preview` đọc liền tối đa 5 câu (450 ký tự) trong 1 request, rồi tách từng câu theo khoảng lặng bằng FFmpeg `silencedetect`. Mỗi câu phải dài ít nhất 0,25 giây và có tốc độ đọc gần trung vị của nhóm.
   - Nếu tách không chắc chắn, worker đọc lại từng câu của nhóm đó. Sau 2 nhóm lỗi liên tiếp, phần còn lại đọc từng câu.
   - Model dự phòng `gemini-2.5-flash-preview-tts` đọc từng câu, vì khi đọc gộp nó chỉ đọc câu đầu rồi trả về khoảng 97 giây im lặng.
+  - Lượt đọc gộp chỉ gọi model 3.1, không chờ `retryDelay`. Khi model này gặp 429 trên mọi khóa, worker tắt gộp nhóm cho cả phiên và đọc từng câu ngay. Prompt gộp không bao giờ được gửi sang model 2.5 (trên job `d1919ce0`, việc đó làm mất 5,5 phút).
+- Mỗi lần xoay sang khóa dự phòng, chờ `retryDelay`, đổi model, gặp lỗi mạng hoặc 5xx, hay nhận phản hồi không có audio, job log đều có một dòng `[tts] Gemini TTS ...`, nên giao diện không trông như bị treo. Log không in khóa thật, chỉ ghi "khóa chính" hoặc "khóa dự phòng".
 - Model trả về phản hồi không có audio 2 lần liền khi kèm chỉ dẫn: worker gửi lời thoại trần cho model đó, vẫn khóa `temperature`/`seed`.
-- Clip cũ trong `tts_cache` và dub track đã lưu của chuỗi có Gemini không bị dùng lại (tag `style-v2`). Cache của Edge/gTTS, gồm preset HTX, giữ nguyên.
+- Clip cũ trong `tts_cache` và dub track đã lưu của chuỗi có Gemini không bị dùng lại (tag `style-v3`; `style-v2` là bản giọng trầm cũ). Cache của Edge/gTTS, gồm preset HTX, giữ nguyên.
 - Gói miễn phí giới hạn số request TTS mỗi ngày cho từng model trên từng khóa. Khi hết, Gemini trả 429 với `retryDelay` khoảng 22 giờ và worker chuyển sang giọng dự phòng.
 
 Để chuẩn bị trước khi mất mạng, chạy lệnh sau một lần khi worker đang hoạt động.

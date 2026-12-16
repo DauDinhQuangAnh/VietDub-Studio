@@ -136,9 +136,12 @@ def test_request_carries_style_prompt_temperature_and_seed(api, tmp_path):
     _, _, body = fake.calls[0]
     prompt = body["contents"][0]["parts"][0]["text"]
     assert prompt.startswith("Read the TRANSCRIPT below aloud in Vietnamese.")
-    assert "deep baritone Vietnamese man" in prompt
-    assert "same low pitch, pace, loudness and timbre on every line" in prompt
+    assert "young Vietnamese man aged 25 to 30" in prompt
+    assert "mid-to-bright pitch" in prompt and "Not deep" in prompt
+    assert "TikTok tech reviewer" in prompt and "never slow" in prompt
+    assert "same pitch, pace, loudness and timbre on every line" in prompt
     assert "no shouting" in prompt
+    assert "baritone" not in prompt and "40s" not in prompt
     assert prompt.endswith("TRANSCRIPT:\nBạn sẽ làm gì để tự cứu mình đây?")
     config = body["generationConfig"]
     assert config["temperature"] == gemini_module.GEMINI_TTS_TEMPERATURE == 0.25
@@ -174,7 +177,12 @@ def test_model_is_locked_and_rpm_429_rotates_key_then_waits_on_same_model(api, t
     ]
     assert fake.sleeps == [10.0]  # cho ngan theo retryDelay, khong doi sang model khac
     assert tts.locked_model == PRIMARY
-    assert f"giữ cố định model {PRIMARY}" in capsys.readouterr().out
+    log = capsys.readouterr().out
+    assert f"giữ cố định model {PRIMARY}" in log
+    # Moi buoc xoay khoa / cho deu co log de UI khong tuong bi do; khong lo khoa that.
+    assert f"gặp 429 trên {PRIMARY} (khóa chính) -> chuyển sang khóa dự phòng." in log
+    assert f"gặp 429 trên {PRIMARY} ở mọi khóa, chờ 10 giây rồi thử lại cùng model" in log
+    assert "primary" not in log and "backup" not in log
 
 
 def test_first_call_moves_to_fallback_model_only_when_quota_is_long(api, tmp_path):
@@ -545,3 +553,108 @@ def test_model_returning_no_audio_with_style_falls_back_to_plain_transcript(api,
     assert tts.can_batch() is False
     log = capsys.readouterr().out
     assert "finishReason=OTHER" in log and "lời thoại trần" in log
+
+
+def _lines_in_prompt(body: dict) -> int:
+    prompt = body["contents"][0]["parts"][0]["text"]
+    return len(prompt.split("TRANSCRIPT:\n", 1)[-1].split("\n\n"))
+
+
+def test_batch_returns_false_at_once_when_batch_model_is_out_of_quota(api, tmp_path, capsys):
+    """Log that d1919ce0: 3.1 het quota ngay (429) trong synthesize_batch thi KHONG duoc xoay
+    sang 2.5 bang prompt gop (2.5 tra finishReason=OTHER, mat 5,5 phut)."""
+
+    def script(n, key, model, body):
+        if model == PRIMARY:
+            return _http_error(429, "You exceeded your current quota", retry_delay="81130s")
+        if _lines_in_prompt(body) > 1:
+            return {"candidates": [{"finishReason": "OTHER"}]}
+        return _pcm()
+
+    fake = api(script)
+    tts = GeminiTTSSynthesizer(voice="Fenrir")
+    outs = [tmp_path / f"{i}.wav" for i in range(3)]
+
+    assert tts.synthesize_batch(list(zip(CRUNCHLABS[:3], outs, strict=True))) is False
+
+    assert fake.routes == [("primary", PRIMARY), ("backup", PRIMARY)]  # khong goi 2.5
+    assert fake.sleeps == []  # khong cho retryDelay
+    assert tts.can_batch() is False  # phien nay tat gop nhom
+    assert list(tmp_path.iterdir()) == []
+    log = capsys.readouterr().out
+    assert f"gặp 429 trên {PRIMARY} (khóa chính) -> chuyển sang khóa dự phòng." in log
+    assert "tắt gộp nhóm, đọc từng câu ngay" in log
+
+    tts.synthesize(CRUNCHLABS[0], outs[0])  # doc tung cau thang tren 2.5
+    assert fake.routes[2:] == [("primary", FALLBACK)]
+    assert _lines_in_prompt(fake.calls[2][2]) == 1
+    assert tts.locked_model == FALLBACK
+
+
+def test_gemini_pass_never_sends_batch_prompt_to_fallback_model(api, tmp_path, capsys):
+    def script(n, key, model, body):
+        if model == PRIMARY:
+            return _http_error(429, "You exceeded your current quota", retry_delay="81130s")
+        assert _lines_in_prompt(body) == 1, "prompt gop nhom bi gui sang model 2.5"
+        return _pcm()
+
+    fake = api(script)
+    tts = GeminiTTSSynthesizer(voice="Fenrir")
+    group = [
+        (
+            i,
+            f"Câu số {i} của video.",
+            tts,
+            tmp_path / f"{i:05d}_raw.wav",
+            tmp_path / "c" / f"{i}.wav",
+        )
+        for i in range(12)
+    ]
+    ready: set[int] = set()
+
+    assert synth_module._synthesize_gemini_group(group, ready, 12, None, True)
+
+    assert ready == set(range(12))
+    assert fake.routes[:2] == [("primary", PRIMARY), ("backup", PRIMARY)]
+    assert fake.routes[2:] == [("primary", FALLBACK)] * 12  # 12 cau don, khong lang phi request
+    assert fake.sleeps == []
+    log = capsys.readouterr().out
+    assert log.count("tắt gộp nhóm") == 1
+    assert "không tách được liên tiếp" not in log
+
+
+def test_new_session_skips_batch_while_batch_model_is_still_cooling(api, tmp_path):
+    def script(n, key, model, body):
+        if model == PRIMARY:
+            return _http_error(429, "Resource exhausted", retry_delay="81130s")
+        return _pcm()
+
+    fake = api(script)
+    first = GeminiTTSSynthesizer(voice="Fenrir")
+    outs = [tmp_path / f"{i}.wav" for i in range(2)]
+    assert first.synthesize_batch(list(zip(CRUNCHLABS[:2], outs, strict=True))) is False
+    calls = len(fake.calls)
+
+    second = GeminiTTSSynthesizer(voice="Fenrir")  # job sau trong cung worker
+    assert second.can_batch() is False
+    assert second.synthesize_batch(list(zip(CRUNCHLABS[:2], outs, strict=True))) is False
+    assert len(fake.calls) == calls  # khong ton them request 429
+
+
+def test_server_errors_are_logged_with_attempt_count(api, tmp_path, capsys):
+    def script(n, key, model, body):
+        return _http_error(503, "The model is overloaded") if n == 1 else _pcm()
+
+    fake = api(script)
+    GeminiTTSSynthesizer(voice="Fenrir").synthesize("Câu một.", tmp_path / "1.wav")
+
+    assert len(fake.calls) == 2 and fake.sleeps == [3.0]
+    assert (
+        f"Gemini TTS lỗi (HTTP 503 trên {PRIMARY}), thử lại sau 3 giây (1/"
+        in capsys.readouterr().out
+    )
+
+
+def test_voice_profile_tag_moves_past_the_deep_voice_cache():
+    # style-v2 la giong tram ~40 tuoi; clip/dub track cu cua tag do khong duoc dung lai.
+    assert GEMINI_TTS_PROFILE == "style-v3"
