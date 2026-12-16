@@ -7,7 +7,7 @@
 
 ## Quy ước bắt buộc
 1. **Python**: Tuân thủ chuẩn Ruff (`line-length <= 100`, type hints, lazy import thư viện AI nặng, không emoji trong code/comment). Mọi chuỗi hiển thị cho người dùng là tiếng Việt có dấu.
-2. **Giọng đọc**: Hệ thống ưu tiên 100% giọng nam tiếng Việt (mặc định `pitch_hz=+10`, `rate_percent=+8%`); không thêm giọng nữ vào mặc định/fallback.
+2. **Giọng đọc**: Hệ thống ưu tiên 100% giọng nam tiếng Việt; không thêm giọng nữ vào mặc định/fallback. Tiếng Việt **khóa cứng** `vi-preset:tiktok_review` (NamMinh, `rate_percent=+8%`, `pitch_hz=+10`) qua `LOCKED_VI_*` trong `pipeline/domain/job_options.py`: không mở lại lựa chọn giọng/tốc độ/cao độ cho tiếng Việt.
 3. **Phiên bản tác vụ tại chỗ**: Chỉnh cấu hình và chạy lại phải giữ cùng `job_id` và tạo phiên bản `v2`, `v3`... trong cùng tác vụ.
 4. **Kiểm tra trước khi hoàn tất**:
    - Python: `ruff check .`, `ruff format --check .`, `pytest`

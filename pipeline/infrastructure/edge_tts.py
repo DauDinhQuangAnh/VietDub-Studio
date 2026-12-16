@@ -175,6 +175,8 @@ def voice_catalog(language: str) -> list[dict]:
     `vi-VN`) duoc danh dau recommended=True - phat am chuan hon han giong
     multilingual (von uu tien tieng Anh/Au), UI nen hien nhom nay len dau.
     """
+    from pipeline.domain.job_options import LOCKED_VI_VOICE
+
     if language not in VOICE_OPTIONS:
         raise ValueError(f"Ngôn ngữ TTS chưa hỗ trợ: {language}")
     native_prefixes = {
@@ -189,6 +191,8 @@ def voice_catalog(language: str) -> list[dict]:
     prefix = native_prefixes[language]
     catalog = []
     for label, voice_id in VOICE_OPTIONS[language].items():
+        if language == "vi" and voice_id != LOCKED_VI_VOICE:
+            continue  # Tieng Viet khoa cung 1 giong: UI chi thay giong nay.
         is_native = (
             (voice_id.startswith(prefix) and "Multilingual" not in voice_id)
             or voice_id.startswith("vi-preset:")
@@ -227,10 +231,11 @@ def _format_pitch(pitch_hz: int) -> str:
     return f"{pitch_hz:+d}Hz"
 
 
-# gTTS chi co giong NU: do that giong vi goc ~210 Hz (dai nu). He so 0.72 ha ve ~152 Hz, dai
-# 0.66-0.74 ~ 139-156 Hz (giong nam ~85-155 Hz). 0.84 van con ~177 Hz (lung chung nam/nu).
-MALE_GTTS_PITCH = 0.72
-MALE_GTTS_PITCH_RANGE = (0.66, 0.74)
+# gTTS chi co giong NU: do that giong vi goc ~210 Hz (dai nu). Dai 0.74-0.80 ~ 156-168 Hz, ngang
+# NamMinh HTX (do 161 Hz); formant chi ha 12% (gtts_tts.build_voice_filter) nen van la giong nam.
+# Dai cu 0.66-0.74 (139-156 Hz, formant -30%) nghe tram duc, kho nghe.
+MALE_GTTS_PITCH = 0.80
+MALE_GTTS_PITCH_RANGE = (0.74, 0.80)
 # pitch_hz cua giong nam (vd. +10Hz cua HTX) chi nhich nhe trong dai nam, khong day len tong nu.
 MALE_GTTS_PITCH_PER_HZ = 0.003
 _GTTS_PRESET_REFERENCE_PITCH = 0.95
@@ -307,7 +312,11 @@ def synthesize_sample(
     import os
     import tempfile
 
+    from pipeline.domain.job_options import locked_voice_settings
+
     text = text or SAMPLE_SENTENCES.get(language, SAMPLE_SENTENCES["en"])
+    # Tieng Viet: nghe thu luon dung giong khoa cung (NamMinh +8% +10Hz), bo qua giong gui len.
+    voice, rate_percent, pitch_hz = locked_voice_settings(language, voice, rate_percent, pitch_hz)
     resolved_voice, eff_rate, eff_pitch, gtts_pitch, gtts_speed = resolve_voice_profile(
         voice, rate_percent, pitch_hz
     )

@@ -1,3 +1,5 @@
+import type { JobOptions } from "./options.generated";
+
 // Cac lua chon co dinh cua wizard - khop worker/pages/1_Upload.py (legacy) va
 // api options schema.
 
@@ -117,6 +119,23 @@ export const PRONUNCIATION_DOMAIN_CHOICES: { id: string; label: string; icon: st
   { id: "fashion", label: "Thời trang / Làm đẹp / Chăm sóc da", icon: "💄", category: "Văn hóa & Đời sống" },
   { id: "culinary", label: "Ẩm thực / Nấu ăn / Nhà hàng", icon: "☕", category: "Văn hóa & Đời sống" },
 ];
+
+// Giọng tiếng Việt khóa cứng, khớp LOCKED_VI_* trong pipeline/domain/job_options.py.
+export const LOCKED_VI_VOICE = {
+  voice: "vi-preset:tiktok_review",
+  rate_percent: 8,
+  pitch_hz: 10,
+} as const;
+
+export function isVoiceLocked(targetLanguage: string): boolean {
+  return targetLanguage === "vi";
+}
+
+// Cấu hình cũ (vd. gemini:Fenrir +6%) hiển thị và gửi đi đúng giọng đã khóa.
+export function withLockedVoice(options: JobOptions): JobOptions {
+  if (!isVoiceLocked(options.dubbing.target_language)) return options;
+  return { ...options, dubbing: { ...options.dubbing, ...LOCKED_VI_VOICE } };
+}
 
 export const VOICE_LABELS: Record<string, string> = {
   "vi-preset:tiktok_review": "NamMinh · Review Công Nghệ TikTok",

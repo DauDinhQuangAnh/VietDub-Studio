@@ -44,3 +44,17 @@ it("uses ngrok headers and versioned links", async () => {
   expect(fileUrl("a", "name 1.mp4", 2)).toBe("/api/jobs/a/files/name%201.mp4?version=2");
   vi.unstubAllGlobals();
 });
+
+it("ép cấu hình tiếng Việt cũ về giọng khóa cứng NamMinh +8% +10Hz", async () => {
+  const { withLockedVoice, LOCKED_VI_VOICE } = await import("../src/lib/job_options");
+  const old = defaultOptions();
+  old.dubbing = { ...old.dubbing, voice: "gemini:Fenrir", rate_percent: 6, pitch_hz: 0 };
+  const locked = withLockedVoice(old).dubbing;
+  expect([locked.voice, locked.rate_percent, locked.pitch_hz]).toEqual([
+    LOCKED_VI_VOICE.voice,
+    8,
+    10,
+  ]);
+  const en = { ...old, dubbing: { ...old.dubbing, target_language: "en", voice: "en-US-GuyNeural" } };
+  expect(withLockedVoice(en)).toBe(en);
+});

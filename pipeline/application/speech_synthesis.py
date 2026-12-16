@@ -32,7 +32,7 @@ from pipeline.infrastructure.gemini_tts import (
     resolve_gemini_voice,
 )
 from pipeline.infrastructure.gpu_guard import gpu_slot
-from pipeline.infrastructure.gtts_tts import GoogleTranslateTTSSynthesizer
+from pipeline.infrastructure.gtts_tts import GTTS_TONE_PROFILE, GoogleTranslateTTSSynthesizer
 from pipeline.infrastructure.vieneu_tts import VieNeuCloneSynthesizer
 
 if TYPE_CHECKING:
@@ -435,7 +435,7 @@ def synthesize_pass(
                         )
                     )
                 tts = synthesizers[seg_voice]
-                cache_profile = f"{gtts_pitch:.2f}|{gtts_speed:.2f}"
+                cache_profile = f"{GTTS_TONE_PROFILE}|{gtts_pitch:.2f}|{gtts_speed:.2f}"
             elif engine == "gemini":
                 g_voice = resolve_gemini_voice(voice_by_speaker[seg.speaker])
                 seg_voice = f"gemini:{g_voice}"

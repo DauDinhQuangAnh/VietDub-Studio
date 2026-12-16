@@ -52,10 +52,13 @@ def test_synthesizer_accepts_explicit_voice():
 def test_voice_catalog_marks_native_voices_recommended_first():
     from pipeline.infrastructure.edge_tts import voice_catalog
 
-    catalog = voice_catalog("vi")
+    # Tieng Viet khoa cung: UI chi con 1 giong NamMinh preset HTX.
+    assert [v["id"] for v in voice_catalog("vi")] == ["vi-preset:tiktok_review"]
+    assert voice_catalog("vi")[0]["recommended"] is True
 
+    catalog = voice_catalog("en")
     assert catalog[0]["recommended"] is True
-    assert catalog[0]["id"].startswith("vi-VN")
+    assert catalog[0]["id"].startswith("en-US")
     # Multilingual (khong phai ban dia) khong duoc danh dau recommended.
     multilingual = [v for v in catalog if "Multilingual" in v["id"]]
     assert multilingual and all(not v["recommended"] for v in multilingual)

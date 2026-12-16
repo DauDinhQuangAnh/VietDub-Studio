@@ -4,6 +4,21 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+# Giong tieng Viet KHOA CUNG theo yeu cau nguoi dung: NamMinh preset "Review Cong Nghe TikTok",
+# toc do +8%, cao do +10Hz. Moi cau hinh (moi, cu, API, nghe thu) deu bi ep ve dung gia tri nay.
+LOCKED_VI_VOICE = "vi-preset:tiktok_review"
+LOCKED_VI_RATE_PERCENT = 8
+LOCKED_VI_PITCH_HZ = 10
+
+
+def locked_voice_settings(
+    language: str | None, voice: str | None, rate_percent: int, pitch_hz: int
+) -> tuple[str | None, int, int]:
+    """(giong, toc do, cao do) se dung that: tieng Viet luon la giong khoa cung."""
+    if (language or "vi") == "vi":
+        return LOCKED_VI_VOICE, LOCKED_VI_RATE_PERCENT, LOCKED_VI_PITCH_HZ
+    return voice, rate_percent, pitch_hz
+
 
 class Options(BaseModel):
     model_config = ConfigDict(extra="allow", allow_inf_nan=False)
@@ -27,9 +42,9 @@ class Source(Options):
 class Dubbing(Options):
     enabled: bool = True
     target_language: str = Field("vi", pattern=r"^[a-zA-Z0-9_-]{1,24}$")
-    voice: str | None = "vi-preset:tiktok_review"
-    rate_percent: int = 8
-    pitch_hz: int = 10
+    voice: str | None = LOCKED_VI_VOICE
+    rate_percent: int = LOCKED_VI_RATE_PERCENT
+    pitch_hz: int = LOCKED_VI_PITCH_HZ
     custom_voice_id: str | None = None
 
     @model_validator(mode="before")
@@ -38,6 +53,14 @@ class Dubbing(Options):
         if isinstance(v, dict) and v.get("target_language", "vi") != "vi":
             return {"voice": None, "rate_percent": 0, "pitch_hz": 0, **v}
         return v
+
+    @model_validator(mode="after")
+    def lock_vietnamese_voice(self):
+        # Cau hinh cu (vd. gemini:Fenrir, +6%) van parse duoc, chi bi ep ve giong khoa cung.
+        self.voice, self.rate_percent, self.pitch_hz = locked_voice_settings(
+            self.target_language, self.voice, self.rate_percent, self.pitch_hz
+        )
+        return self
 
 
 class Translation(Options):

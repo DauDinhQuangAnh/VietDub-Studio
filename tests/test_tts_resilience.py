@@ -235,8 +235,9 @@ def test_htx_preset_gtts_pitch_is_male_not_raised_to_female():
     voice, rate, pitch, gtts_pitch, _ = resolve_voice_profile("vi-preset:tiktok_review", 8, 10)
     # Edge giu nguyen cau hinh HTX; chi giong du phong gTTS bi ha tong.
     assert (voice, rate, pitch) == ("vi-VN-NamMinhNeural", 8, 10)
-    # Truoc day 0.98 x 1.10 = 1.078 (~229 Hz, giong nu). gTTS goc ~210 Hz -> 0.74 ~ 156 Hz.
-    assert gtts_pitch <= 0.74
+    # Truoc day 0.98 x 1.10 = 1.078 (~229 Hz, giong nu). gTTS goc ~210 Hz -> 0.80 ~ 168 Hz,
+    # ngang NamMinh HTX (161 Hz), khong con 0.74 (148 Hz) tram duc.
+    assert gtts_pitch == MALE_GTTS_PITCH_RANGE[1] == 0.80
 
 
 def test_engine_chain_falls_to_male_gtts_with_warning(monkeypatch, tmp_path, capsys):
@@ -316,15 +317,17 @@ def test_gemini_voice_maps_to_default_male_edge_voice():
     )
 
 
-def test_gemini_voice_job_falls_back_to_namminh_not_gtts(monkeypatch, clock, tmp_path, capsys):
-    """Log that job 8de8ad94: Gemini het quota -> Edge nhan nguyen `gemini:Fenrir`, bao
-    `Invalid voice` 3 cau roi roi thang xuong gTTS (giong tram)."""
+def test_old_gemini_voice_config_is_locked_to_namminh(monkeypatch, clock, tmp_path, capsys):
+    """Job 8de8ad94 chon `gemini:Fenrir` +6% 0Hz: Gemini het quota, Edge nhan nguyen ten giong
+    Gemini roi roi xuong gTTS tram. Gio giong tieng Viet khoa cung: chay lai cau hinh cu doc
+    thang bang Edge NamMinh +8% +10Hz, khong goi Gemini, khong xuong gTTS."""
     connections = _fake_edge(monkeypatch, clock, succeed=lambda n: True)
     gtts_calls: list[str] = []
+    gemini_created: list[str] = []
 
     class QuotaGemini:
         def __init__(self, voice, language):
-            pass
+            gemini_created.append(voice)
 
         def __enter__(self):
             return self
@@ -363,10 +366,11 @@ def test_gemini_voice_job_falls_back_to_namminh_not_gtts(monkeypatch, clock, tmp
         providers=dub.Providers(gemini=QuotaGemini, gtts=FakeGtts),
     )
 
-    assert connections and {c.voice for c in connections} == {"vi-VN-NamMinhNeural"}
-    assert gtts_calls == []  # khong roi xuong gTTS ha tong
+    assert connections and {(c.voice, c.rate, c.pitch) for c in connections} == {
+        ("vi-VN-NamMinhNeural", "+8%", "+10Hz")
+    }
+    assert gtts_calls == [] and gemini_created == []
     log = capsys.readouterr().out
-    assert "Edge dự phòng dùng giọng nam vi-VN-NamMinhNeural" in log
     assert "Invalid voice" not in log and "gTTS dự phòng" not in log
 
 
@@ -524,3 +528,121 @@ def test_rerun_retries_primary_engine_instead_of_cached_fallback_track(
     run("v3")
     assert engines[-1] == "edge" and calls == []
     assert "Dùng lại pacing.json" in capsys.readouterr().out
+
+
+def test_gtts_male_tone_lowers_formants_only_twelve_percent():
+    """Job 8de8ad94: gTTS ha 0.697 kem formant -30% (rubberband mac dinh) nghe tram duc. Gio cao
+    do ~0.78 (165 Hz), formant chi -12%, them do ro chu; giong khong ha sau giu cach cu."""
+    from pipeline.infrastructure.gtts_tts import (
+        MALE_CLARITY_FILTER,
+        MIN_FORMANT_SCALE,
+        build_voice_filter,
+    )
+
+    pitch, speed = resolve_voice_profile("gemini:Fenrir", 6, 0)[3:]
+    assert 0.76 <= pitch <= 0.79  # truoc day 0.697 (~148 Hz)
+    male = build_voice_filter(pitch, speed)
+    stages = male.split(",")
+    assert stages[0] == f"rubberband=pitch={pitch / MIN_FORMANT_SCALE:.4f}:formant=preserved"
+    assert stages[1] == f"rubberband=pitch={MIN_FORMANT_SCALE:.4f}:tempo={speed:.4f}"
+    assert male.endswith(MALE_CLARITY_FILTER)
+    assert build_voice_filter(0.92, 1.05) == "rubberband=pitch=0.9200:tempo=1.0500"
+
+
+def test_gtts_clip_cache_and_primary_gtts_track_are_versioned_by_tone(monkeypatch, tmp_path):
+    from pipeline.infrastructure.gtts_tts import GTTS_TONE_PROFILE
+
+    seen: list[str] = []
+    real_key = dub.key
+
+    def spy_key(*parts):
+        seen.append(repr(parts))
+        return real_key(*parts)
+
+    monkeypatch.setattr(dub, "key", spy_key)
+    import hashlib
+    import types
+
+    clip_keys: list[str] = []
+
+    def spy_md5(data=b""):
+        clip_keys.append(data.decode("utf-8", "replace"))
+        return hashlib.md5(data)
+
+    monkeypatch.setattr(synth_module, "hashlib", types.SimpleNamespace(md5=spy_md5))
+    for engine, expected in (("gtts", True), ("edge", False)):
+        monkeypatch.setenv("TTS_ENGINE", engine)
+        seen.clear()
+
+        class Tts:
+            def __init__(self, *a, **kw):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return None
+
+            def synthesize(self, text, path):
+                _wav(path)
+
+        monkeypatch.setattr(dub, "extract_dynamic_pronunciations", lambda *a, **k: {})
+        monkeypatch.setattr(dub, "evaluate_dub_quality", lambda **kw: {"passed": True})
+        monkeypatch.setattr(dub, "_total_duration", lambda *a: 3)
+        monkeypatch.setattr(dub, "build_dub_track", lambda *a, **kw: _wav(a[3]))
+        monkeypatch.setattr(dub, "mux_audio_into_video", lambda *a, **kw: a[2].write_bytes(b"v"))
+        monkeypatch.setattr(dub, "trim_clip_silence", lambda *a: 0)
+        monkeypatch.setattr(dub, "time_stretch_to_duration", lambda *a, **kw: None)
+        monkeypatch.setattr(dub, "_clip_duration_seconds", lambda p: 0.4)
+        dub.dub_and_export(
+            [SubtitleSegment(0, 1, "xin chào")],
+            "vi",
+            tmp_path / "a.mp4",
+            tmp_path / f"w_{engine}",
+            tmp_path / f"out_{engine}",
+            "a",
+            options=DubRenderOptions(voice="vi-preset:tiktok_review", rate_percent=8, pitch_hz=10),
+            providers=dub.Providers(edge=Tts, gtts=Tts),
+        )
+        speech = [p for p in seen if "voice-v3" in p]
+        assert speech and (GTTS_TONE_PROFILE in speech[0]) is expected, engine
+
+    gtts_clip_keys = [k for k in clip_keys if k.startswith("gtts|")]
+    assert gtts_clip_keys and all(GTTS_TONE_PROFILE in k for k in gtts_clip_keys)
+
+
+def test_vietnamese_voice_is_hard_locked_everywhere(monkeypatch):
+    """Nguoi dung chot giong NamMinh (preset HTX +8% +10Hz) cho tieng Viet, khong doi duoc."""
+    from pipeline.domain.job_options import (
+        LOCKED_VI_PITCH_HZ,
+        LOCKED_VI_RATE_PERCENT,
+        LOCKED_VI_VOICE,
+        locked_voice_settings,
+        normalize_options,
+    )
+
+    locked = (LOCKED_VI_VOICE, LOCKED_VI_RATE_PERCENT, LOCKED_VI_PITCH_HZ)
+    assert locked == ("vi-preset:tiktok_review", 8, 10)
+    for raw in (
+        {},
+        {"dubbing": {"voice": "gemini:Fenrir", "rate_percent": 6, "pitch_hz": 0}},
+        {"dubbing": {"voice": "vi-VN-HoaiMyNeural", "rate_percent": -30, "pitch_hz": -20}},
+    ):
+        d = normalize_options(raw)["dubbing"]
+        assert (d["voice"], d["rate_percent"], d["pitch_hz"]) == locked
+    # Ngon ngu khac van chon giong tu do.
+    en = {"dubbing": {"target_language": "en", "voice": "en-US-GuyNeural"}}
+    d = normalize_options(en)["dubbing"]
+    assert (d["voice"], d["rate_percent"], d["pitch_hz"]) == ("en-US-GuyNeural", 0, 0)
+    assert locked_voice_settings("en", "x", 3, 4) == ("x", 3, 4)
+
+    sent: list[tuple] = []
+    monkeypatch.setattr(
+        edge_module,
+        "resolve_voice_profile",
+        lambda v, r, p: sent.append((v, r, p)) or (_ for _ in ()).throw(StopIteration),
+    )
+    with pytest.raises(StopIteration):
+        edge_module.synthesize_sample("vi", "gemini:Puck", -10, -5)
+    assert sent == [locked]

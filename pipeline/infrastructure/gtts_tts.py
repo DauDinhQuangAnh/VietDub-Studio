@@ -11,6 +11,26 @@ import subprocess
 from pathlib import Path
 
 OUTPUT_SAMPLE_RATE = 24000
+# rubberband mac dinh dich formant theo cao do: ha 0.70 la formant cung -30%, giong nghe duc,
+# o va "keo bang" (job 8de8ad94: 148 Hz, trong tam pho 863 Hz). Giong nu -> nam tu nhien chi can
+# formant -12%: tang 1 ha cao do giu formant, tang 2 ha ca formant toi MIN_FORMANT_SCALE.
+MIN_FORMANT_SCALE = 0.88
+# Sau khi ha ve giong nam: tang do ro chu (~3 kHz) va cat u tram duoi 90 Hz.
+MALE_CLARITY_FILTER = "equalizer=f=3000:t=q:w=1.0:g=4,highpass=f=90"
+# Nam trong khoa cache clip gTTS (va speech_key khi gTTS la engine chinh): doi tong thi tao lai.
+GTTS_TONE_PROFILE = "tone-v2"
+
+
+def build_voice_filter(pitch_scale: float, speed_scale: float) -> str:
+    """Bo loc ffmpeg doi cao do/toc do cho gTTS. Ha sau hon MIN_FORMANT_SCALE thi formant chi
+    ha toi MIN_FORMANT_SCALE (giong nam tu nhien, ro chu); con lai giu cach cu (1 tang)."""
+    formant = max(pitch_scale, MIN_FORMANT_SCALE)
+    if formant == pitch_scale:
+        return f"rubberband=pitch={pitch_scale:.4f}:tempo={speed_scale:.4f}"
+    return (
+        f"rubberband=pitch={pitch_scale / formant:.4f}:formant=preserved,"
+        f"rubberband=pitch={formant:.4f}:tempo={speed_scale:.4f},{MALE_CLARITY_FILTER}"
+    )
 
 
 class GoogleTranslateTTSSynthesizer:
@@ -41,9 +61,9 @@ class GoogleTranslateTTSSynthesizer:
         mp3_path = output_path.with_suffix(".gtts.mp3")
         try:
             gTTS(text=text, lang=self._language).save(str(mp3_path))
-            # Chinh cao do va toc do bang rubberband (giu formant tu nhien, tranh duc/o)
+            # Chinh cao do va toc do bang rubberband (formant chi ha toi da 12%, tranh duc/o)
             # va fallback ve asetrate neu ban ffmpeg khong co librubberband.
-            rb_filter = f"rubberband=pitch={self._pitch_scale:.4f}:tempo={self._speed_scale:.4f}"
+            rb_filter = build_voice_filter(self._pitch_scale, self._speed_scale)
             proc = subprocess.run(
                 [
                     "ffmpeg",

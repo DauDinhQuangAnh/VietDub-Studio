@@ -45,6 +45,7 @@ from pipeline.application.speech_synthesis import (
     _clean_text_for_speech as _clean_text_for_speech,
 )
 from pipeline.application.stage_cache import StageCache, atomic_write, file_hash, key
+from pipeline.domain.job_options import locked_voice_settings
 from pipeline.domain.subtitle_types import SubtitleSegment
 from pipeline.export.subtitle_export import SubtitleStyle, to_ass
 from pipeline.infrastructure.audio_mixer import (
@@ -68,6 +69,7 @@ from pipeline.infrastructure.edge_tts import (
 from pipeline.infrastructure.gemini_translator import extract_dynamic_pronunciations
 from pipeline.infrastructure.gemini_tts import GEMINI_TTS_PROFILE
 from pipeline.infrastructure.gpu_guard import gpu_slot
+from pipeline.infrastructure.gtts_tts import GTTS_TONE_PROFILE
 from pipeline.infrastructure.vocal_separator import extract_original_instrumental
 
 MAX_SYNTHESIZE_ATTEMPTS = 2
@@ -369,13 +371,27 @@ def dub_and_export(
     cache_dir.mkdir(parents=True, exist_ok=True)
 
     use_cloned_voice = options.custom_voice_ref_audio is not None
-    voice_by_speaker = (
-        {}
-        if use_cloned_voice
-        else _build_speaker_voice_map(
+    locked_voice, locked_rate, locked_pitch = locked_voice_settings(
+        target_language, options.voice, options.rate_percent, options.pitch_hz
+    )
+    voice_locked = target_language == "vi" and not use_cloned_voice
+    if voice_locked:
+        # Tieng Viet khoa cung 1 giong cho moi nguoi noi (khong xoay giong theo speaker).
+        options = replace(
+            options,
+            voice=locked_voice,
+            rate_percent=locked_rate,
+            pitch_hz=locked_pitch,
+            speaker_voice_map={},
+        )
+    if use_cloned_voice:
+        voice_by_speaker = {}
+    elif voice_locked:
+        voice_by_speaker = {seg.speaker: locked_voice for seg in segments}
+    else:
+        voice_by_speaker = _build_speaker_voice_map(
             segments, target_language, options.voice, options.speaker_voice_map
         )
-    )
 
     engine_chain = engine_order(use_cloned_voice, voice_by_speaker, segments)
     dub_track_path = work_dir / f"dub_track_{target_language}.wav"
@@ -395,6 +411,10 @@ def dub_and_export(
     if "gemini" in engine_chain:
         # Chi chuoi co Gemini TTS doi khoa (dub track cu lech giong); Edge/gTTS giu cache cu.
         speech_parts.append(GEMINI_TTS_PROFILE)
+    if engine_chain[0] == "gtts":
+        # Track gTTS chi duoc dung lai khi gTTS la engine chinh (TTS_ENGINE=gtts): doi tong thi
+        # dung track moi. Chuoi khac khong doi khoa (track du phong da khong duoc dung lai).
+        speech_parts.append(GTTS_TONE_PROFILE)
     speech_key = key(*speech_parts)
 
     def _made_by_primary_engine(data: dict) -> bool:
