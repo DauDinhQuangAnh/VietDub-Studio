@@ -301,3 +301,70 @@ def test_gemini_tts_fallback_segment_limit_is_configurable(monkeypatch):
     assert synth_module.engine_order(False, voices, long_video[:35]) == ["edge", "gemini", "gtts"]
     monkeypatch.setenv("GEMINI_TTS_MAX_SEGMENTS", "400")
     assert synth_module.engine_order(False, voices, long_video) == ["edge", "gemini", "gtts"]
+
+
+def test_gemini_voice_maps_to_default_male_edge_voice():
+    assert edge_module.edge_voice_for("gemini:Fenrir", "vi") == "vi-VN-NamMinhNeural"
+    assert edge_module.edge_voice_for("gemini:Puck", "en") == "en-US-GuyNeural"
+    assert edge_module.edge_voice_for(None, "vi") == "vi-VN-NamMinhNeural"
+    # Giong Edge/preset giu nguyen: preset HTX va cache giong cu khong doi.
+    assert edge_module.edge_voice_for("vi-preset:tiktok_review", "vi") == "vi-preset:tiktok_review"
+    assert EdgeTTSSynthesizer("vi", voice="gemini:Fenrir")._voice == "vi-VN-NamMinhNeural"
+    assert (
+        EdgeTTSSynthesizer("vi", voice="vi-preset:tiktok_review")._voice
+        == (resolve_voice_profile("vi-preset:tiktok_review")[0])
+    )
+
+
+def test_gemini_voice_job_falls_back_to_namminh_not_gtts(monkeypatch, clock, tmp_path, capsys):
+    """Log that job 8de8ad94: Gemini het quota -> Edge nhan nguyen `gemini:Fenrir`, bao
+    `Invalid voice` 3 cau roi roi thang xuong gTTS (giong tram)."""
+    connections = _fake_edge(monkeypatch, clock, succeed=lambda n: True)
+    gtts_calls: list[str] = []
+
+    class QuotaGemini:
+        def __init__(self, voice, language):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return None
+
+        def synthesize(self, text, path):
+            raise RuntimeError("Gemini TTS thất bại sau 7 lần thử: HTTP 429")
+
+    class FakeGtts(QuotaGemini):
+        def __init__(self, language, pitch_scale, speed_scale):
+            pass
+
+        def synthesize(self, text, path):
+            gtts_calls.append(text)
+            _wav(path)
+
+    monkeypatch.setattr(dub, "extract_dynamic_pronunciations", lambda *a, **k: {})
+    monkeypatch.setattr(dub, "evaluate_dub_quality", lambda **kw: {"passed": True})
+    monkeypatch.setattr(dub, "_total_duration", lambda *a: 3)
+    monkeypatch.setattr(dub, "build_dub_track", lambda *a, **kw: _wav(a[3]))
+    monkeypatch.setattr(dub, "mux_audio_into_video", lambda *a, **kw: a[2].write_bytes(b"v"))
+    monkeypatch.setattr(dub, "trim_clip_silence", lambda *a: 0)
+    monkeypatch.setattr(dub, "time_stretch_to_duration", lambda *a, **kw: None)
+    monkeypatch.setattr(dub, "_clip_duration_seconds", lambda p: 0.4)
+
+    dub.dub_and_export(
+        [SubtitleSegment(0, 1, "Lấy nước, nhận điểm."), SubtitleSegment(1, 2, "Làm tốt lắm.")],
+        "vi",
+        tmp_path / "a.mp4",
+        tmp_path / "w",
+        tmp_path / "out",
+        "a",
+        options=DubRenderOptions(voice="gemini:Fenrir", rate_percent=6, pitch_hz=0),
+        providers=dub.Providers(gemini=QuotaGemini, gtts=FakeGtts),
+    )
+
+    assert connections and {c.voice for c in connections} == {"vi-VN-NamMinhNeural"}
+    assert gtts_calls == []  # khong roi xuong gTTS ha tong
+    log = capsys.readouterr().out
+    assert "Edge dự phòng dùng giọng nam vi-VN-NamMinhNeural" in log
+    assert "Invalid voice" not in log and "gTTS dự phòng" not in log

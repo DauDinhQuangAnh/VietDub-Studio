@@ -20,6 +20,7 @@ from pipeline.infrastructure.edge_tts import (
     EDGE_BATCH_SIZE,
     EDGE_GATE,
     EdgeTTSSynthesizer,
+    edge_voice_for,
     resolve_voice_profile,
 )
 from pipeline.infrastructure.gemini_translator import resolve_gemini_api_keys
@@ -214,7 +215,7 @@ def _synthesize_edge_group(
             if streak >= EDGE_MAX_CONSECUTIVE_FAILS or _now() >= deadline:
                 return (
                     f"[tts] Edge TTS không tạo được câu nào sau {_now() - started:.0f} giây "
-                    f"thăm dò ({len(failed)} câu lỗi, Microsoft đóng kết nối) -> "
+                    f"thăm dò ({len(failed)} câu lỗi, xem lý do ở dòng lỗi phía trên) -> "
                     "chuyển sang giọng nam dự phòng."
                 )
             return None
@@ -440,10 +441,16 @@ def synthesize_pass(
                 cache_profile = f"{GEMINI_TTS_PROFILE}|{options.rate_percent}|{options.pitch_hz}"
             else:
                 seg_voice = voice_by_speaker[seg.speaker]
+                edge_voice = edge_voice_for(seg_voice, target_language)
                 resolved_voice, eff_rate, eff_pitch, _, _ = resolve_voice_profile(
-                    seg_voice, options.rate_percent, options.pitch_hz
+                    edge_voice, options.rate_percent, options.pitch_hz
                 )
                 if seg_voice not in synthesizers:
+                    if edge_voice != seg_voice:
+                        print(
+                            f"[tts] Giọng {seg_voice} chỉ Gemini đọc được -> Edge dự phòng dùng "
+                            f"giọng nam {resolved_voice}."
+                        )
                     synthesizers[seg_voice] = stack.enter_context(
                         providers.edge(
                             target_language,

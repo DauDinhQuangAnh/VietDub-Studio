@@ -87,6 +87,8 @@ Thứ tự giọng dự phòng, đều là giọng nam:
 2. Gemini TTS giọng nam Studio, xoay khóa chính và khóa dự phòng. Gói miễn phí chỉ khoảng 3 request mỗi phút, nên mặc định chỉ dùng cho video tối đa 35 câu; đổi bằng `GEMINI_TTS_MAX_SEGMENTS`.
 3. gTTS. Giọng gốc của gTTS là giọng nữ (khoảng 210 Hz), nên worker luôn hạ tông về dải giọng nam (hệ số 0,66–0,74, khoảng 139–156 Hz), kể cả khi cấu hình `+10Hz`. Job log ghi cảnh báo mức `warn` khi phải dùng gTTS.
 
+Khi người dùng chọn giọng `gemini:*`, thứ tự là Gemini → Edge → gTTS. Bước Edge dùng giọng nam mặc định của ngôn ngữ đích (`vi-VN-NamMinhNeural` cho tiếng Việt), vì Edge không đọc được tên `gemini:Fenrir`. Trước đây bước này báo `Invalid voice` rồi rơi thẳng xuống gTTS hạ tông, nghe trầm.
+
 ### Gemini TTS giữ 1 chất giọng cho cả video
 
 Gemini TTS là mô hình sinh giọng ngẫu nhiên. Bản cũ gửi từng câu dưới dạng văn bản trần, nên mỗi câu ra một tông khác nhau. Đo trên clip CrunchLabs (11 câu, `gemini:Fenrir`), cao độ dao động từ 183 đến 250 Hz; riêng câu cuối dài ra giọng trầm khoảng 119 Hz. Cách xử lý hiện tại:

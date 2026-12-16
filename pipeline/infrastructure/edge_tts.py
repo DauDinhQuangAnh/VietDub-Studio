@@ -138,6 +138,15 @@ def default_voice(language: str) -> str:
     return next(iter(VOICE_OPTIONS[language].values()))
 
 
+def edge_voice_for(voice: str | None, language: str) -> str:
+    """Giong Edge cho `voice`. Giong `gemini:*` chi Gemini doc duoc: khi phai roi sang Edge
+    (Gemini het quota/loi) dung giong nam mac dinh cua ngon ngu (vi -> NamMinh), khong truyen
+    nguyen ten `gemini:Fenrir` cho Edge (truoc day bao `Invalid voice` roi roi thang xuong gTTS)."""
+    if not voice or voice.startswith("gemini:"):
+        return default_voice(language)
+    return voice
+
+
 # Tag phong cach cho tung giong (hien o UI de nguoi dung chon theo muc dich).
 # Giong khong co trong dict nay hien tag chung "Đa dụng".
 VOICE_STYLES: dict[str, str] = {
@@ -322,7 +331,9 @@ def synthesize_sample(
             except Exception:
                 pass
 
-        if not resolved_voice.startswith("gemini:"):
+        if resolved_voice.startswith("gemini:"):
+            resolved_voice = edge_voice_for(resolved_voice, language)
+        if resolved_voice:
             import edge_tts
 
             # Nghe thu chi thu 3 lan ngan (~10s) roi dung gTTS da ha ve tong nam.
@@ -497,7 +508,7 @@ class EdgeTTSSynthesizer:
         rate_percent: int = 0,
         pitch_hz: int = 0,
     ):
-        raw_voice = voice or default_voice(language)
+        raw_voice = edge_voice_for(voice, language)
         resolved_voice, eff_rate, eff_pitch, _, _ = resolve_voice_profile(
             raw_voice, rate_percent, pitch_hz
         )
