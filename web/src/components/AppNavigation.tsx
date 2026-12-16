@@ -7,6 +7,7 @@ import ExecutionModeToggle, { type ExecutionMode } from "./ExecutionModeToggle";
 const NAV_ITEMS = [
   { to: "/", label: "Bảng điều khiển", shortLabel: "Studio", match: (p: string) => p === "/" || p === "/studio" },
   { to: "/downloader", label: "Tải video", shortLabel: "Tải về", match: (p: string) => p.startsWith("/downloader") },
+  { to: "/analytics", label: "Phân tích", shortLabel: "Phân tích", match: (p: string) => p === "/analytics" },
   { to: "/voices", label: "Giọng nói", shortLabel: "Giọng", match: (p: string) => p.startsWith("/voices") },
   { to: "/admin", label: "Cài đặt", shortLabel: "Cài đặt", match: (p: string) => p.startsWith("/admin") },
 ];
@@ -24,6 +25,13 @@ function NavIcon({ to, active }: { to: string; active: boolean }) {
     return (
       <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
         <path strokeLinecap="round" strokeLinejoin="round" d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+      </svg>
+    );
+  }
+  if (to === "/analytics") {
+    return (
+      <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M3 4v16h18M8 15v-4m5 4V5m5 10V8" />
       </svg>
     );
   }
@@ -113,13 +121,13 @@ export default function AppNavigation() {
               </div>
             </Link>
 
-            <div className="hidden md:block">
+            <div className="hidden xl:block">
               <ExecutionModeToggle mode={executionMode} onChange={handleModeChange} compact={true} />
             </div>
           </div>
 
           {/* Mobile compact Cloud/GPU switcher + Theme toggle */}
-          <div className="flex items-center gap-1.5 md:hidden">
+          <div className="flex items-center gap-1.5 xl:hidden">
             <div className="inline-flex rounded-xl border border-line bg-cream-soft/90 p-0.5 text-[11px] font-bold">
               <button
                 type="button"
@@ -146,7 +154,7 @@ export default function AppNavigation() {
                 🖥️ GPU
               </button>
             </div>
-            <ThemeToggleButton compact />
+            <div className="md:hidden"><ThemeToggleButton compact /></div>
           </div>
 
           {/* Desktop nav */}
@@ -158,13 +166,14 @@ export default function AppNavigation() {
                   key={item.to}
                   to={item.to}
                   className={
-                    "rounded-xl px-3 py-2 text-sm font-medium transition-colors " +
+                    "whitespace-nowrap rounded-xl px-1.5 xl:px-3 py-2 text-xs xl:text-sm font-medium transition-colors " +
                     (active
                       ? "bg-primary-soft font-semibold text-primary"
                       : "text-ink-soft hover:bg-cream-soft hover:text-ink")
                   }
                 >
-                  {item.label}
+                  <span className="hidden xl:inline">{item.label}</span>
+                  <span className="xl:hidden">{item.shortLabel}</span>
                 </Link>
               );
             })}
@@ -175,7 +184,8 @@ export default function AppNavigation() {
               <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
               </svg>
-              <span>Tạo video mới</span>
+              <span className="hidden xl:inline">Tạo video mới</span>
+              <span className="xl:hidden">Tạo</span>
             </Link>
           </nav>
         </div>
@@ -187,7 +197,7 @@ export default function AppNavigation() {
         className="fixed inset-x-0 bottom-0 z-40 border-t border-line/90 bg-surface/95 backdrop-blur-lg transition-colors duration-200 md:hidden"
         style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
       >
-        <div className="mx-auto grid max-w-md grid-cols-5 items-center px-1.5 py-1.5">
+        <div className="mx-auto grid max-w-lg grid-cols-6 items-center px-1.5 py-1.5">
           {NAV_ITEMS.slice(0, 2).map((item) => {
             const active = item.match(pathname);
             return (

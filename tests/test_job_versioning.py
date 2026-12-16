@@ -50,6 +50,41 @@ def _make_cfg(pitch_hz: int = 0, burn_in: bool = False, font: str = "Be Vietnam 
     }
 
 
+def test_legacy_v4_without_manifest_keeps_its_number_and_output(tmp_path):
+    out = tmp_path / "output"
+    out.mkdir()
+    (out / "demo.mp4").write_bytes(b"video")
+    cfg = {**_make_cfg(), "meta": {"version": 4}}
+    (tmp_path / "job_config.json").write_text(json.dumps(cfg), encoding="utf8")
+    created = datetime.now(UTC)
+
+    def listing():
+        return list_job_versions(
+            tmp_path,
+            out,
+            job_id="test",
+            filename="demo.mp4",
+            active_status="done",
+            active_created_at=created,
+        )
+
+    (current,) = listing()
+    assert current["version"] == 4 and current["is_current"] and current["is_latest"]
+    assert current["has_video"] and resolve_version_paths(tmp_path, out, 4)[2] == out
+    v, _ = prepare_new_job_version(
+        tmp_path,
+        out,
+        current_status="done",
+        current_created_at=created,
+        filename="demo.mp4",
+        new_options=_make_cfg(),
+    )
+    assert v == 5
+    assert resolve_version_paths(tmp_path, out, 4)[2] == out
+    assert [row["version"] for row in listing()] == [4, 5]
+    assert listing()[0]["has_video"]
+
+
 def test_in_place_versioning_snapshots_v1_and_creates_v2(tmp_path: Path) -> None:
     job_dir = tmp_path / "job-abc"
     out_dir = job_dir / "output"

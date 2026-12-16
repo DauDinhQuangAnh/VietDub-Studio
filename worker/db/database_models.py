@@ -2,7 +2,7 @@
 
 import enum
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import JSON, DateTime, Enum, ForeignKey, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -65,6 +65,17 @@ class JobRun(Base):
     heartbeat: Mapped[datetime] = mapped_column(default=datetime.utcnow)
     config: Mapped[dict] = mapped_column(JSON)
     output_dir: Mapped[str] = mapped_column(String(1024))
+
+
+class AnalyticsSnapshot(Base):
+    """One cumulative observation per day. Keep it when the source video is removed."""
+
+    __tablename__ = "analytics_snapshots"
+    scope: Mapped[str] = mapped_column(String(64), primary_key=True)
+    day: Mapped[date] = mapped_column(primary_key=True)
+    revision: Mapped[str] = mapped_column(String(36), unique=True)
+    title: Mapped[str] = mapped_column(String(255))
+    data: Mapped[dict] = mapped_column(JSON)
 
 
 class Schedule(Base):

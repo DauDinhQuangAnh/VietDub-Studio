@@ -120,6 +120,8 @@ function Ensure-PythonEnvironment {
         Set-Content -Path $hashFile -Value $requirementsHash -Encoding ASCII
     }
 
+    & $python (Join-Path $Root "scripts\check_sqlalchemy.py") | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "SQLAlchemy import failed." }
     return $python
 }
 

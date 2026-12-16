@@ -82,9 +82,10 @@ Nhóm `hook` trong `JobOptions` mặc định tắt toàn bộ; `job_config.json
 - **Phần cứng chính**: Windows 11 x64, **NVIDIA GeForce RTX 4050 Laptop GPU (6 GB VRAM)**.
 - **Docker Desktop (WSL2)**: `celery_worker` sử dụng trực tiếp RTX 4050 qua `deploy.resources.reservations.devices` (`driver: nvidia`).
 - **Windows Smart App Control**: Trên host Windows, `.pyd`/`.dll` của `sqlalchemy`, `torch`, `ctranslate2` và `.venv\Scripts\pytest.exe` có thể bị chặn bởi Smart App Control.
-  - Chạy unit test trên host bằng:
+  - Trong môi trường ảo của dự án, kiểm tra SQLAlchemy trước khi chạy toàn bộ bộ test. Nếu Windows chặn mô-đun biên dịch của SQLAlchemy, script cài wheel Python thuần cùng phiên bản. Start Project cũng chạy bước này.
     ```powershell
-    .\.venv\Scripts\python.exe -m pytest --ignore=tests/test_api_routes.py --ignore=tests/test_job_store.py --ignore=tests/test_migrations.py -q
+    .\.venv\Scripts\python.exe scripts/check_sqlalchemy.py
+    .\.venv\Scripts\python.exe -m pytest -q
     ```
   - Chạy test tích hợp FastAPI/SQLAlchemy trực tiếp bên trong container: `docker exec -i vietdub-studio-api-1 python -`.
 - **Bảo mật tệp nhạy cảm**: Không bao giờ commit `.env`, `storage/tiktok_tokens.json` hay media trong `storage/`.

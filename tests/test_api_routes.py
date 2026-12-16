@@ -787,3 +787,54 @@ def test_21_hook_prepared_source_reuses_stage_cache(client, monkeypatch):
     assert seen["mix"][-1] == seen["music"][-1] == b"video"
     assert client.get(f"/api/jobs/{jid}/preview-source").content == b"video"
     assert client.get(f"/api/jobs/{jid}/preview-source?version=1").content == b"prepared A"
+
+
+def test_channel_snapshot_replacement_requires_revision(client):
+    url = "/api/analytics"
+    snapshot = {"day": "2026-01-01", "data": {"kind": "channel", "followers": 2150}}
+    first = client.put(url, json=snapshot)
+    assert first.status_code == 200
+    rev = first.json()["revision"]
+    assert client.put(url, json=snapshot).status_code == 409
+    snapshot["revision"] = rev
+    snapshot["data"]["followers"] = 2200
+    fresh = client.put(url, json=snapshot).json()
+    assert client.get(url).json() == [fresh]
+    assert fresh["data"]["followers"] == 2200
+    assert client.delete(f"{url}/{rev}").status_code == 409
+    assert client.delete(f"{url}/{fresh['revision']}").status_code == 200
+    assert client.put(url, json=snapshot).status_code == 409
+    assert client.get(url).json() == []
+
+
+def test_analytics_video_by_version_and_product(client):
+    job = _create_job(client)
+    out = _finish(client, job)
+    url = "/api/analytics"
+    product = {"name": "Cable", "clicks": 25, "orders": 2, "commission": 35000}
+    data = {
+        "kind": "video",
+        "job_id": job["id"],
+        "version": 1,
+        "views": 5000,
+        "follows": 63,
+        "products": [product],
+    }
+    snapshot = {"day": "2026-01-02", "data": data}
+    assert client.put(url, json=snapshot).status_code == 422
+    (out / "video.vi.dubbed.mp4").write_bytes(b"fake")
+    assert client.put(url, json={**snapshot, "data": {**data, "version": 42}}).status_code == 404
+    assert client.put(url, json=snapshot).status_code == 200
+    assert client.put(url, json={**snapshot, "day": "2026-01-03"}).status_code == 200
+    assert client.put(url, json={**snapshot, "day": "2099-01-01"}).status_code == 422
+    for bad in [
+        {"views": -1},
+        {"follows": 1.4},
+        {"products": [product, {**product, "name": " cable "}]},
+        {"products": [{**product, "commission": -10}]},
+    ]:
+        assert client.put(url, json={**snapshot, "data": {**data, **bad}}).status_code == 422
+    assert client.delete(f"/api/jobs/{job['id']}").status_code == 200
+    history = client.get(url).json()
+    assert [r["day"] for r in history] == ["2026-01-03", "2026-01-02"]
+    assert all(r["title"] == job["filename"] and r["data"] == data for r in history)

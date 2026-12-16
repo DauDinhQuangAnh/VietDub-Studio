@@ -115,6 +115,17 @@ Trên Windows chạy trực tiếp, dùng `python -m pipeline.infrastructure.nll
 
 ---
 
+## Phân tích TikTok và Affiliate
+
+Mở [Phân tích](http://localhost:5173/analytics) để nhập dữ liệu thủ công. Trang này lưu dữ liệu trong Studio, không gửi video hay gọi TikTok.
+
+1. Chọn **Cập nhật follower** và nhập tổng số người theo dõi trên kênh theo ngày Việt Nam. Nhập ít nhất hai ngày để xem thay đổi ròng. Bộ lọc 7 ngày, 30 ngày hoặc tất cả áp dụng cho biểu đồ kênh, tính đến ngày gần nhất đã nhập.
+2. Chọn **Nhập video** hoặc **Nhập chỉ số** trên thẻ tác vụ. Chọn đúng phiên bản đã đăng rồi nhập tổng lượt xem và số follow do video mang lại. Mỗi phiên bản tương ứng một bài đăng cần theo dõi.
+3. Thêm sản phẩm, số nhấp, đơn và hoa hồng bằng đồng Việt Nam. Dùng tên nhất quán để gộp cùng sản phẩm giữa các video. Mỗi lần cập nhật, nhập tổng lũy kế của tất cả sản phẩm trên phiên bản đó.
+4. Xem xếp hạng theo lượt xem, follow, follow trên 1.000 lượt xem hoặc hoa hồng. Các tổng chỉ lấy bản ghi mới nhất của từng phiên bản. **Lịch sử** cho phép sửa hoặc xóa từng ngày. Xóa video vẫn giữ số liệu. **Xuất CSV** tải toàn bộ lịch sử.
+
+Khi cập nhật từ mã nguồn, cần build lại cả web và API. API tự tạo bảng `analytics_snapshots` khi khởi động. Những người có thể truy cập máy chủ Studio cũng có thể xem và sửa số liệu.
+
 ## 📁 Cấu trúc thư mục
 
 | Thư mục | Vai trò |

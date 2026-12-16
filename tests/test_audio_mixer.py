@@ -178,7 +178,7 @@ def test_mux_command_broadcast_mastering_applies_voice_chain_with_ducking():
     assert "aresample=48000" in filter_arg
     assert "sidechaincompress" in filter_arg
     assert "asplit=2" in filter_arg
-    assert "alimiter=limit=0.88:attack=5:release=50:level=disabled" in filter_arg
+    assert "alimiter=limit=0.80:attack=5:release=50:level=disabled" in filter_arg
 
 
 def test_mux_command_broadcast_mastering_replace_mode():
@@ -246,7 +246,7 @@ def test_mux_command_with_bgm_smart_ducking_no_original():
     assert "volume=0.25[bgm_raw]" in filter_arg
     assert (
         "[dub][bgm_out]amix=inputs=2:duration=first:normalize=0,"
-        "alimiter=limit=0.88:attack=5:release=50:level=disabled[aout]" in filter_arg
+        "alimiter=limit=0.80:attack=5:release=50:level=disabled[aout]" in filter_arg
     )
 
 
@@ -327,7 +327,7 @@ def test_final_limiter_disables_auto_level_so_ceiling_stays_below_full_scale(tmp
     hot = tmp_path / "hot.wav"
     # Nhieu hong vuot 0 dBFS (dinh ~+2.5 dB) de limiter chac chan phai lam viec.
     _ffmpeg(
-        "-f", "lavfi", "-i", "anoisesrc=d=3:c=pink:a=1.0:r=48000,volume=1.8",
+        "-f", "lavfi", "-i", "anoisesrc=seed=9:d=3:c=pink:a=1.0:r=48000,volume=1.8",
         "-c:a", "pcm_f32le", str(hot),
     )  # fmt: skip
     peaks = {}
@@ -346,11 +346,12 @@ def test_final_limiter_disables_auto_level_so_ceiling_stays_below_full_scale(tmp
 
 
 @needs_ffmpeg
-def test_hot_mix_after_aac_keeps_max_volume_below_zero_db(tmp_path: Path):
+@pytest.mark.parametrize("seed", [9, 80])
+def test_hot_mix_after_aac_keeps_max_volume_below_zero_db(tmp_path: Path, seed: int):
     video, dub, out = tmp_path / "in.mp4", tmp_path / "dub.wav", tmp_path / "out.mp4"
     _ffmpeg(
         "-f", "lavfi", "-i", "color=c=black:s=64x64:r=25:d=6",
-        "-f", "lavfi", "-i", "anoisesrc=d=6:c=pink:a=0.9:r=48000,lowpass=f=5000",
+        "-f", "lavfi", "-i", f"anoisesrc=seed={seed}:d=6:c=pink:a=0.9:r=48000,lowpass=f=5000",
         "-shortest", "-c:v", "libx264", "-c:a", "aac", "-b:a", "192k", str(video),
     )  # fmt: skip
     voice = "+".join(f"{0.9 / k:.3f}*sin(2*PI*{130 * k}*t)" for k in range(1, 9))
@@ -363,6 +364,7 @@ def test_hot_mix_after_aac_keeps_max_volume_below_zero_db(tmp_path: Path):
             video, dub, out, original_volume=1.0, ducking=ducking, broadcast_mastering=True
         )
         subprocess.run(cmd, check=True, capture_output=True)
+        assert cmd[cmd.index("-b:a") + 1] == "192k"
         mean_db, max_db = probe_audio_volume(out)
         # Quality Gate doi max_volume < 0 dB; giu them khoang an toan cho AAC.
         assert max_db is not None and max_db < -0.2, (ducking, mean_db, max_db)

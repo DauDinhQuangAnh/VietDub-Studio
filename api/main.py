@@ -17,6 +17,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 load_dotenv()
 
 from api.routers import (  # noqa: E402
+    analytics_routes,
     catalog_routes,
     job_routes,
     media_routes,
@@ -82,6 +83,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(analytics_routes.router, prefix="/api")
 app.include_router(job_routes.router, prefix="/api")
 app.include_router(media_routes.router, prefix="/api")
 app.include_router(preset_routes.router, prefix="/api")

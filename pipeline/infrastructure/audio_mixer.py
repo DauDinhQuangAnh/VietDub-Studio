@@ -220,7 +220,7 @@ KEEP_ORIGINAL_VOLUME = 0.3
 # Tran limiter cuoi truoc khi ma hoa AAC: 0.88 (~-1.1 dBFS) chua du khoang cho AAC vot dinh.
 # `level=disabled` BAT BUOC: mac dinh alimiter tu khuech dai dau ra ve 0 dBFS (auto level, nhan
 # 1/limit), nen chi ha `limit` thi peak sau AAC van cham 0.0 dB (do that bang ffmpeg 8.1).
-FINAL_LIMITER = "alimiter=limit=0.88:attack=5:release=50:level=disabled"
+FINAL_LIMITER = "alimiter=limit=0.80:attack=5:release=50:level=disabled"
 
 BROADCAST_VOICE_FILTER = (
     "highpass=f=75,"
@@ -339,6 +339,8 @@ def _build_mux_command(
             "copy",
             "-c:a",
             "aac",
+            "-b:a",
+            "192k",
             "-movflags",
             "+faststart",
             "-shortest",
@@ -355,7 +357,7 @@ def _build_mux_command(
         if original_volume <= 0:
             audio_args = [
                 "-filter_complex",
-                f"[1:a:0]{dub_chain}[aout]",
+                f"[1:a:0]{dub_chain},{FINAL_LIMITER}[aout]",
                 "-map",
                 "0:v:0",
                 "-map",
@@ -383,6 +385,8 @@ def _build_mux_command(
             "copy",
             "-c:a",
             "aac",
+            "-b:a",
+            "192k",
             "-movflags",
             "+faststart",
             "-shortest",

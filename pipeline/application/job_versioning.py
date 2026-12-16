@@ -82,11 +82,12 @@ def get_version_count(job_dir: Path) -> int:
     return 1
 
 
-def _has_output_video(output_dir: Path) -> bool:
+def has_output_video(output_dir: Path) -> bool:
     if not output_dir.is_dir():
         return False
     return any(
-        p.is_file() and p.suffix.lower() in {".mp4", ".mkv", ".mov"} for p in output_dir.iterdir()
+        p.is_file() and p.suffix.lower() in {".mp4", ".mkv", ".mov", ".webm"}
+        for p in output_dir.iterdir()
     )
 
 
@@ -240,7 +241,7 @@ def prepare_new_job_version(
                 if existing_cur and existing_cur.get("created_at")
                 else current_created_at.isoformat()
             ),
-            "has_video": _has_output_video(version_dir(job_dir, cur_ver) / "output"),
+            "has_video": has_output_video(output_dir),
             "quality_score": cur_quality.get("overall_score")
             if cur_quality.get("available")
             else None,
@@ -306,7 +307,7 @@ def finalize_active_version(job_dir: Path, output_dir: Path, *, status: str) -> 
         for item in manifest:
             if int(item.get("version") or 0) == active_ver:
                 item["status"] = status
-                item["has_video"] = _has_output_video(output_dir)
+                item["has_video"] = has_output_video(output_dir)
                 item["quality_score"] = (
                     quality.get("overall_score") if quality.get("available") else None
                 )
@@ -355,14 +356,14 @@ def list_job_versions(
         quality = read_quality_report(output_dir)
         return [
             {
-                "version": 1,
+                "version": active_ver,
                 "job_id": job_id,
                 "filename": filename,
                 "status": active_status,
                 "created_at": active_created_at,
-                "is_current": selected == 1,
+                "is_current": selected == active_ver,
                 "is_latest": True,
-                "has_video": _has_output_video(output_dir),
+                "has_video": has_output_video(output_dir),
                 "quality_score": (
                     quality.get("overall_score") if quality.get("available") else None
                 ),
@@ -379,7 +380,7 @@ def list_job_versions(
         if is_latest:
             quality = read_quality_report(output_dir)
             status = active_status
-            has_video = _has_output_video(output_dir)
+            has_video = has_output_video(output_dir)
             q_score = (
                 quality.get("overall_score")
                 if quality.get("available")
@@ -391,9 +392,11 @@ def list_job_versions(
             summary = summarize_job_config(read_job_config(job_dir)) or item.get("config_summary")
         else:
             status = str(item.get("status") or "done")
-            has_video = bool(
-                item.get("has_video", _has_output_video(version_dir(job_dir, v_num) / "output"))
-            )
+            try:
+                archived = resolve_version_paths(job_dir, output_dir, v_num)[2]
+                has_video = has_output_video(archived)
+            except FileNotFoundError:
+                has_video = False
             q_score = item.get("quality_score")
             q_grade = item.get("quality_grade")
             summary = item.get("config_summary")

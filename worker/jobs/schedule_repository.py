@@ -8,6 +8,8 @@ from sqlalchemy import select, update
 
 from pipeline.application import schedule_manager as sm
 from pipeline.application.job_versioning import (
+    get_active_version_number,
+    get_version_count,
     list_job_versions,
     read_job_config,
     resolve_version_paths,
@@ -130,8 +132,39 @@ class ScheduleStore:
             return data
 
 
+def _repair_legacy_version_numbers(db):
+    # Early imports labelled single-output legacy jobs v1 regardless of config.meta.version.
+    # Match the old deterministic import ID. Never renumber a worker-created run.
+    rows = db.execute(
+        select(Job, JobRun)
+        .join(JobRun, Job.active_run_id == JobRun.id)
+        .where(
+            JobRun.task_id.is_(None),
+            JobRun.version == 1,
+            JobRun.job_id == Job.id,
+            JobRun.status.in_(("done", "failed")),
+        )
+    ).all()
+    for job, run in rows:
+        if run.id != str(uuid.uuid5(uuid.NAMESPACE_URL, f"vietdub/{job.id}/1")):
+            continue
+        root = Path(job.output_dir).parent
+        try:
+            current = get_active_version_number(root)
+        except (TypeError, ValueError, AttributeError):
+            continue  # Never prevent startup on an unreadable legacy version.
+        if current < 2 or get_version_count(root) != 1:
+            continue
+        if db.scalar(select(JobRun.id).where(JobRun.job_id == job.id, JobRun.id != run.id)):
+            continue
+        run.version = current
+        run.output_dir = job.output_dir
+        run.config = read_job_config(root) or run.config
+
+
 def import_legacy(factory, queue_file=None):
     with factory.begin() as db:
+        _repair_legacy_version_numbers(db)
         for job in db.scalars(select(Job).where(Job.active_run_id.is_(None))).all():
             out = Path(job.output_dir)
             root = out.parent

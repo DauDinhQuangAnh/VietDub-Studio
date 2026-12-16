@@ -507,7 +507,7 @@ def dub_and_export(
         else output_path
     )
     mix_parts = [
-        "clean-mix-v1",
+        "clean-mix-v2-aac192",
         speech_key,
         file_hash(dub_track_path) if stage_cache else None,
         options.original_volume,

@@ -144,7 +144,7 @@ def test_api_startup_applies_migrations_to_sqlite(tmp_path, monkeypatch):
             version = connection.exec_driver_sql(
                 "SELECT version_num FROM alembic_version"
             ).scalar_one()
-        assert version == "0003_runs"
+        assert version == "0004_analytics"
     finally:
         engine.dispose()
 
@@ -171,6 +171,37 @@ def migrated(request, tmp_path, monkeypatch):
     monkeypatch.setattr(sm, "_store", ScheduleStore(lambda: factory))
     yield factory
     factory.kw["bind"].dispose()
+
+
+def test_repair_legacy_v4_is_idempotent_and_reserves_v5(migrated, tmp_path):
+    import uuid
+
+    root = tmp_path / "old-job"
+    out = root / "output"
+    out.mkdir(parents=True)
+    (root / "job_config.json").write_text('{"meta":{"version":4}}')
+    jid = str(uuid.uuid4())
+    rid = str(uuid.uuid5(uuid.NAMESPACE_URL, f"vietdub/{jid}/1"))
+    with migrated.begin() as db:
+        db.add(
+            Job(
+                id=jid,
+                active_run_id=rid,
+                status=JobStatus.DONE,
+                filename="a",
+                input_path=str(root / "a"),
+                output_dir=str(out),
+            )
+        )
+        db.flush()
+        db.add(JobRun(id=rid, job_id=jid, version=1, status="done", output_dir="old", config={}))
+    for _ in range(2):
+        import_legacy(migrated, tmp_path / "empty.json")
+    repo = JobRepository(migrated)
+    with migrated() as db:
+        assert db.get(JobRun, rid).version == 4
+        assert db.get(JobRun, rid).output_dir == str(out)
+    assert repo.reserve(repo.get(jid), {}).version == 5
 
 
 def test_import_twice(migrated, tmp_path):
