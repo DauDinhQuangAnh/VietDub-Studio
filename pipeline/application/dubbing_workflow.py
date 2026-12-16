@@ -490,11 +490,6 @@ def dub_and_export(
                     "gTTS dự phòng (đã hạ tông về dải giọng nam, chất lượng thấp hơn NamMinh). "
                     "Nên chạy lại phiên bản mới khi Edge TTS ổn định."
                 )
-                if "azure" not in engine_chain:
-                    print(
-                        "[dub] Gợi ý: thêm AZURE_SPEECH_KEY và AZURE_SPEECH_REGION vào .env để "
-                        "dùng Azure Speech (cùng giọng NamMinh, API chính thức) khi Edge lỗi."
-                    )
 
         total_duration = _total_duration(work_dir, source_video)
         pacing_plan: PacingPlan | None = None

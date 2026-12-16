@@ -43,7 +43,7 @@ flowchart LR
 
 ## 🚀 Khởi chạy nhanh (Docker — Khuyên dùng)
 
-1. Sao chép `.env.example` thành `.env` và điền `GEMINI_API_KEY` (tuỳ chọn thêm `GEMINI_BACKUP_API_KEY`, `GROQ_API_KEY`, `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET`). Muốn giọng NamMinh không phụ thuộc Edge, tạo tài nguyên Speech gói F0 trên Azure Portal, rồi chép khóa và vùng (ví dụ `southeastasia`) ở mục Keys and Endpoint vào `AZURE_SPEECH_KEY` và `AZURE_SPEECH_REGION`.
+1. Sao chép `.env.example` thành `.env` và điền `GEMINI_API_KEY` (tuỳ chọn thêm `GEMINI_BACKUP_API_KEY`, `GROQ_API_KEY`, `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET`).
 2. Chạy toàn bộ hệ thống (API, Celery Worker GPU CUDA 12, PostgreSQL, Redis, Web Studio):
 
 ```bash
@@ -84,9 +84,8 @@ Edge TTS là giọng chính (`vi-VN-NamMinhNeural`). Lỗi `close code 1006` (đ
 Thứ tự giọng dự phòng, đều là giọng nam:
 
 1. Edge NamMinh.
-2. Azure AI Speech, chỉ khi `.env` có `AZURE_SPEECH_KEY` và `AZURE_SPEECH_REGION`. Đây là API chính thức của Microsoft, đọc đúng giọng NamMinh với cùng tốc độ và cao độ như Edge, nên video nghe như Edge. Gói F0 miễn phí 0,5 triệu ký tự giọng Neural mỗi tháng.
-3. Gemini TTS giọng nam Studio, xoay khóa chính và khóa dự phòng. Gói miễn phí chỉ khoảng 3 request mỗi phút, nên mặc định chỉ dùng cho video tối đa 35 câu; đổi bằng `GEMINI_TTS_MAX_SEGMENTS`.
-4. gTTS. Giọng gốc của gTTS là giọng nữ (khoảng 210 Hz), nên worker hạ tông về dải giọng nam (hệ số 0,74–0,80, khoảng 156–168 Hz, ngang NamMinh khoảng 161 Hz). Formant chỉ hạ 12% và có bù độ rõ chữ quanh 3 kHz. Bản cũ hạ 0,66–0,74 kèm formant -30%, nghe trầm đục. Job log ghi cảnh báo mức `warn` khi phải dùng gTTS.
+2. Gemini TTS giọng nam Studio, xoay khóa chính và khóa dự phòng. Gói miễn phí chỉ khoảng 3 request mỗi phút, nên mặc định chỉ dùng cho video tối đa 35 câu; đổi bằng `GEMINI_TTS_MAX_SEGMENTS`.
+3. gTTS. Giọng gốc của gTTS là giọng nữ (khoảng 210 Hz), nên worker hạ tông về dải giọng nam (hệ số 0,74–0,80, khoảng 156–168 Hz, ngang NamMinh khoảng 161 Hz). Formant chỉ hạ 12% và có bù độ rõ chữ quanh 3 kHz. Bản cũ hạ 0,66–0,74 kèm formant -30%, nghe trầm đục. Job log ghi cảnh báo mức `warn` khi phải dùng gTTS.
 
 Giọng `gemini:*` không còn chọn được cho tiếng Việt (giọng đã khóa cứng NamMinh). Với ngôn ngữ khác hoặc dữ liệu cũ, nếu Edge nhận giọng `gemini:*` thì dùng giọng nam mặc định của ngôn ngữ đích, vì Edge không đọc được tên `gemini:Fenrir`.
 

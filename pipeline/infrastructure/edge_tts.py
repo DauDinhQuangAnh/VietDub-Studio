@@ -362,19 +362,6 @@ def synthesize_sample(
                     if attempt < 3:
                         _sleep(jittered(EDGE_RETRY_DELAYS[attempt - 1]))
 
-        # Edge loi: co khoa Azure Speech thi doc cung giong Neural qua API chinh thuc.
-        from pipeline.infrastructure.azure_tts import AzureSpeechSynthesizer, azure_speech_config
-
-        if azure_speech_config():
-            try:
-                with AzureSpeechSynthesizer(
-                    language, voice=voice, rate_percent=rate_percent, pitch_hz=pitch_hz
-                ) as azure:
-                    azure.synthesize(text, tmp_wav)
-                return _wav_to_mp3_bytes(tmp_wav)
-            except Exception:
-                pass
-
         from pipeline.infrastructure.gtts_tts import GoogleTranslateTTSSynthesizer
 
         with GoogleTranslateTTSSynthesizer(
