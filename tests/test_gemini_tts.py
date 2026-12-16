@@ -505,15 +505,10 @@ def test_speech_stage_key_is_versioned_only_for_gemini_chains(monkeypatch, tmp_p
     class FakeGemini(FakeEdge):
         pass
 
-    # Giong tieng Viet khoa cung NamMinh: Gemini chi con la du phong (co khoa, clip ngan).
-    monkeypatch.setenv("GEMINI_API_KEY", "gemini-test")
     gemini_parts = _speech_key_parts(
-        monkeypatch,
-        tmp_path / "g",
-        "gemini:Fenrir",
-        dub.Providers(edge=FakeEdge, gemini=FakeGemini),
+        monkeypatch, tmp_path / "g", "gemini:Fenrir", dub.Providers(gemini=FakeGemini)
     )
-    assert gemini_parts[4][0] == "edge" and "gemini" in gemini_parts[4]
+    assert "gemini" in gemini_parts[4]
     assert gemini_parts[-1] == GEMINI_TTS_PROFILE
 
 

@@ -13,7 +13,7 @@
   - Gemini context-aware translation giữ mạch kể chuyện tự nhiên, bảo toàn thuật ngữ công nghệ / đời sống / tài chính và đơn vị tiền tệ.
   - Tự động trích xuất từ điển phát âm cho từ viết tắt & thương hiệu ngoại ngữ mà không làm sai tên riêng tiếng Việt.
 - **🎙️ Lồng tiếng giọng nam & căn nhịp tự động (Adaptive Pacing)**:
-  - Giọng tiếng Việt **khóa cứng** NamMinh preset Review Công Nghệ TikTok (`vi-preset:tiktok_review`, `+8%`, `+10Hz`) cho mọi video: giao diện không còn chọn giọng, tốc độ, cao độ; cấu hình cũ (kể cả `gemini:*`) và API đều bị ép về giọng này. Ngôn ngữ khác vẫn chọn giọng tự do. Fallback `gTTS + rubberband` vẫn là giọng nam.
+  - 100% giọng nam tiếng Việt (`NamMinh` presets, `Gemini Studio` voices, fallback `gTTS + rubberband`), mặc định tông sáng `+10Hz` & nhịp gọn `+8%` chống lê thê.
   - Chuỗi **Broadcast Mastering (`-14 LUFS`)**: High-pass 75 Hz, EQ giọng nói, Compressor, Sidechain Ducking tiếng nền, limiter cuối trần -1,1 dBFS (`level=disabled`) để peak sau AAC luôn dưới 0 dB.
 - **🎨 Studio phụ đề hoạt họa (6 preset chuẩn TikTok)**:
   - `Classic`, `Karaoke Pop`, `Hormozi Bold`, `Tech Slide`, `Cinema Fade`, `Neon Glow` — hỗ trợ 11 bộ font tiếng Việt đầy đủ dấu trong cả Web Playground lẫn FFmpeg/libass hardsub (`Be Vietnam Pro`, `Montserrat`, `Lexend`, `Oswald`, `Anton`, `Roboto`, `Noto Sans`, `Lora`, `Playfair Display`).
@@ -87,7 +87,7 @@ Thứ tự giọng dự phòng, đều là giọng nam:
 2. Gemini TTS giọng nam Studio, xoay khóa chính và khóa dự phòng. Gói miễn phí chỉ khoảng 3 request mỗi phút, nên mặc định chỉ dùng cho video tối đa 35 câu; đổi bằng `GEMINI_TTS_MAX_SEGMENTS`.
 3. gTTS. Giọng gốc của gTTS là giọng nữ (khoảng 210 Hz), nên worker hạ tông về dải giọng nam (hệ số 0,74–0,80, khoảng 156–168 Hz, ngang NamMinh khoảng 161 Hz). Formant chỉ hạ 12% và có bù độ rõ chữ quanh 3 kHz. Bản cũ hạ 0,66–0,74 kèm formant -30%, nghe trầm đục. Job log ghi cảnh báo mức `warn` khi phải dùng gTTS.
 
-Giọng `gemini:*` không còn chọn được cho tiếng Việt (giọng đã khóa cứng NamMinh). Với ngôn ngữ khác hoặc dữ liệu cũ, nếu Edge nhận giọng `gemini:*` thì dùng giọng nam mặc định của ngôn ngữ đích, vì Edge không đọc được tên `gemini:Fenrir`.
+Khi người dùng chọn giọng `gemini:*`, thứ tự là Gemini → Edge → gTTS. Bước Edge dùng giọng nam mặc định của ngôn ngữ đích (`vi-VN-NamMinhNeural` cho tiếng Việt), vì Edge không đọc được tên `gemini:Fenrir`. Trước đây bước này báo `Invalid voice` rồi rơi thẳng xuống gTTS hạ tông, nghe trầm.
 
 ### Gemini TTS giữ 1 chất giọng cho cả video
 

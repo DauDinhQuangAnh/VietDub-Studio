@@ -317,17 +317,15 @@ def test_gemini_voice_maps_to_default_male_edge_voice():
     )
 
 
-def test_old_gemini_voice_config_is_locked_to_namminh(monkeypatch, clock, tmp_path, capsys):
-    """Job 8de8ad94 chon `gemini:Fenrir` +6% 0Hz: Gemini het quota, Edge nhan nguyen ten giong
-    Gemini roi roi xuong gTTS tram. Gio giong tieng Viet khoa cung: chay lai cau hinh cu doc
-    thang bang Edge NamMinh +8% +10Hz, khong goi Gemini, khong xuong gTTS."""
+def test_gemini_voice_job_falls_back_to_namminh_not_gtts(monkeypatch, clock, tmp_path, capsys):
+    """Log that job 8de8ad94: Gemini het quota -> Edge nhan nguyen `gemini:Fenrir`, bao
+    `Invalid voice` 3 cau roi roi thang xuong gTTS (giong tram)."""
     connections = _fake_edge(monkeypatch, clock, succeed=lambda n: True)
     gtts_calls: list[str] = []
-    gemini_created: list[str] = []
 
     class QuotaGemini:
         def __init__(self, voice, language):
-            gemini_created.append(voice)
+            pass
 
         def __enter__(self):
             return self
@@ -366,11 +364,10 @@ def test_old_gemini_voice_config_is_locked_to_namminh(monkeypatch, clock, tmp_pa
         providers=dub.Providers(gemini=QuotaGemini, gtts=FakeGtts),
     )
 
-    assert connections and {(c.voice, c.rate, c.pitch) for c in connections} == {
-        ("vi-VN-NamMinhNeural", "+8%", "+10Hz")
-    }
-    assert gtts_calls == [] and gemini_created == []
+    assert connections and {c.voice for c in connections} == {"vi-VN-NamMinhNeural"}
+    assert gtts_calls == []  # khong roi xuong gTTS ha tong
     log = capsys.readouterr().out
+    assert "Edge dự phòng dùng giọng nam vi-VN-NamMinhNeural" in log
     assert "Invalid voice" not in log and "gTTS dự phòng" not in log
 
 
@@ -530,39 +527,3 @@ def test_gtts_clip_cache_and_primary_gtts_track_are_versioned_by_tone(monkeypatc
 
     gtts_clip_keys = [k for k in clip_keys if k.startswith("gtts|")]
     assert gtts_clip_keys and all(GTTS_TONE_PROFILE in k for k in gtts_clip_keys)
-
-
-def test_vietnamese_voice_is_hard_locked_everywhere(monkeypatch):
-    """Nguoi dung chot giong NamMinh (preset HTX +8% +10Hz) cho tieng Viet, khong doi duoc."""
-    from pipeline.domain.job_options import (
-        LOCKED_VI_PITCH_HZ,
-        LOCKED_VI_RATE_PERCENT,
-        LOCKED_VI_VOICE,
-        locked_voice_settings,
-        normalize_options,
-    )
-
-    locked = (LOCKED_VI_VOICE, LOCKED_VI_RATE_PERCENT, LOCKED_VI_PITCH_HZ)
-    assert locked == ("vi-preset:tiktok_review", 8, 10)
-    for raw in (
-        {},
-        {"dubbing": {"voice": "gemini:Fenrir", "rate_percent": 6, "pitch_hz": 0}},
-        {"dubbing": {"voice": "vi-VN-HoaiMyNeural", "rate_percent": -30, "pitch_hz": -20}},
-    ):
-        d = normalize_options(raw)["dubbing"]
-        assert (d["voice"], d["rate_percent"], d["pitch_hz"]) == locked
-    # Ngon ngu khac van chon giong tu do.
-    en = {"dubbing": {"target_language": "en", "voice": "en-US-GuyNeural"}}
-    d = normalize_options(en)["dubbing"]
-    assert (d["voice"], d["rate_percent"], d["pitch_hz"]) == ("en-US-GuyNeural", 0, 0)
-    assert locked_voice_settings("en", "x", 3, 4) == ("x", 3, 4)
-
-    sent: list[tuple] = []
-    monkeypatch.setattr(
-        edge_module,
-        "resolve_voice_profile",
-        lambda v, r, p: sent.append((v, r, p)) or (_ for _ in ()).throw(StopIteration),
-    )
-    with pytest.raises(StopIteration):
-        edge_module.synthesize_sample("vi", "gemini:Puck", -10, -5)
-    assert sent == [locked]

@@ -45,7 +45,6 @@ from pipeline.application.speech_synthesis import (
     _clean_text_for_speech as _clean_text_for_speech,
 )
 from pipeline.application.stage_cache import StageCache, atomic_write, file_hash, key
-from pipeline.domain.job_options import locked_voice_settings
 from pipeline.domain.subtitle_types import SubtitleSegment
 from pipeline.export.subtitle_export import SubtitleStyle, to_ass
 from pipeline.infrastructure.audio_mixer import (
@@ -371,27 +370,13 @@ def dub_and_export(
     cache_dir.mkdir(parents=True, exist_ok=True)
 
     use_cloned_voice = options.custom_voice_ref_audio is not None
-    locked_voice, locked_rate, locked_pitch = locked_voice_settings(
-        target_language, options.voice, options.rate_percent, options.pitch_hz
-    )
-    voice_locked = target_language == "vi" and not use_cloned_voice
-    if voice_locked:
-        # Tieng Viet khoa cung 1 giong cho moi nguoi noi (khong xoay giong theo speaker).
-        options = replace(
-            options,
-            voice=locked_voice,
-            rate_percent=locked_rate,
-            pitch_hz=locked_pitch,
-            speaker_voice_map={},
-        )
-    if use_cloned_voice:
-        voice_by_speaker = {}
-    elif voice_locked:
-        voice_by_speaker = {seg.speaker: locked_voice for seg in segments}
-    else:
-        voice_by_speaker = _build_speaker_voice_map(
+    voice_by_speaker = (
+        {}
+        if use_cloned_voice
+        else _build_speaker_voice_map(
             segments, target_language, options.voice, options.speaker_voice_map
         )
+    )
 
     engine_chain = engine_order(use_cloned_voice, voice_by_speaker, segments)
     dub_track_path = work_dir / f"dub_track_{target_language}.wav"

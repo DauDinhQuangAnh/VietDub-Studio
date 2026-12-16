@@ -175,8 +175,6 @@ def voice_catalog(language: str) -> list[dict]:
     `vi-VN`) duoc danh dau recommended=True - phat am chuan hon han giong
     multilingual (von uu tien tieng Anh/Au), UI nen hien nhom nay len dau.
     """
-    from pipeline.domain.job_options import LOCKED_VI_VOICE
-
     if language not in VOICE_OPTIONS:
         raise ValueError(f"Ngôn ngữ TTS chưa hỗ trợ: {language}")
     native_prefixes = {
@@ -191,8 +189,6 @@ def voice_catalog(language: str) -> list[dict]:
     prefix = native_prefixes[language]
     catalog = []
     for label, voice_id in VOICE_OPTIONS[language].items():
-        if language == "vi" and voice_id != LOCKED_VI_VOICE:
-            continue  # Tieng Viet khoa cung 1 giong: UI chi thay giong nay.
         is_native = (
             (voice_id.startswith(prefix) and "Multilingual" not in voice_id)
             or voice_id.startswith("vi-preset:")
@@ -312,11 +308,7 @@ def synthesize_sample(
     import os
     import tempfile
 
-    from pipeline.domain.job_options import locked_voice_settings
-
     text = text or SAMPLE_SENTENCES.get(language, SAMPLE_SENTENCES["en"])
-    # Tieng Viet: nghe thu luon dung giong khoa cung (NamMinh +8% +10Hz), bo qua giong gui len.
-    voice, rate_percent, pitch_hz = locked_voice_settings(language, voice, rate_percent, pitch_hz)
     resolved_voice, eff_rate, eff_pitch, gtts_pitch, gtts_speed = resolve_voice_profile(
         voice, rate_percent, pitch_hz
     )

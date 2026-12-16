@@ -455,13 +455,7 @@ def test_job_options_contract(client):
     }
     data = normalize_options(raw)
     assert not data["audio"]["ducking"] and not data["audio"]["original_music_volume"]
-    # Tieng Viet khoa cung giong NamMinh +8% +10Hz: gui 0/0 van bi ep ve gia tri khoa.
-    dubbing = data["dubbing"]
-    assert (dubbing["voice"], dubbing["rate_percent"], dubbing["pitch_hz"]) == (
-        "vi-preset:tiktok_review",
-        8,
-        10,
-    )
+    assert not data["dubbing"]["pitch_hz"] and not data["dubbing"]["rate_percent"]
     assert data == normalize_options(data)
     assert (
         client.post(
@@ -565,8 +559,7 @@ def test_20_font_only_preserves_approved_audio_and_subtitles(client, monkeypatch
     assert calls["tts"] == 2
     opts["dubbing"] = {"pitch_hz": 12}
     change()
-    # Giong tieng Viet khoa cung: doi cao do bi bo qua nen van dung lai track giong.
-    assert calls["tts"] == 2 and calls["translation"] == 1
+    assert calls["tts"] == 3 and calls["translation"] == 1
     opts["translation"] = {"glossary": "source=nguồn"}
     change()
     assert calls["translation"] == 2 and calls["stt"] == 1

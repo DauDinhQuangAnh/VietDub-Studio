@@ -328,37 +328,17 @@ def test_dub_creates_one_synthesizer_per_distinct_speaker(tmp_path, monkeypatch)
             SubtitleSegment(start=1.0, end=2.0, text="hello", speaker="SPEAKER_01"),
             SubtitleSegment(start=2.0, end=3.0, text="again", speaker="SPEAKER_00"),
         ],
-        target_language="en",
+        target_language="vi",
         source_video=source_video,
         work_dir=work_dir,
         out_dir=out_dir,
         stem="input",
-        options=DubRenderOptions(voice="en-US-AndrewMultilingualNeural"),
+        options=DubRenderOptions(voice="vi-VN-HoaiMyNeural"),
     )
 
     # 2 nguoi noi khac nhau -> 2 synthesizer (SPEAKER_00 tai su dung, khong
-    # tao lai lan thu 3 xuat hien). Tieng Viet khoa cung 1 giong, xem test ben duoi.
-    assert created_voices == ["en-US-AndrewMultilingualNeural", "en-US-GuyNeural"]
-
-    created_voices.clear()
-    dub.dub_and_export(
-        providers=providers,
-        segments=[
-            SubtitleSegment(start=0.0, end=1.0, text="xin chào", speaker="SPEAKER_00"),
-            SubtitleSegment(start=1.0, end=2.0, text="chào bạn", speaker="SPEAKER_01"),
-        ],
-        target_language="vi",
-        source_video=source_video,
-        work_dir=tmp_path / "work_vi",
-        out_dir=tmp_path / "out_vi",
-        stem="input",
-        options=DubRenderOptions(
-            voice="vi-VN-HoaiMyNeural",
-            speaker_voice_map={"SPEAKER_01": "gemini:Puck"},
-        ),
-    )
-    # Moi nguoi noi deu doc bang giong khoa cung (preset HTX NamMinh), 1 synthesizer duy nhat.
-    assert created_voices == ["vi-preset:tiktok_review"]
+    # tao lai lan thu 3 xuat hien).
+    assert created_voices == ["vi-VN-HoaiMyNeural", "vi-VN-NamMinhNeural"]
 
 
 def test_dub_uses_single_cloned_voice_for_all_speakers_when_ref_audio_set(tmp_path, monkeypatch):

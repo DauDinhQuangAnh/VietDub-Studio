@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { api } from "../../lib/api_client";
 import { useSubtitleAnimations } from "../../lib/subtitle_presets";
-import { TRANSLATE_PRESETS, withLockedVoice } from "../../lib/job_options";
+import { TRANSLATE_PRESETS } from "../../lib/job_options";
 import {
   defaultOptions,
   type CustomVoiceOut,
@@ -25,9 +25,7 @@ export function useCreation() {
   const [searchParams] = useSearchParams();
   const [step, setStep] = useState(0);
   const [, setMaxStepReached] = useState(0);
-  const [rawOptions, setOptions] = useState<JobOptions>(defaultOptions());
-  // Tiếng Việt khóa cứng giọng NamMinh +8% +10Hz: mọi bước đọc giá trị đã khóa.
-  const options = useMemo(() => withLockedVoice(rawOptions), [rawOptions]);
+  const [options, setOptions] = useState<JobOptions>(defaultOptions());
   const [file, setFile] = useState<File | null>(null);
   const [bgmFile, setBgmFile] = useState<File | null>(null);
   const [sourceMode, setSourceMode] = useState<SourceMode>("upload");
