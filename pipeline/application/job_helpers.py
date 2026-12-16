@@ -95,6 +95,44 @@ def read_job_config(job_dir: Path) -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
+def _seconds_label(value: Any) -> str:
+    """Hien thi so giay gon (vd. 30 -> '30s', 2.2 -> '2.2s', None -> 'Không')."""
+    try:
+        seconds = float(value)
+    except (TypeError, ValueError):
+        return "Không"
+    return f"{seconds:g}s" if seconds > 0 else "Không"
+
+
+def _clock_label(seconds: float) -> str:
+    mins, secs = divmod(max(0.0, float(seconds)), 60)
+    return f"{int(mins)}:{secs:04.1f}" if secs % 1 else f"{int(mins)}:{int(secs):02d}"
+
+
+def hook_summary_label(summary: dict[str, Any] | None) -> str:
+    """Tom tat nhom Hook 3 giay tu `summarize_job_config` thanh 1 dong tieng Viet."""
+    if not isinstance(summary, dict):
+        return "Tắt"
+    parts: list[str] = []
+    if summary.get("hook_trim_leading_silence"):
+        parts.append("Cắt đầu tĩnh")
+    mode = summary.get("hook_teaser_mode") or "off"
+    duration = _seconds_label(summary.get("hook_teaser_duration_sec") or 2.2)
+    if mode == "auto":
+        parts.append(f"Teaser tự động {duration}")
+    elif mode == "manual":
+        start = summary.get("hook_teaser_start_sec") or 0
+        parts.append(f"Teaser từ {_clock_label(start)} ({duration})")
+    if mode != "off" and summary.get("hook_teaser_badge_text"):
+        parts.append(f"Chữ nổi “{summary['hook_teaser_badge_text']}”")
+    verbal = summary.get("hook_verbal_mode") or "off"
+    if verbal == "auto_viral":
+        parts.append("Câu hook AI")
+    elif verbal == "custom":
+        parts.append(f"Câu hook “{summary.get('hook_verbal_text') or ''}”")
+    return " · ".join(parts) if parts else "Tắt"
+
+
 def summarize_job_config(options: dict[str, Any] | None) -> dict[str, Any] | None:
     """Extract a compact, UI-friendly summary from a full job_config.json dict."""
     if not isinstance(options, dict):
@@ -111,7 +149,10 @@ def summarize_job_config(options: dict[str, Any] | None) -> dict[str, Any] | Non
     )
     output = options.get("output") if isinstance(options.get("output"), dict) else {}
     tiktok = options.get("tiktok") if isinstance(options.get("tiktok"), dict) else {}
+    hook = options.get("hook") if isinstance(options.get("hook"), dict) else {}
     meta = options.get("meta") if isinstance(options.get("meta"), dict) else {}
+    raw_trim_end = source.get("trim_end_seconds")
+    raw_teaser_start = hook.get("teaser_start_sec")
 
     raw_domains = translation.get("pronunciation_domains")
     domains = [str(d) for d in raw_domains] if isinstance(raw_domains, list) else []
@@ -164,6 +205,18 @@ def summarize_job_config(options: dict[str, Any] | None) -> dict[str, Any] | Non
         "render_quality": str(output.get("quality") or "balanced"),
         "tiktok_auto_publish": bool(tiktok.get("auto_publish", False)),
         "tiktok_mode": str(tiktok.get("mode") or "inbox") if tiktok.get("auto_publish") else None,
+        "trim_end_seconds": float(raw_trim_end) if raw_trim_end else None,
+        "hook_trim_leading_silence": bool(hook.get("trim_leading_silence", False)),
+        "hook_teaser_mode": str(hook.get("teaser_mode") or "off"),
+        "hook_teaser_duration_sec": float(hook.get("teaser_duration_sec") or 2.2),
+        "hook_teaser_start_sec": (
+            float(raw_teaser_start) if raw_teaser_start not in (None, "") else None
+        ),
+        "hook_teaser_badge_text": (
+            str(hook["teaser_badge_text"]) if hook.get("teaser_badge_text") else None
+        ),
+        "hook_verbal_mode": str(hook.get("verbal_hook_mode") or "off"),
+        "hook_verbal_text": str(hook["verbal_hook_text"]) if hook.get("verbal_hook_text") else None,
         "parent_job_id": str(meta["parent_job_id"]) if meta.get("parent_job_id") else None,
         "root_job_id": str(meta["root_job_id"]) if meta.get("root_job_id") else None,
         "parent_filename": str(meta["parent_filename"]) if meta.get("parent_filename") else None,

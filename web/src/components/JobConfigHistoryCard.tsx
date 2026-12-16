@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
 import Spinner from "./Spinner";
+import { hookOf, hookSummary, hookSummaryFromConfig } from "../features/creation/hook";
 import { api, ApiError } from "../lib/api_client";
 import type { JobConfigOut, JobOut } from "../lib/api_models";
 import {
@@ -201,7 +202,7 @@ export default function JobConfigHistoryCard({
         </div>
       )}
 
-      {/* Structured 5-Section Config Breakdown Grid */}
+      {/* Structured 6-Section Config Breakdown Grid */}
       <div className="grid grid-cols-1 gap-3 sm:gap-3.5 md:grid-cols-2">
         {/* 1. Source & Engine */}
         <div className="min-w-0 rounded-xl border border-line bg-cream-soft/60 p-3 sm:p-4">
@@ -276,6 +277,9 @@ export default function JobConfigHistoryCard({
                 {opts.source?.trim_seconds
                   ? `Chạy thử ${opts.source.trim_seconds} giây đầu`
                   : "Toàn bộ video"}
+                {opts.source?.trim_end_seconds
+                  ? ` · bỏ ${opts.source.trim_end_seconds}s cuối`
+                  : ""}
               </dd>
             </div>
           </dl>
@@ -544,6 +548,27 @@ export default function JobConfigHistoryCard({
             </div>
           </div>
         </div>
+
+        {/* 6. Hook 3 giay dau (Full width) */}
+        <div className="min-w-0 rounded-xl border border-line bg-cream-soft/60 p-3 sm:p-4 md:col-span-2">
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-ink-soft">
+              6. Hook 3 giây đầu (Giữ chân TikTok)
+            </span>
+            <Link
+              to={`${editUrl}&step=hook`}
+              className="shrink-0 whitespace-nowrap text-[11px] font-semibold text-primary hover:underline"
+            >
+              Chỉnh hook →
+            </Link>
+          </div>
+          <p className="break-words text-xs font-semibold text-ink">{hookSummary(hookOf(opts))}</p>
+          <p className="mt-0.5 text-[11px] text-ink-soft">
+            {hookSummary(hookOf(opts)) === "Tắt"
+              ? "Giữ nguyên mở đầu gốc. Bật teaser thành phẩm và câu hook để giảm rời bỏ ở giây 0:01."
+              : "Video nguồn được dựng lại cho lượt này (tệp gốc giữ nguyên); giọng, nhạc nền và phụ đề cùng timeline mới."}
+          </p>
+        </div>
       </div>
 
       {/* In-Place Versions Timeline with Config Diffs */}
@@ -607,6 +632,9 @@ export default function JobConfigHistoryCard({
                           {s.burn_in
                             ? `${animationDisplayName(s.subtitle_animation)} (${s.subtitle_font} ${s.subtitle_font_size}px)`
                             : "Phụ đề rời"}
+                          {hookSummaryFromConfig(s) !== "Tắt"
+                            ? ` · Hook: ${hookSummaryFromConfig(s)}`
+                            : ""}
                         </span>
                       )}
                       {ver.is_latest && (

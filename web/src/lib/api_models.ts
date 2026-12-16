@@ -38,6 +38,14 @@ export interface JobConfigSummaryOut {
   render_quality: string;
   tiktok_auto_publish: boolean;
   tiktok_mode: string | null;
+  trim_end_seconds?: number | null;
+  hook_trim_leading_silence?: boolean;
+  hook_teaser_mode?: "off" | "auto" | "manual";
+  hook_teaser_duration_sec?: number;
+  hook_teaser_start_sec?: number | null;
+  hook_teaser_badge_text?: string | null;
+  hook_verbal_mode?: "off" | "auto_viral" | "custom";
+  hook_verbal_text?: string | null;
   parent_job_id: string | null;
   root_job_id: string | null;
   parent_filename: string | null;

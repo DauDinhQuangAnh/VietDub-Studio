@@ -5,7 +5,7 @@ import { Link, useParams, useSearchParams, useNavigate } from "react-router-dom"
 import NavBar from "../components/AppNavigation";
 import Spinner from "../components/Spinner";
 import SubtitlePlayground from "../components/SubtitlePlayground";
-import { api, ApiError, fileUrl, originalUrl } from "../lib/api_client";
+import { api, ApiError, fileUrl, previewSourceUrl } from "../lib/api_client";
 import { languageName } from "../lib/job_options";
 import {
   defaultOptions,
@@ -207,7 +207,9 @@ export default function Editor() {
   }
 
   const matchingVideo = files?.videos.find((v) => v.language === language);
-  const videoSrc = matchingVideo ? fileUrl(id, matchingVideo.name, version) : originalUrl(id) + qs;
+  const videoSrc = matchingVideo
+    ? fileUrl(id, matchingVideo.name, version)
+    : previewSourceUrl(id, version);
   const activeSampleText =
     rows[activeRowIndex]?.text?.trim() ||
     rows.find((r) => r.text.trim())?.text?.trim() ||

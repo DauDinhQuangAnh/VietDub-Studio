@@ -17,6 +17,8 @@ class Download(Options):
 
 class Source(Options):
     trim_seconds: int | None = Field(None, ge=0)
+    # Bo X giay cuoi video (vd. 20-40s quang cao sponsor) - khong can nham tong thoi luong.
+    trim_end_seconds: float | None = Field(None, ge=0, le=600)
     source_language: str | None = None
     input_mode: Literal["download", "upload"] | None = None
     download: Download | None = None
@@ -121,6 +123,41 @@ class TikTok(Options):
         return v
 
 
+def _clean_text(value):
+    if value is None:
+        return None
+    text = " ".join(str(value).split())
+    return text or None
+
+
+class Hook(Options):
+    """Hook 3 giay dau: cat dau tinh, ghep teaser thanh pham va cau mo dau.
+
+    Mac dinh tat toan bo de moi job_config.json cu (khong co nhom `hook`) giu nguyen hanh vi.
+    """
+
+    trim_leading_silence: bool = False
+    teaser_mode: Literal["off", "auto", "manual"] = "off"
+    teaser_duration_sec: float = Field(2.2, ge=1.5, le=3.0)
+    teaser_start_sec: float | None = Field(None, ge=0)
+    teaser_badge_text: str | None = Field(None, max_length=60)
+    verbal_hook_mode: Literal["off", "auto_viral", "custom"] = "off"
+    verbal_hook_text: str | None = Field(None, max_length=160)
+
+    @field_validator("teaser_badge_text", "verbal_hook_text", mode="before")
+    @classmethod
+    def strip_text(cls, v):
+        return _clean_text(v)
+
+    @model_validator(mode="after")
+    def required_inputs(self):
+        if self.teaser_mode == "manual" and self.teaser_start_sec is None:
+            raise ValueError("Chọn mốc giây bắt đầu đoạn teaser khi dùng chế độ thủ công.")
+        if self.verbal_hook_mode == "custom" and not self.verbal_hook_text:
+            raise ValueError("Nhập câu hook mở đầu khi chọn chế độ tự nhập.")
+        return self
+
+
 class Meta(Options):
     version: int = 1
     parent_job_id: str | None = None
@@ -140,6 +177,7 @@ class JobOptions(Options):
     background_music: BackgroundMusicConfig = BackgroundMusicConfig()
     output: Output = Output()
     tiktok: TikTok = TikTok()
+    hook: Hook = Hook()
     meta: Meta = Meta()
 
 

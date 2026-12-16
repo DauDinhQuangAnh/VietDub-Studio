@@ -22,6 +22,8 @@ from typing import Any
 from pipeline.application.job_helpers import (
     JOB_CONFIG_FILENAME,
     _read_cached_json,
+    _seconds_label,
+    hook_summary_label,
     read_job_config,
     read_quality_report,
     summarize_job_config,
@@ -123,6 +125,15 @@ def compute_config_changes(
         changes.append(
             f"Cắt thử: {p.get('trim_seconds') or 'Toàn bộ'} → {c.get('trim_seconds') or 'Toàn bộ'}"
         )
+    if p.get("trim_end_seconds") != c.get("trim_end_seconds"):
+        changes.append(
+            f"Bỏ đoạn cuối: {_seconds_label(p.get('trim_end_seconds'))} → "
+            f"{_seconds_label(c.get('trim_end_seconds'))}"
+        )
+    p_hook = hook_summary_label(p)
+    c_hook = hook_summary_label(c)
+    if p_hook != c_hook:
+        changes.append(f"Hook 3 giây: {p_hook} → {c_hook}")
     if p.get("voice") != c.get("voice") or p.get("custom_voice_id") != c.get("custom_voice_id"):
         changes.append(
             f"Giọng đọc: {p.get('custom_voice_id') or p.get('voice') or 'mặc định'} → "

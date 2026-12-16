@@ -2,16 +2,24 @@
 gia va kiem tra lenh ffmpeg duoc dung dung, khong can model TTS/ffmpeg that.
 """
 
+import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import numpy as np
+import pytest
 import soundfile as sf
 
+from pipeline.application.quality_gate import probe_audio_volume
 from pipeline.infrastructure.audio_mixer import (
+    FINAL_LIMITER,
     _build_burn_command,
     _build_mux_command,
     build_dub_track,
 )
+
+needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="can ffmpeg that")
 
 
 def test_clips_placed_at_correct_offset(tmp_path: Path):
@@ -170,7 +178,7 @@ def test_mux_command_broadcast_mastering_applies_voice_chain_with_ducking():
     assert "aresample=48000" in filter_arg
     assert "sidechaincompress" in filter_arg
     assert "asplit=2" in filter_arg
-    assert "alimiter=limit=0.95" in filter_arg
+    assert "alimiter=limit=0.88:attack=5:release=50:level=disabled" in filter_arg
 
 
 def test_mux_command_broadcast_mastering_replace_mode():
@@ -237,8 +245,8 @@ def test_mux_command_with_bgm_smart_ducking_no_original():
     assert "[bgm_raw][sc_bgm]sidechaincompress=" in filter_arg
     assert "volume=0.25[bgm_raw]" in filter_arg
     assert (
-        "[dub][bgm_out]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[aout]"
-        in filter_arg
+        "[dub][bgm_out]amix=inputs=2:duration=first:normalize=0,"
+        "alimiter=limit=0.88:attack=5:release=50:level=disabled[aout]" in filter_arg
     )
 
 
@@ -306,3 +314,55 @@ def test_bgm_config_summary_and_version_diff():
     assert v2["bgm_filename"] == "lofi.mp3"
     diffs = compute_config_changes(raw_v1, raw_v2)
     assert any("Nhạc nền: Tắt → Bật" in d for d in diffs)
+
+
+def _ffmpeg(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["ffmpeg", "-hide_banner", "-y", *args], check=True, capture_output=True, text=True
+    )
+
+
+@needs_ffmpeg
+def test_final_limiter_disables_auto_level_so_ceiling_stays_below_full_scale(tmp_path: Path):
+    hot = tmp_path / "hot.wav"
+    # Nhieu hong vuot 0 dBFS (dinh ~+2.5 dB) de limiter chac chan phai lam viec.
+    _ffmpeg(
+        "-f", "lavfi", "-i", "anoisesrc=d=3:c=pink:a=1.0:r=48000,volume=1.8",
+        "-c:a", "pcm_f32le", str(hot),
+    )  # fmt: skip
+    peaks = {}
+    for name, limiter in (("auto_level", "alimiter=limit=0.88:attack=5:release=50"),
+                          ("final", FINAL_LIMITER)):  # fmt: skip
+        out = tmp_path / f"{name}.wav"
+        _ffmpeg("-i", str(hot), "-af", limiter, "-c:a", "pcm_f32le", str(out))
+        stats = _ffmpeg(
+            "-i", str(out), "-af", "astats=measure_overall=Peak_level:measure_perchannel=none",
+            "-f", "null", "-",
+        ).stderr  # fmt: skip
+        peaks[name] = float(re.findall(r"Peak level dB: (-?[\d.]+)", stats)[-1])
+    # Auto level (mac dinh) nhan lai 1/limit -> dinh dung 0 dBFS du ha limit xuong 0.88.
+    assert peaks["auto_level"] > -0.05
+    assert peaks["final"] <= -1.0
+
+
+@needs_ffmpeg
+def test_hot_mix_after_aac_keeps_max_volume_below_zero_db(tmp_path: Path):
+    video, dub, out = tmp_path / "in.mp4", tmp_path / "dub.wav", tmp_path / "out.mp4"
+    _ffmpeg(
+        "-f", "lavfi", "-i", "color=c=black:s=64x64:r=25:d=6",
+        "-f", "lavfi", "-i", "anoisesrc=d=6:c=pink:a=0.9:r=48000,lowpass=f=5000",
+        "-shortest", "-c:v", "libx264", "-c:a", "aac", "-b:a", "192k", str(video),
+    )  # fmt: skip
+    voice = "+".join(f"{0.9 / k:.3f}*sin(2*PI*{130 * k}*t)" for k in range(1, 9))
+    _ffmpeg(
+        "-f", "lavfi", "-i", f"aevalsrc=({voice})*(0.55+0.45*sin(2*PI*4*t)):s=24000:d=6",
+        "-ac", "1", str(dub),
+    )  # fmt: skip
+    for ducking in (False, True):
+        cmd = _build_mux_command(
+            video, dub, out, original_volume=1.0, ducking=ducking, broadcast_mastering=True
+        )
+        subprocess.run(cmd, check=True, capture_output=True)
+        mean_db, max_db = probe_audio_volume(out)
+        # Quality Gate doi max_volume < 0 dB; giu them khoang an toan cho AAC.
+        assert max_db is not None and max_db < -0.2, (ducking, mean_db, max_db)

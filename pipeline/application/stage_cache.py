@@ -44,9 +44,12 @@ def atomic_write(dst, data):
 
 
 class StageCache:
-    def __init__(self, root, source_key):
+    def __init__(self, root, source_key, video_key=None):
         self.root = root
         self.source = source_key
+        # Chi khac None khi hinh anh nguon khac voi am thanh nguon (vd. chu noi tren teaser
+        # cua Hook 3 giay): ban phoi sach phai render lai du giong/nhac tach van dung lai.
+        self.video = video_key
         self.enabled = os.getenv("VIETDUB_STAGE_CACHE", "1") != "0"
 
     def path(self, name, identity):

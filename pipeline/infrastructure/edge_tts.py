@@ -17,9 +17,24 @@ doan bat ky luc nao - neu gap loi ket noi, kiem tra phien ban `edge-tts` moi
 nhat (`pip install -U edge-tts`) truoc. Neu can bo phu thuoc internet hoan
 toan sau nay, xem lai VieNeu-TTS (github.com/pnnbao97/VieNeu-TTS) - TTS tieng
 Viet local/GPU, co voice cloning, nhung chua duoc thu nghiem trong du an nay.
+
+**Loi `close code 1006` (do that 2026-12-16, edge-tts 7.4.2 = ban moi nhat tren PyPI):**
+Microsoft tra `turn.start`, `response` roi dong WebSocket 1006 khong kem audio
+(`ConnectionClosedBeforeAudio`) cho CA HAI giong vi-VN (NamMinh, HoaiMy) voi cau moi; cung IP
+cung luc `en-US-GuyNeural` doc 5/5. Cau da tung tong hop van tra ngay (cache phia server). Tuc la
+backend giong vi-VN qua tai/gian doan phia Microsoft, KHONG phai do phien ban thu vien, chan IP,
+batch SSML, dinh dang pitch/rate hay ket noi song song. Adapter vi vay: thu lai tung cau voi ket
+noi moi + backoff co jitter, gioi han ket noi dong thoi, va de `speech_synthesis` ket luan
+Edge chet sau mot ngan sach tham do ngan de chuyen sang giong nam du phong.
 """
 
+import os
+import random
 import subprocess
+import threading
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 # Cac giong "Multilingual" cua Azure Neural TTS - 1 giong doc duoc RAT NHIEU
@@ -203,17 +218,47 @@ def _format_pitch(pitch_hz: int) -> str:
     return f"{pitch_hz:+d}Hz"
 
 
+# gTTS chi co giong NU: do that giong vi goc ~210 Hz (dai nu). He so 0.72 ha ve ~152 Hz, dai
+# 0.66-0.74 ~ 139-156 Hz (giong nam ~85-155 Hz). 0.84 van con ~177 Hz (lung chung nam/nu).
+MALE_GTTS_PITCH = 0.72
+MALE_GTTS_PITCH_RANGE = (0.66, 0.74)
+# pitch_hz cua giong nam (vd. +10Hz cua HTX) chi nhich nhe trong dai nam, khong day len tong nu.
+MALE_GTTS_PITCH_PER_HZ = 0.003
+_GTTS_PRESET_REFERENCE_PITCH = 0.95
+_DEFAULT_GTTS_PITCH = 0.92
+
+
+def is_male_voice(voice: str | None) -> bool:
+    """Moi giong trong catalog (va preset vi / giong Gemini Studio) deu la giong nam."""
+    if not voice:
+        return True
+    if voice.startswith(("vi-preset:", "gemini:")):
+        return True
+    return any(voice in options.values() for options in VOICE_OPTIONS.values())
+
+
+def _gtts_pitch(voice: str, base_pitch: float, pitch_hz: int) -> float:
+    if is_male_voice(voice):
+        low, high = MALE_GTTS_PITCH_RANGE
+        flavor = base_pitch / _GTTS_PRESET_REFERENCE_PITCH  # giu sac thai rieng cua tung preset
+        value = MALE_GTTS_PITCH * flavor * (1.0 + pitch_hz * MALE_GTTS_PITCH_PER_HZ)
+        return round(max(low, min(high, value)), 3)
+    pitch_mult = max(0.85, min(1.25, 1.0 + pitch_hz * 0.010))
+    return round(max(0.85, min(1.18, base_pitch * pitch_mult)), 3)
+
+
 def resolve_voice_profile(
     voice: str, rate_percent: int = 0, pitch_hz: int = 0
 ) -> tuple[str, int, int, float, float]:
-    """Giai ma preset giong Tieng Viet thanh (edge_voice, rate, pitch, gtts_pitch, gtts_speed)."""
-    # Neu bat buoc phai fallback sang gTTS, van phan anh chinh xac pitch_hz nguoi dung chon
-    # (tranh ha giong qua tram 0.84 du nguoi dung da keo +10Hz).
-    pitch_mult = max(0.85, min(1.25, 1.0 + pitch_hz * 0.010))
+    """Giai ma preset giong Tieng Viet thanh (edge_voice, rate, pitch, gtts_pitch, gtts_speed).
+
+    `gtts_pitch` cua giong nam luon nam trong MALE_GTTS_PITCH_RANGE: gTTS la giong nu, nen
+    phai ha tong ve dai nam du nguoi dung keo pitch_hz duong (truoc day +10Hz day len ~1.08).
+    """
     speed_mult = max(0.85, min(1.25, 1.0 + rate_percent * 0.005))
     preset = VI_VOICE_PRESETS.get(voice)
     if preset:
-        gtts_p = round(max(0.82, min(1.18, float(preset["gtts_pitch"]) * pitch_mult)), 3)
+        gtts_p = _gtts_pitch(voice, float(preset["gtts_pitch"]), pitch_hz)
         gtts_s = round(max(0.90, min(1.25, float(preset["gtts_speed"]) * speed_mult)), 3)
         return (
             str(preset["base_voice"]),
@@ -222,7 +267,7 @@ def resolve_voice_profile(
             gtts_p,
             gtts_s,
         )
-    gtts_p = round(max(0.85, min(1.18, 0.92 * pitch_mult)), 3)
+    gtts_p = _gtts_pitch(voice, _DEFAULT_GTTS_PITCH, pitch_hz)
     gtts_s = round(max(0.90, min(1.25, 1.05 * speed_mult)), 3)
     return voice, rate_percent, pitch_hz, gtts_p, gtts_s
 
@@ -271,33 +316,31 @@ def synthesize_sample(
                 )
 
                 g_name = resolve_gemini_voice(voice)
-                with GeminiTTSSynthesizer(voice=g_name) as gtts_ai:
+                with GeminiTTSSynthesizer(voice=g_name, language=language) as gtts_ai:
                     gtts_ai.synthesize(text, tmp_wav)
                 return _wav_to_mp3_bytes(tmp_wav)
             except Exception:
                 pass
 
         if not resolved_voice.startswith("gemini:"):
-            import time
-
             import edge_tts
 
+            # Nghe thu chi thu 3 lan ngan (~10s) roi dung gTTS da ha ve tong nam.
             for attempt in range(1, 4):
                 try:
                     r_str = "+0%" if attempt == 3 else _format_rate(eff_rate)
                     p_str = "+0Hz" if attempt == 3 else _format_pitch(eff_pitch)
-                    communicate = edge_tts.Communicate(
-                        text,
-                        resolved_voice,
-                        rate=r_str,
-                        pitch=p_str,
+                    communicate = _edge_communicate(
+                        edge_tts, text, resolved_voice, rate=r_str, pitch=p_str
                     )
-                    asyncio.run(communicate.save(str(tmp_mp3)))
+                    with EDGE_GATE.slot():
+                        asyncio.run(communicate.save(str(tmp_mp3)))
                     if tmp_mp3.exists() and tmp_mp3.stat().st_size > 0:
                         return tmp_mp3.read_bytes()
                 except Exception:
                     tmp_mp3.unlink(missing_ok=True)
-                    time.sleep(0.4 * attempt)
+                    if attempt < 3:
+                        _sleep(jittered(EDGE_RETRY_DELAYS[attempt - 1]))
 
         from pipeline.infrastructure.gtts_tts import GoogleTranslateTTSSynthesizer
 
@@ -317,10 +360,68 @@ OUTPUT_SAMPLE_RATE = 24000
 EDGE_BATCH_SIZE = 5
 _EDGE_SINGLE_TIMEOUT_SEC = 14.0
 _EDGE_BATCH_TIMEOUT_SEC = 18.0
+# Cho giua cac lan thu lai 1 cau (moi lan 1 ket noi WebSocket moi), nhan jitter +-20%.
+EDGE_RETRY_DELAYS = (1.0, 2.5, 5.0)
+EDGE_JITTER = 0.2
+# Sau khi ha concurrency (nhieu cau loi lien tiep), giu 1 ket noi trong chung nay giay.
+EDGE_THROTTLE_SEC = 120.0
+
+# Dong ho/sleep tach rieng de test gia lap thoi gian ma khong cho that.
+_now = time.monotonic
+_sleep = time.sleep
+
+
+def jittered(seconds: float) -> float:
+    return seconds * random.uniform(1.0 - EDGE_JITTER, 1.0 + EDGE_JITTER)
+
+
+def edge_concurrency() -> int:
+    """So ket noi Edge TTS dong thoi toi da trong 1 tien trinh (env EDGE_TTS_CONCURRENCY, 1-2)."""
+    try:
+        value = int(os.environ.get("EDGE_TTS_CONCURRENCY", "1"))
+    except ValueError:
+        value = 1
+    return max(1, min(2, value))
+
+
+class _EdgeGate:
+    """Gioi han so ket noi Edge dong thoi (worker + nghe thu o API) va ha ve 1 khi Edge loi."""
+
+    def __init__(self) -> None:
+        self._cond = threading.Condition()
+        self._active = 0
+        self._throttled_until = 0.0
+
+    @property
+    def limit(self) -> int:
+        return 1 if _now() < self._throttled_until else edge_concurrency()
+
+    @contextmanager
+    def slot(self) -> Iterator[None]:
+        with self._cond:
+            while self._active >= self.limit:
+                self._cond.wait(timeout=0.5)
+            self._active += 1
+        try:
+            yield
+        finally:
+            with self._cond:
+                self._active -= 1
+                self._cond.notify_all()
+
+    def throttle(self, seconds: float = EDGE_THROTTLE_SEC) -> None:
+        with self._cond:
+            self._throttled_until = _now() + seconds
+
+
+EDGE_GATE = _EdgeGate()
 
 
 def _edge_communicate(edge_tts_mod, text: str, voice: str, *, rate: str, pitch: str, **extra):
-    """Tao edge_tts.Communicate voi timeout gon va max_retries=0 (tuong thich ca 7.3 lan 7.4+)."""
+    """Tao edge_tts.Communicate voi timeout gon va max_retries=0 (tuong thich ca 7.3 lan 7.4+).
+
+    Thu vien 7.4 tu thu lai 1006 voi delay co dinh 1s/2s; adapter tat no di va tu thu lai bang
+    ket noi moi + backoff co jitter, de kiem soat tong thoi gian cho (`deadline`)."""
     import inspect
 
     params = inspect.signature(edge_tts_mod.Communicate.__init__).parameters
@@ -404,6 +505,17 @@ class EdgeTTSSynthesizer:
         self._eff_pitch_hz = eff_pitch
         self._rate = _format_rate(eff_rate)
         self._pitch = _format_pitch(eff_pitch)
+        # Moc thoi gian (`_now()`) ma lan thu lai khong duoc vuot qua; speech_synthesis dat khi
+        # dang tham do Edge (chua co cau nao thanh cong) de khong treo job khi Microsoft sap.
+        self.deadline: float | None = None
+
+    def _wait_before_retry(self, base_seconds: float) -> bool:
+        """Nghi truoc lan thu sau; False neu lan nghi do vuot `deadline` (dung thu lai)."""
+        wait = jittered(base_seconds)
+        if self.deadline is not None and _now() + wait >= self.deadline:
+            return False
+        _sleep(wait)
+        return True
 
     def __enter__(self) -> "EdgeTTSSynthesizer":
         return self
@@ -417,40 +529,42 @@ class EdgeTTSSynthesizer:
 
     def synthesize(self, text: str, output_path: Path) -> None:
         import asyncio
-        import time
 
         import edge_tts
 
         output_path.parent.mkdir(parents=True, exist_ok=True)
         mp3_path = output_path.with_suffix(".mp3")
 
-        # Microsoft Edge WebSocket doi khi tra close code 1006 / NoAudioReceived
-        # ngau nhien -> thu nhanh toi da 3 lan (khong nhan doi retry o tang ngoai)
-        # de tranh treo 3 phut/cau; lan 3 thu +0%/+0Hz roi bu cao do bang ffmpeg.
+        # Microsoft dong WebSocket 1006 (ConnectionClosedBeforeAudio) / NoAudioReceived khi
+        # backend giong vi-VN qua tai: moi lan thu la 1 ket noi moi, nghi theo EDGE_RETRY_DELAYS
+        # (co jitter). Lan cuoi gui +0%/+0Hz roi bu cao do bang ffmpeg. Khong nhan doi retry o
+        # tang ngoai (_handles_own_retries).
+        attempts = len(EDGE_RETRY_DELAYS) + 1
         last_exc: Exception | None = None
         used_neutral_pitch = False
-        backoff_steps = (0.35, 0.8, 0.0)
-        for attempt in range(1, 4):
-            rate = "+0%" if attempt == 3 else self._rate
-            pitch = "+0Hz" if attempt == 3 else self._pitch
+        for attempt in range(1, attempts + 1):
+            final = attempt == attempts
+            rate = "+0%" if final else self._rate
+            pitch = "+0Hz" if final else self._pitch
             try:
                 communicate = _edge_communicate(edge_tts, text, self._voice, rate=rate, pitch=pitch)
-                asyncio.run(
-                    asyncio.wait_for(
-                        communicate.save(str(mp3_path)),
-                        timeout=_EDGE_SINGLE_TIMEOUT_SEC,
+                with EDGE_GATE.slot():
+                    asyncio.run(
+                        asyncio.wait_for(
+                            communicate.save(str(mp3_path)),
+                            timeout=_EDGE_SINGLE_TIMEOUT_SEC,
+                        )
                     )
-                )
-                if mp3_path.exists() and mp3_path.stat().st_size > 0:
-                    last_exc = None
-                    used_neutral_pitch = attempt == 3 and self._eff_pitch_hz != 0
-                    break
+                if not mp3_path.exists() or mp3_path.stat().st_size == 0:
+                    raise RuntimeError("Edge TTS không trả về dữ liệu âm thanh.")
+                last_exc = None
+                used_neutral_pitch = final and self._eff_pitch_hz != 0
+                break
             except Exception as exc:
                 last_exc = exc
                 mp3_path.unlink(missing_ok=True)
-                wait_s = backoff_steps[attempt - 1]
-                if wait_s > 0:
-                    time.sleep(wait_s)
+                if final or not self._wait_before_retry(EDGE_RETRY_DELAYS[attempt - 1]):
+                    break
 
         if last_exc is not None or not mp3_path.exists() or mp3_path.stat().st_size == 0:
             raise last_exc or RuntimeError("Edge TTS không trả về dữ liệu âm thanh.")
@@ -501,14 +615,13 @@ class EdgeTTSSynthesizer:
         finally:
             mp3_path.unlink(missing_ok=True)
 
-    def synthesize_batch(self, items: list[tuple[str, Path]]) -> bool:
+    def synthesize_batch(self, items: list[tuple[str, Path]], attempts: int = 2) -> bool:
         """Gop nhieu cau (toi da EDGE_BATCH_SIZE) vao 1 ket noi Edge TTS duy nhat
         kem SentenceBoundary, sau do cat chinh xac tung cau bang numpy.
-        Giam 10-15x so ket noi WebSocket -> tranh Microsoft chan NoAudioReceived
-        va tang toc do lồng tiếng len gap nhieu lan. Tra ve True neu thanh cong.
+        Giam so ket noi WebSocket va tang toc do long tieng. Tra ve True neu thanh cong.
+        `attempts=1` khi dang tham do Edge: nhom loi thi doc tung cau ngay, khong cho them.
         """
         import asyncio
-        import time
 
         import edge_tts
         import soundfile as sf
@@ -550,22 +663,26 @@ class EdgeTTSSynthesizer:
 
         audio_bytes = b""
         bounds: list[tuple[float, float, str]] = []
-        for attempt in range(1, 3):
-            rate = "+0%" if attempt == 2 else self._rate
-            pitch = "+0Hz" if attempt == 2 else self._pitch
+        attempts = max(1, attempts)
+        for attempt in range(1, attempts + 1):
+            neutral = attempt == attempts and attempts > 1
+            rate = "+0%" if neutral else self._rate
+            pitch = "+0Hz" if neutral else self._pitch
             try:
-                audio_bytes, bounds = asyncio.run(
-                    asyncio.wait_for(
-                        _stream_once(rate, pitch),
-                        timeout=_EDGE_BATCH_TIMEOUT_SEC,
+                with EDGE_GATE.slot():
+                    audio_bytes, bounds = asyncio.run(
+                        asyncio.wait_for(
+                            _stream_once(rate, pitch),
+                            timeout=_EDGE_BATCH_TIMEOUT_SEC,
+                        )
                     )
-                )
                 if audio_bytes and bounds:
                     break
             except Exception:
                 audio_bytes = b""
                 bounds = []
-                time.sleep(0.35 * attempt)
+            if attempt == attempts or not self._wait_before_retry(EDGE_RETRY_DELAYS[0]):
+                break
 
         if not audio_bytes:
             return False

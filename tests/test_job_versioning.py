@@ -115,8 +115,9 @@ def test_resolve_voice_profile_respects_positive_pitch_on_fallback() -> None:
     _, _, pitch10, gtts_p10, _ = resolve_voice_profile("vi-VN-NamMinhNeural", 0, 10)
     assert voice == "vi-VN-NamMinhNeural"
     assert rate == 0 and pitch == 0 and pitch10 == 10
+    # +10Hz van nhich nhe tong gTTS nhung khong bao gio day giong nu goc (~210 Hz) len lai.
     assert gtts_p10 > gtts_p0
-    assert gtts_p10 >= 1.0  # khong bi ha giong qua tram khi nguoi dung +10Hz
+    assert gtts_p10 <= 0.74
 
 
 def test_compute_config_changes_detects_diffs() -> None:

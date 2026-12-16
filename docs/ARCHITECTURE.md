@@ -24,11 +24,15 @@
      - `GPU_LOCAL` sử dụng Faster Whisper. `CLOUD_FREE_API` sử dụng Groq và có thể chuyển sang nhận diện cục bộ. Các bước có thể dùng CUDA lấy khóa hệ điều hành theo GPU. Tất cả worker cần cùng thư mục lưu trữ.
      - Image mặc định có CTranslate2 và FFmpeg. Tính năng tùy chọn cần thêm thư viện tương ứng, chẳng hạn Torch và WhisperX cho căn thời gian bằng WhisperX.
    - **Dịch & Phát âm**: `GeminiTranslator` dịch ngữ cảnh tự nhiên sang tiếng Việt; `pronunciation.py` trích xuất từ điển phát âm cho từ ngoại ngữ nhưng bảo vệ tuyệt đối tên riêng tiếng Việt.
+   - **Nhớ model hết quota**: cặp (khóa, model) trả HTTP 429 được ghi ở cấp tiến trình trong `QUOTA_COOLDOWN_SECONDS = 600` (khóa lưu dưới dạng băm). `iter_gemini_key_model_pairs` đẩy các cặp này xuống cuối, nên các đợt dịch sau, `write_hook` và phiên âm đi thẳng sang cặp còn quota. Nếu mọi cặp đều đang nghỉ thì giữ nguyên thứ tự và vẫn thử.
 
 4. **Lồng tiếng, Pacing & Mastering (`dubbing_workflow.py`, `pacing_engine.py`, `audio_mixer.py`)**:
-   - **100% giọng nam tiếng Việt**: Mặc định `vi-preset:tiktok_review` (`pitch_hz=+10`, `rate_percent=+8%`), hỗ trợ Edge Neural TTS (tự ngắt sớm nếu Microsoft trả `close code 1006` hàng loạt), Gemini Studio TTS (dùng trực tiếp khi người dùng chọn `gemini:*` hoặc fallback cho clip ngắn `<= 35` câu), và `gTTS + rubberband` chạy song song đa luồng (`ThreadPoolExecutor`).
+   - **100% giọng nam tiếng Việt**: Mặc định `vi-preset:tiktok_review` (`pitch_hz=+10`, `rate_percent=+8%`), hỗ trợ Edge Neural TTS, Gemini Studio TTS (dùng trực tiếp khi người dùng chọn `gemini:*` hoặc fallback cho clip `<= GEMINI_TTS_MAX_SEGMENTS` câu, mặc định 35), và `gTTS + rubberband` chạy song song đa luồng (`ThreadPoolExecutor`).
+   - **Edge TTS chống `close code 1006`** (`edge_tts.py`, `speech_synthesis._synthesize_edge_group`): mỗi câu thử 4 lần với kết nối mới, backoff 1 → 2,5 → 5 giây có jitter (`max_retries=0` ở thư viện để tự kiểm soát thời gian). `EDGE_GATE` giới hạn kết nối đồng thời mỗi tiến trình (`EDGE_TTS_CONCURRENCY`, 1–2) và hạ về 1 khi 2 câu liên tiếp lỗi, kèm nghỉ 4 giây. Nhóm gộp lỗi ở đầu thì chuyển sang đọc từng câu, không tính vào bộ đếm dừng sớm. Chưa có câu mới nào sau `EDGE_PROBE_BUDGET_SEC = 35` giây (adapter dừng thử lại theo `deadline`) hoặc 3 câu liên tiếp lỗi thì chuyển engine.
+   - **Gemini TTS 1 chất giọng** (`gemini_tts.py`, `speech_synthesis._synthesize_gemini_group`): `STYLE_PROMPT` cố định (nam trung trầm, cùng cao độ, nhịp và độ to mọi câu, không hét) đứng trước `TRANSCRIPT`, kèm `temperature=0.25`, `seed=7` (cả 2 model TTS nhận 2 trường này). `GeminiTTSSynthesizer` khóa 1 model sau câu đầu tiên thành công. 429 thì thử khóa dự phòng cùng model, rồi chờ `retryDelay` (≤ 45 giây), chỉ đổi model khi hết cách. `synthesize_batch` (chỉ model trong `BATCH_CAPABLE_MODELS`) đọc ≤ 5 câu / 450 ký tự mỗi request, tách theo `silencedetect` (-40 dB, ≥ 0,3 giây) bằng `plan_batch_cuts`: chọn tổ hợp khoảng lặng dài nhất cho ra các câu ≥ 0,25 giây và có tốc độ đọc gần trung vị; tách không chắc chắn thì đọc từng câu. Model trả 200 không có audio 2 lần liền khi kèm chỉ dẫn thì chuyển sang lời thoại trần cho model đó. `GEMINI_TTS_PROFILE = "style-v2"` nằm trong khóa `tts_cache` của Gemini và trong `speech_key` khi `engine_chain` có `gemini`, nên khóa của chuỗi chỉ có Edge/gTTS không đổi.
+   - **gTTS giữ giọng nam**: `resolve_voice_profile` kẹp `gtts_pitch` của mọi giọng trong catalog vào `MALE_GTTS_PITCH_RANGE = (0.66, 0.74)` (gTTS gốc khoảng 210 Hz, sau khi hạ khoảng 139–156 Hz); `pitch_hz` dương chỉ nhích nhẹ trong dải này. Khi phải chuyển sang gTTS, log có dòng "Cảnh báo" (job log mức `warn`).
    - **Adaptive Pacing**: Cắt khoảng lặng đầu/cuối song song, giữ sàn tốc độ gọn (`>= 1.06x`, hoặc theo `rate_percent` tới `1.22x`) để không bị kéo chữ ở video nói chậm, tăng tốc giới hạn theo cửa sổ câu gốc (`<= 1.45x`, khẩn cấp `1.65x`) và micro-shift tránh chồng tiếng (`0%` overlap).
-   - **Broadcast Mastering**: `highpass=75Hz` + EQ giọng 220Hz/3.2kHz + `acompressor` + `loudnorm (-14 LUFS)` + sidechain ducking tiếng nền + `-movflags +faststart`.
+   - **Broadcast Mastering**: `highpass=75Hz` + EQ giọng 220Hz/3.2kHz + `acompressor` + `loudnorm (-14 LUFS)` + sidechain ducking tiếng nền + `-movflags +faststart`. Limiter cuối `FINAL_LIMITER = alimiter=limit=0.88:attack=5:release=50:level=disabled`. Phải tắt `level`: mặc định alimiter tự khuếch đại đầu ra về 0 dBFS, nên chỉ hạ `limit` thì `max_volume` sau AAC vẫn là 0.0 dB và trượt Quality Gate.
    - **Hardsub Renderer**: FFmpeg `libx264` với preset tối ưu theo chất lượng (`fast=superfast`, `balanced=veryfast`, `high=faster`) + `-movflags +faststart` và 11 font tiếng Việt đã cài sẵn trong `Dockerfile.api`.
 
 5. **Phụ đề hoạt họa & Kiểm định chất lượng (`subtitle_export.py`, `quality_gate.py`)**:
@@ -52,9 +56,24 @@ Bộ nhớ đệm ở `storage/<job_id>/stage_cache/<khóa>/` nằm ngoài thư 
 | Định dạng hoặc âm lượng | Nhận diện, bản dịch, track giọng và nhạc đã tách |
 | Giọng, tốc độ, cao độ | Nhận diện và bản dịch. Câu còn đúng khóa giữ lại WAV |
 | Từ điển dịch, ngôn ngữ đích | Nhận diện và nhạc gốc |
-| Nguồn, thời gian cắt | Tạo khóa mới và nhận diện lại |
+| Câu hook mở đầu (`hook.verbal_*`) | Nhận diện, các đợt dịch Gemini và nhạc đã tách; chỉ ghép lại câu hook và đọc lại câu đó |
+| Chữ nổi trên teaser (`hook.teaser_badge_text`) | Nhận diện, bản dịch, giọng và nhạc đã tách; chỉ dựng lại hình và bản phối sạch |
+| Nguồn, thời gian cắt, bỏ đoạn cuối, cắt đầu tĩnh, teaser | Tạo khóa mới và nhận diện lại |
 
 Video từ các bản cũ có thể chưa có track giọng hay bản phối sạch. Lượt đầu sẽ bổ sung dữ liệu thiếu. Khi tệp cũ thiếu dấu vết đầu vào, ứng dụng đối chiếu cấu hình đã lưu để tận dụng phụ đề tương thích.
+
+### Hook 3 giây đầu (giữ chân TikTok)
+
+Nhóm `hook` trong `JobOptions` mặc định tắt toàn bộ; `job_config.json` cũ không có `hook` được đọc thành mặc định. `source.trim_end_seconds` bỏ X giây quảng cáo cuối video.
+
+- **Một timeline duy nhất**: `pipeline/application/video_hook.py` dựng `prepared_source` = `[teaser L giây] + [nội dung chính: cắt đầu tĩnh .. bỏ đoạn cuối]` một lần ở bước `hook`, trước STT. Toàn bộ STT, dịch, TTS, tách nhạc, mux và hardsub chạy trên tệp này nên giọng, nhạc gốc AI, BGM và phụ đề tự cùng mốc. Video gốc không bị ghi đè; tệp dựng nằm trong `stage_cache/`.
+- **FFmpeg** (`pipeline/infrastructure/media_hook.py`): đọc teaser và nội dung chính từ 2 input `-ss` riêng rồi `concat` (không `split`, không đệm khung hình), giữ độ phân giải, FPS, `pix_fmt`, sample rate. Mọi mốc cắt được căn theo lưới khung hình và `-ss` làm tròn xuống micro giây nên video và audio mỗi đoạn dài bằng nhau (không lệch đuôi khi mux `-shortest`).
+- **Cắt đầu tĩnh**: `silencedetect` (-35 dB, ≥ 0.8 giây) trong 30 giây đầu, giữ lại 0.15 giây trước tiếng đầu tiên, tối đa 20 giây hoặc 25% thời lượng.
+- **Teaser tự động**: chấm điểm 55%–85% phần giữ lại (tránh 15% cuối thường là sponsor), 0.6 × chuyển động (`scene` 4 mẫu/giây) + 0.4 × năng lượng âm thanh, rồi dò lại điểm cắt cảnh ở FPS gốc trong ±0.25 giây để teaser mở đúng khung đầu của cảnh mới. Teaser có viền trắng chuyển cảnh 0.15 giây và chữ nổi ASS tùy chọn.
+- **STT**: đọc audio của `prepared_source` với đoạn teaser bị tắt tiếng, để không nhận diện trùng lời thoại của teaser.
+- **Câu hook**: `auto_viral` gọi `GeminiTranslator.write_hook` (giọng nam, tối đa `round(khung × 4.2 × (1 + rate%))` từ, chỉ nói điều có trong lời thoại); `custom` dùng câu người dùng nhập. Có teaser thì câu hook chiếm đúng khung `[0, L)` của teaser, câu 1 giữ nguyên mốc; không teaser thì thay câu đầu tiên. AI lỗi thì giữ câu gốc và không lưu cache.
+- **Khóa cache**: khi tắt hook, mọi khóa giữ nguyên như trước. Khi bật, `StageCache.source` = `hook-audio-v1(nguồn, kế hoạch cắt/teaser)` và `StageCache.video` = `hook-media-v1(audio, chữ nổi)` chỉ được thêm vào khóa bản phối sạch.
+- **Xem trước khi sửa phụ đề**: mỗi run ghi `hook_source.txt` (đường dẫn tương đối tới tệp dựng trong `stage_cache/`) vào thư mục output của phiên bản đó. `GET /api/jobs/{id}/preview-source?version=N` trả về bản dựng nếu có, nếu không thì trả về video gốc. Nhờ vậy, khi phiên bản chưa có video lồng tiếng, trình sửa phụ đề vẫn phát đúng timeline của phụ đề. `/original` vẫn luôn trả về video gốc.
 
 ---
 

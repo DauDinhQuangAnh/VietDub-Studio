@@ -59,8 +59,9 @@ export function fileUrl(jobId: string, name: string, version?: number | null): s
   return version ? `${base}?version=${version}` : base;
 }
 
-/** URL video/audio GOC (chua qua dich/long tieng) - dung o trang Editor de
- *  xem lai khi sua phu de. */
-export function originalUrl(jobId: string): string {
-  return `/api/jobs/${jobId}/original`;
+/** URL video nen cho trang Editor khi phien ban chua co video long tieng: ban da dung
+ *  Hook 3 giay (cung timeline voi phu de) neu phien ban co dung, nguoc lai la video goc. */
+export function previewSourceUrl(jobId: string, version?: number | null): string {
+  const base = `/api/jobs/${jobId}/preview-source`;
+  return version ? `${base}?version=${version}` : base;
 }

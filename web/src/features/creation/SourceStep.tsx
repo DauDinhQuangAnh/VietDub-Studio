@@ -6,6 +6,8 @@ import Spinner from "../../components/Spinner";
 
 import { languageName, TRIM_CHOICES } from "../../lib/job_options";
 
+import { TRIM_END_CHOICES } from "./hook";
+
 import { SourceMode, formatDuration } from "./options";
 import type { CreationState } from "./useCreation";
 
@@ -399,6 +401,70 @@ export default function SourceStep({
           </select>
         </div>
       </div>
+
+      <TrimEndControl
+        value={options.source.trim_end_seconds ?? null}
+        onChange={(trim_end_seconds) =>
+          patch({ source: { ...options.source, trim_end_seconds } })
+        }
+      />
+    </div>
+  );
+}
+
+function TrimEndControl({
+  value,
+  onChange,
+}: {
+  value: number | null;
+  onChange: (value: number | null) => void;
+}) {
+  const current = value ?? 0;
+  return (
+    <div className="space-y-2 rounded-xl border border-line bg-surface-2 p-3.5">
+      <label className="label" htmlFor="trim-end-seconds">
+        Bỏ đoạn quảng cáo (sponsor) cuối video
+      </label>
+      <div className="flex flex-wrap items-center gap-2">
+        {TRIM_END_CHOICES.map((seconds) => (
+          <button
+            key={seconds}
+            type="button"
+            aria-pressed={current === seconds}
+            onClick={() => onChange(seconds ? seconds : null)}
+            className={
+              "min-h-[36px] rounded-lg border px-3 text-xs font-semibold transition " +
+              (current === seconds
+                ? "border-primary bg-primary-soft text-primary"
+                : "border-line bg-surface text-ink-soft hover:border-primary/40 hover:text-ink")
+            }
+          >
+            {seconds ? `${seconds}s cuối` : "Không cắt"}
+          </button>
+        ))}
+        <div className="flex items-center gap-1.5">
+          <input
+            id="trim-end-seconds"
+            type="number"
+            min={0}
+            max={600}
+            step={1}
+            inputMode="numeric"
+            className="input w-24 py-1.5"
+            value={current || ""}
+            placeholder="Tùy chỉnh"
+            onChange={(e) => {
+              const next = Math.max(0, Math.min(600, Number(e.target.value) || 0));
+              onChange(next ? next : null);
+            }}
+          />
+          <span className="text-xs text-ink-soft">giây</span>
+        </div>
+      </div>
+      <p className="text-xs text-ink-soft">
+        Cắt bỏ X giây cuối (thường 20–40 giây quảng cáo) để tăng tỷ lệ xem hết, không cần nhẩm
+        tổng thời lượng. Tệp video gốc giữ nguyên.
+      </p>
     </div>
   );
 }

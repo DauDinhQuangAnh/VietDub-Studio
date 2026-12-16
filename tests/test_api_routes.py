@@ -619,3 +619,171 @@ def test_api_progress_for_translation_batches(client):
         stages.append(data["progress"])
     assert all(a < b for a, b in zip(stages, stages[1:], strict=False))
     assert stages[-1] < 1
+
+
+def test_21_hook_prepared_source_reuses_stage_cache(client, monkeypatch):
+    from collections import Counter
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from pipeline.application import dubbing_workflow as dub
+    from pipeline.domain.subtitle_types import SubtitleSegment
+    from pipeline.infrastructure import audio_timing
+    from pipeline.infrastructure import media_hook as mh
+    from worker.jobs import run_orchestrator as tasks
+
+    calls = Counter()
+    seen = {"stt": [], "identity": [], "tts_first": [], "durations": {}, "mix": [], "music": []}
+
+    def transcribe(_self, path, **kw):
+        calls["stt"] += 1
+        seen["stt"].append(Path(path).name)
+        return [SubtitleSegment(2.35, 4, "source")], "en"
+
+    def translate(*a, **k):
+        calls["translation"] += 1
+        seen["identity"].append(k["identity"])
+        return [SubtitleSegment(2.35, 4, "bản đã duyệt")]
+
+    def synthesize(*a, **kw):
+        calls["tts"] += 1
+        seen["tts_first"].append(kw["segments"][0].text)
+        return [(0, kw["segments"][0], Path("mock"))], True
+
+    def mix(src, track, out, **kw):
+        calls["mix"] += 1
+        seen["mix"].append(src.read_bytes())
+        out.write_bytes(b"clean")
+
+    def burn(src, ass, out, **kw):
+        calls["burn"] += 1
+        out.write_bytes(ass.read_bytes())
+
+    def instrumental(src, path, **kw):
+        calls["music"] += 1
+        seen["music"].append(src.read_bytes())
+        path.write_bytes(b"instrumental")
+        return path
+
+    def render_prepared(src, out, info, **kw):
+        calls["hook_render"] += 1
+        seen["durations"][out.name] = kw["teaser_duration"] + kw["main_end"] - kw["main_start"]
+        out.write_bytes(f"prepared {kw['badge_text']}".encode())
+        return out
+
+    def probe(path):
+        if Path(path).name in seen["durations"]:
+            return mh.MediaInfo(seen["durations"][Path(path).name])
+        return mh.MediaInfo(30.0, 720, 1280, "30/1", "yuv420p", True, 44100, 2)
+
+    def stt_audio(video, out, mute):
+        assert mute == 2.2
+        out.write_bytes(b"wav")
+        return out
+
+    monkeypatch.setattr(mh, "probe_media_info", probe)
+    monkeypatch.setattr(mh, "detect_leading_silence", lambda p: 1.65)
+    monkeypatch.setattr(mh, "scene_scores", lambda *a: [])
+    monkeypatch.setattr(mh, "audio_energy", lambda *a: [])
+    monkeypatch.setattr(mh, "scene_cut_near", lambda *a: None)
+    monkeypatch.setattr(mh, "render_prepared_source", render_prepared)
+    monkeypatch.setattr(mh, "build_stt_audio", stt_audio)
+    monkeypatch.setattr(tasks.PipelineConfig, "from_env", lambda: SimpleNamespace(device="cpu"))
+    monkeypatch.setattr(tasks.TranscriptionPipeline, "run", transcribe)
+    monkeypatch.setattr(tasks, "translate_and_export", translate)
+    monkeypatch.setattr(dub, "extract_dynamic_pronunciations", lambda *a, **k: {})
+    monkeypatch.setattr(dub, "synthesize_pass", synthesize)
+    monkeypatch.setattr(dub, "_total_duration", lambda *a: 3)
+    monkeypatch.setattr(
+        dub,
+        "_plan_and_fit_clips_with_adaptive_pacing",
+        lambda *a, **kw: ([], dub.plan_adaptive_pacing([1], [0], 3)),
+    )
+    monkeypatch.setattr(dub, "build_dub_track", lambda *a, **k: a[3].write_bytes(b"track"))
+    monkeypatch.setattr(dub, "extract_original_instrumental", instrumental)
+    monkeypatch.setattr(dub, "mux_audio_into_video", mix)
+    monkeypatch.setattr(dub, "burn_subtitles", burn)
+    monkeypatch.setattr(
+        dub,
+        "evaluate_dub_quality",
+        lambda **kw: {"overall_score": 99, "grade": "S", "passed": True},
+    )
+    for module in (dub, audio_timing):
+        monkeypatch.setattr(module, "probe_video_dimensions", lambda p: (720, 1280))
+    opts = {
+        "source": {"trim_end_seconds": 5},
+        "subtitle": {"burn_in": True, "style": {"font": "Arial"}},
+        "audio": {"preserve_original_music": True},
+        "hook": {
+            "trim_leading_silence": True,
+            "teaser_mode": "auto",
+            "teaser_badge_text": "A",
+            "verbal_hook_mode": "custom",
+            "verbal_hook_text": "Câu hook thử",
+        },
+    }
+    jid = client.post(
+        "/api/jobs", data={"options": json.dumps(opts)}, files={"file": ("a.mp4", b"video")}
+    ).json()["id"]
+    folder = client.storage_dir / jid
+
+    def render():
+        job_id, options = client.enqueued[-1]
+        tasks.run(job_id, options)
+        return (Path(api_db.job_repo().get(jid).output_dir) / "a.vi.dubbed.mp4").read_bytes()
+
+    def change():
+        response = client.post(f"/api/jobs/{jid}/recreate", json={"options": opts})
+        assert response.status_code == 200, response.text
+        return render()
+
+    first = render()
+    assert "Câu hook thử".encode() in first
+    subs = json.loads((Path(api_db.job_repo().get(jid).output_dir) / "a.vi.json").read_bytes())
+    assert [(r["start"], r["end"], r["text"]) for r in subs] == [
+        (0.0, 2.2, "Câu hook thử"),  # doc tren teaser [0, L)
+        (2.35, 4, "bản đã duyệt"),  # cau 1 giu nguyen moc, khong bi de
+    ]
+    assert len(seen["stt"]) == 1 and seen["stt"][0].endswith("_hook_stt.wav")
+    assert seen["tts_first"] == ["Câu hook thử"]
+    original = Path(api_db.job_repo().get(jid).input_path)
+    assert original.read_bytes() == b"video"  # video goc khong bi ghi de
+    assert not list(folder.glob("_trimmed_*"))  # tep tam da don, ban dung nam trong stage_cache
+    assert seen["mix"] == seen["music"] == [b"prepared A"]  # moi lop chung 1 timeline
+    # Trinh sua phu de xem tren ban da dung (cung timeline voi phu de), khong phai ban goc.
+    assert client.get(f"/api/jobs/{jid}/preview-source").content == b"prepared A"
+    assert client.get(f"/api/jobs/{jid}/original").content == b"video"
+    listed = client.get(f"/api/jobs/{jid}/files").json()["subtitles"]
+    assert "hook_source.txt" not in [f["name"] for group in listed for f in group["files"]]
+    assert calls == {
+        "stt": 1,
+        "translation": 1,
+        "tts": 1,
+        "mix": 1,
+        "music": 1,
+        "burn": 1,
+        "hook_render": 1,
+    }
+    opts["hook"]["teaser_badge_text"] = "B"
+    change()  # chi doi chu noi: dung lai nhan dien, ban dich, giong, nhac tach
+    assert calls["hook_render"] == 2 and calls["mix"] == 2 and calls["burn"] == 2
+    assert calls["stt"] == calls["translation"] == calls["tts"] == calls["music"] == 1
+    assert seen["mix"][-1] == b"prepared B"
+    assert client.get(f"/api/jobs/{jid}/preview-source?version=2").content == b"prepared B"
+    assert client.get(f"/api/jobs/{jid}/preview-source?version=1").content == b"prepared A"
+    opts["subtitle"]["style"]["font"] = "Montserrat"
+    assert b"Montserrat" in change()  # chi doi font: van nhanh nhu cu
+    assert calls["hook_render"] == 2 and calls["mix"] == 2 and calls["burn"] == 3
+    opts["hook"]["verbal_hook_text"] = "Câu hook mới"
+    assert "Câu hook mới".encode() in change()
+    assert calls["stt"] == 1 and calls["music"] == 1 and calls["hook_render"] == 2
+    assert seen["identity"][0] == seen["identity"][-1]  # dot dich Gemini dung chung khoa
+    assert seen["tts_first"][-1] == "Câu hook mới"
+    opts.pop("hook")
+    opts["source"] = {}
+    last = change()  # tat hook: quay ve khoa nguon cu, nhan dien lai tren video goc
+    assert calls["stt"] == 2 and calls["hook_render"] == 2
+    assert seen["stt"][-1] == original.name and b"hook" not in last.lower()
+    assert seen["mix"][-1] == seen["music"][-1] == b"video"
+    assert client.get(f"/api/jobs/{jid}/preview-source").content == b"video"
+    assert client.get(f"/api/jobs/{jid}/preview-source?version=1").content == b"prepared A"

@@ -1,4 +1,14 @@
-"""Translate in resumable batches with a single offline fallback per job."""
+"""Translate in large resumable batches; a failed Gemini batch falls back to NLLB on its own.
+
+- Dot lon (`plan_batches`: toi da 100 cau / 12000 ky tu): video <= ~6-7 phut chi ton 1 request
+  Gemini, giu tron ngu canh ca video.
+- Dot lon bi Gemini tra sai dinh dang/lech dong/bi cat: chia doi va dich lai tung nua bang
+  Gemini; chi phan van loi moi dich bang NLLB.
+- Mot dot loi (da thu lai/xoay khoa-model ben trong GeminiTranslator) chi chuyen RIENG phan do
+  sang NLLB, cac dot sau van thu Gemini. Chi bo han Gemini khi loi la cung (moi khoa bi tu
+  choi xac thuc) hoac nhieu dot lien tiep deu loi (mat mang).
+- Dot co phan NLLB do Gemini loi khong luu cache, de lan chay sau dich lai bang Gemini.
+"""
 
 from contextlib import ExitStack
 from dataclasses import replace
@@ -15,11 +25,16 @@ from pipeline.application.translation_glossary import mask_terms, parse_glossary
 from pipeline.domain.subtitle_types import SubtitleSegment
 from pipeline.export.subtitle_export import FORMAT_WRITERS
 from pipeline.infrastructure.gemini_translator import (
-    BATCH_SIZE,
+    SPLIT_MIN_LINES,
+    GeminiFormatError,
     GeminiTranslator,
+    plan_batches,
     resolve_gemini_api_keys,
 )
 from pipeline.infrastructure.nllb_translator import NLLBTranslator
+
+MAX_CONSECUTIVE_CLOUD_FAILURES = 2
+ERROR_LOG_CHARS = 220
 
 _LANGUAGE_ALIASES = {
     "zh-cn": "zh",
@@ -49,6 +64,56 @@ def normalize_language_code(language: str) -> str:
     return cleaned
 
 
+def _describe(exc: BaseException) -> str:
+    """Loai loi + message rut gon (vd. ma HTTP, ly do) de log biet Gemini loi gi."""
+    detail = " ".join(str(exc).split())
+    if len(detail) > ERROR_LOG_CHARS:
+        detail = detail[: ERROR_LOG_CHARS - 3] + "..."
+    return f"{type(exc).__name__}: {detail}" if detail else type(exc).__name__
+
+
+def _complete(rows, batch) -> bool:
+    return len(rows) == len(batch) and all(s.text.strip() for s in rows)
+
+
+def _cloud_translate(cloud, batch, previous, upcoming, offline, where, first=0):
+    """Dich 1 dot bang Gemini. Dot lon bi tra sai dinh dang/lech dong/bi cat thi chia doi va
+    dich tung nua bang Gemini; phan nao van loi moi dich RIENG phan do bang NLLB.
+    Tra ve (cac cau da dich, cac loi gap phai, so cau phai dich bang NLLB)."""
+    try:
+        context = (
+            {"previous": previous or None, "upcoming": upcoming or None}
+            if previous or upcoming
+            else {}
+        )
+        rows = cloud.translate(batch, **context)
+        if not _complete(rows, batch):
+            raise ValueError("Gemini trả thiếu câu.")
+        return rows, [], 0
+    except Exception as exc:
+        span = f"câu {first + 1}-{first + len(batch)}"
+        if isinstance(exc, GeminiFormatError) and len(batch) > SPLIT_MIN_LINES:
+            mid = len(batch) // 2
+            print(
+                f"[translate] Đợt {where} ({span}): {_describe(exc).rstrip('.')}. "
+                f"Chia đôi {mid} + {len(batch) - mid} câu, dịch lại bằng Gemini."
+            )
+            head = [s.text for s in batch[mid : mid + 2]]
+            left, left_errors, left_nllb = _cloud_translate(
+                cloud, batch[:mid], previous, head, offline, where, first
+            )
+            tail = [s.text for s in left[-2:]]
+            right, right_errors, right_nllb = _cloud_translate(
+                cloud, batch[mid:], tail, upcoming, offline, where, first + mid
+            )
+            return left + right, left_errors + right_errors, left_nllb + right_nllb
+        print(
+            f"[translate] Gemini lỗi ở đợt {where} ({span}): "
+            f"{_describe(exc).rstrip('.')}. Phần này dịch bằng NLLB."
+        )
+        return offline(batch), [exc], len(batch)
+
+
 def _translate_segments(
     sentences,
     source_language,
@@ -62,19 +127,34 @@ def _translate_segments(
     src = normalize_language_code(source_language)
     tgt = normalize_language_code(target_language)
     total = len(sentences)
+    spans = plan_batches([s.text for s in sentences])
+    count = len(spans)
     result = []
-    offline = None
+    nllb = None
+    failures = 0
     use_cloud = bool(resolve_gemini_api_keys())
     with ExitStack() as stack:
         cloud = stack.enter_context(GeminiTranslator(src, tgt)) if use_cloud else None
-        for offset in range(0, total, BATCH_SIZE):
-            batch = sentences[offset : offset + BATCH_SIZE]
+
+        def offline(batch):
+            nonlocal nllb
+            if nllb is None:
+                nllb = stack.enter_context(NLLBTranslator(src, tgt, "cpu"))
+            return nllb.translate(batch)
+
+        def progress(done, engine, completed=False):
+            if on_progress:
+                on_progress(done, total, engine, completed, batch=number, batches=count)
+
+        for number, (start, end) in enumerate(spans, 1):
+            batch = sentences[start:end]
             previous = [s.text for s in result[-2:]]
-            upcoming = [s.text for s in sentences[offset + BATCH_SIZE : offset + BATCH_SIZE + 2]]
+            upcoming = [s.text for s in sentences[end : end + 2]]
+            # v2: dot lon theo so cau + so ky tu, prompt van noi moi, JSON co id.
             digest = key(
-                "translation-batch-v1", identity, src, tgt, offset, batch, previous, upcoming
+                "translation-batch-v2", identity, src, tgt, start, batch, previous, upcoming
             )
-            name = f"translated-{offset // BATCH_SIZE + 1:03}.json"
+            name = f"translated-{number:03}.json"
             saved = cache.load(name, digest) if cache else None
             translated = None
             if saved:
@@ -86,39 +166,39 @@ def _translate_segments(
                     pass
             engine = "bộ nhớ đệm"
             if translated is None:
+                errors = []
                 if cloud:
                     engine = "Gemini"
-                    if on_progress:
-                        on_progress(offset, total, engine)
-                    try:
-                        context = (
-                            {"previous": previous or None, "upcoming": upcoming or None}
-                            if previous or upcoming
-                            else {}
+                    progress(start, engine)
+                    translated, errors, fallback = _cloud_translate(
+                        cloud, batch, previous, upcoming, offline, f"{number}/{count}", start
+                    )
+                    if errors:
+                        failures += 1
+                        engine = "NLLB offline" if fallback == len(batch) else "Gemini + NLLB"
+                        stop = any(getattr(e, "fatal", False) for e in errors) or (
+                            failures >= MAX_CONSECUTIVE_CLOUD_FAILURES
                         )
-                        translated = cloud.translate(batch, **context)
-                        if len(translated) != len(batch) or any(
-                            not s.text.strip() for s in translated
-                        ):
-                            raise ValueError("Gemini trả thiếu câu.")
-                    except Exception as exc:
-                        print(f"[translate] Gemini lỗi ({type(exc).__name__}), dùng NLLB.")
-                        cloud = None
-                        translated = None
+                        if stop:
+                            cloud = None
+                            print("[translate] Dừng gọi Gemini, các đợt còn lại dịch bằng NLLB.")
+                        elif number < count:
+                            print("[translate] Đợt sau vẫn dịch bằng Gemini.")
+                    else:
+                        failures = 0
                 if translated is None:
                     engine = "NLLB offline"
-                    if on_progress:
-                        on_progress(offset, total, engine)
-                    if offline is None:
-                        offline = stack.enter_context(NLLBTranslator(src, tgt, "cpu"))
-                    translated = offline.translate(batch)
-                if len(translated) != len(batch) or any(not s.text.strip() for s in translated):
+                    progress(start, engine)
+                    translated = offline(batch)
+                if not _complete(translated, batch):
                     raise ValueError("Bản dịch không có đủ câu.")
-                if cache:
+                # Dot co phan NLLB thay cho Gemini (do Gemini loi) khong luu: lan sau thu lai
+                # Gemini. Khong co khoa Gemini thi NLLB la lua chon chinh, van luu de resume.
+                degraded = bool(errors) or (use_cloud and engine == "NLLB offline")
+                if cache and not degraded:
                     cache.save(name, digest, translated)
             result.extend(translated)
-            if on_progress:
-                on_progress(len(result), total, engine, True)
+            progress(len(result), engine, True)
     return result
 
 

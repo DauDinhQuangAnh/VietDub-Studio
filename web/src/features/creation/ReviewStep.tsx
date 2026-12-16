@@ -3,6 +3,8 @@ import Spinner from "../../components/Spinner";
 import { findAnimationPreset } from "../../lib/subtitle_presets";
 import { languageName, RENDER_QUALITY_CHOICES, TRANSLATE_PRESETS } from "../../lib/job_options";
 
+import { hookOf, hookSummary } from "./hook";
+
 import type { CreationState } from "./useCreation";
 
 export default function ReviewStep({
@@ -12,7 +14,9 @@ export default function ReviewStep({
     CreationState,
     | "animationPresets"
     | "bgmFile"
+    | "canSubmit"
     | "createJob"
+    | "hookError"
     | "newPresetDesc"
     | "newPresetName"
     | "options"
@@ -34,7 +38,9 @@ export default function ReviewStep({
   const {
     animationPresets,
     bgmFile,
+    canSubmit,
     createJob,
+    hookError,
     newPresetDesc,
     newPresetName,
     options,
@@ -80,6 +86,17 @@ export default function ReviewStep({
             {options.source.trim_seconds
               ? ` · ${options.source.trim_seconds}s đầu`
               : " · toàn bộ video"}
+            {options.source.trim_end_seconds
+              ? ` · bỏ ${options.source.trim_end_seconds}s cuối (quảng cáo)`
+              : ""}
+          </p>
+        </ReviewCard>
+        <ReviewCard title="HOOK 3 GIÂY ĐẦU">
+          <p className="break-words font-medium">{hookSummary(hookOf(options))}</p>
+          <p className="text-xs text-ink-soft">
+            {hookSummary(hookOf(options)) === "Tắt"
+              ? "Giữ nguyên mở đầu gốc của video."
+              : "Dựng video nguồn mới cho lượt này, tệp gốc giữ nguyên, phụ đề và giọng cùng timeline."}
           </p>
         </ReviewCard>
         <ReviewCard title="GIỌNG ĐỌC">
@@ -204,6 +221,11 @@ export default function ReviewStep({
           Chưa có nguồn hợp lệ. Hãy quay lại Bước 1 để chọn tệp hoặc kiểm tra đường dẫn.
         </p>
       )}
+      {hookError && (
+        <p className="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:bg-amber-500/15 dark:text-amber-200">
+          {hookError} Hãy quay lại bước Hook 3 giây để hoàn tất.
+        </p>
+      )}
       {createJob.isError && (
         <p className="text-sm text-red-600 dark:text-rose-400">
           {createJob.error instanceof Error ? createJob.error.message : "Không tạo được tác vụ."}
@@ -211,7 +233,7 @@ export default function ReviewStep({
       )}
       <button
         className="btn-primary w-full justify-center py-3 text-lg"
-        disabled={!sourceValid || createJob.isPending}
+        disabled={!canSubmit || createJob.isPending}
         onClick={() => createJob.mutate()}
       >
         {createJob.isPending && <Spinner className="h-5 w-5" />}

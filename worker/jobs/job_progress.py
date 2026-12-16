@@ -8,6 +8,7 @@ React (web/) hien lai qua StageProgress.tsx.
 PIPELINE_STAGES: list[tuple[str, str]] = [
     ("starting", "Khởi động"),
     ("download", "Tải video"),
+    ("hook", "Dựng hook 3 giây"),
     ("extract_audio", "Tách âm thanh"),
     ("denoise", "Khử ồn"),
     ("transcribe", "Nhận diện lời nói"),

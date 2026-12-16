@@ -81,6 +81,7 @@ export const STATUS_LABELS: Record<string, string> = {
 export const PIPELINE_STEPS = [
   { key: "starting", label: "Khởi động" },
   { key: "download", label: "Tải video" },
+  { key: "hook", label: "Dựng hook 3 giây" },
   { key: "extract_audio", label: "Tách âm thanh" },
   { key: "denoise", label: "Khử ồn" },
   { key: "transcribe", label: "Nhận diện lời nói" },

@@ -7,6 +7,7 @@ export function downloadQuality(value?: string): Download["quality"] {
 }
 export const STEPS = [
   { key: "source", title: "Nguồn", desc: "Video và ngôn ngữ" },
+  { key: "hook", title: "Hook 3 giây", desc: "Giữ chân TikTok ngay giây đầu" },
   { key: "voice", title: "Giọng đọc", desc: "Âm thanh và người nói" },
   { key: "translate", title: "Dịch", desc: "Giọng điệu và ngữ cảnh" },
   { key: "subtitle", title: "Phụ đề", desc: "Kiểu dáng và cách hiển thị" },
@@ -103,6 +104,11 @@ export function hydrateOptions(loaded: JobOptions) {
       mode: "inbox",
       privacy_level: "SELF_ONLY",
       auto_publish: false,
+    },
+    // Cau hinh cu chua co nhom `hook` -> mac dinh tat (tuong thich nguoc).
+    hook: {
+      ...defaults.hook!,
+      ...(loaded.hook ?? {}),
     },
   };
   if (String(merged.subtitle.style.animation) === "pop_scale")

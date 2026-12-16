@@ -217,6 +217,11 @@ KEEP_ORIGINAL_VOLUME = 0.3
 
 # Chuoi mastering chuan phat song cho giong doc: cat um tram 75Hz, am than
 # giong 220Hz, ro chi tiet 3.2kHz, nen dong deu + chuan hoa -14 LUFS (YouTube/TikTok).
+# Tran limiter cuoi truoc khi ma hoa AAC: 0.88 (~-1.1 dBFS) chua du khoang cho AAC vot dinh.
+# `level=disabled` BAT BUOC: mac dinh alimiter tu khuech dai dau ra ve 0 dBFS (auto level, nhan
+# 1/limit), nen chi ha `limit` thi peak sau AAC van cham 0.0 dB (do that bang ffmpeg 8.1).
+FINAL_LIMITER = "alimiter=limit=0.88:attack=5:release=50:level=disabled"
+
 BROADCAST_VOICE_FILTER = (
     "highpass=f=75,"
     "equalizer=f=220:width_type=o:width=1.2:g=1.5,"
@@ -320,7 +325,7 @@ def _build_mux_command(
 
         filter_steps.append(
             f"{''.join(mix_inputs)}amix=inputs={len(mix_inputs)}:duration=first:"
-            "normalize=0,alimiter=limit=0.95[aout]"
+            f"normalize=0,{FINAL_LIMITER}[aout]"
         )
         return [
             *base,
@@ -361,14 +366,14 @@ def _build_mux_command(
                 f"[1:a:0]{dub_chain},asplit=2[sc][dub];"
                 f"[0:a:0]volume={original_volume}[bg];"
                 f"[bg][sc]sidechaincompress=threshold=0.05:ratio=3:attack=50:release=380:knee=5[duck];"
-                f"[duck][dub]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.95[aout]"
+                f"[duck][dub]amix=inputs=2:duration=longest:normalize=0,{FINAL_LIMITER}[aout]"
             )
             audio_args = ["-filter_complex", filter_complex, "-map", "0:v:0", "-map", "[aout]"]
         else:
             filter_complex = (
                 f"[1:a:0]{dub_chain}[dub];"
                 f"[0:a:0]volume={original_volume}[bg];"
-                f"[bg][dub]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.95[aout]"
+                f"[bg][dub]amix=inputs=2:duration=longest:normalize=0,{FINAL_LIMITER}[aout]"
             )
             audio_args = ["-filter_complex", filter_complex, "-map", "0:v:0", "-map", "[aout]"]
         return [

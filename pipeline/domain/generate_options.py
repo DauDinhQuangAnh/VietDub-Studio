@@ -51,6 +51,8 @@ def render():
                 "uppercase",
                 "filename",
                 "stored_name",
+                "hook",
+                "trim_end_seconds",
             }
             t = ts_type(field)
             if key in ("input_mode", "download") or name == "Meta":

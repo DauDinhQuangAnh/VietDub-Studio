@@ -14,9 +14,11 @@ Neu thieu key hoac API loi, application/translate.py TU DONG fallback ve NLLB
 local - tinh nang dich khong bao gio phu thuoc cung vao Gemini.
 """
 
+import hashlib
 import json
 import os
 import re
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -31,11 +33,29 @@ FALLBACK_GEMINI_MODELS = (
     "gemini-3.1-flash-lite-preview",
     "gemini-2.5-flash-lite",
 )
-# So cau moi request: du lon de giu ngu canh + du nho de khong bi cat/loi JSON
-BATCH_SIZE = 20
+# Dot dich lon: phan lon video TikTok/Shorts (<= ~100 cau, 6-7 phut) chi ton 1 request va giu
+# tron ngu canh ca video. Gioi han ky tu dau vao giu dau ra JSON khong bi cat. Doi qua env
+# GEMINI_BATCH_SIZE / GEMINI_BATCH_CHARS.
+BATCH_SIZE = 100
+BATCH_CHARS = 12000
+# Dot lon hon nguong nay bi Gemini tra sai dinh dang/thieu dong thi chia doi ngay thay vi
+# goi lai ca dot (xem translation_workflow).
+SPLIT_MIN_LINES = 25
 MAX_ATTEMPTS = 3
 RETRY_BACKOFF_SECONDS = 2.0
 REQUEST_TIMEOUT_SECONDS = 25
+# Dot 100 cau can sinh ~5-6 nghin token: noi rong thoi gian cho theo so cau.
+TIMEOUT_PER_LINE_SECONDS = 0.5
+ERROR_DETAIL_CHARS = 160
+VI_WORDS_PER_SEC = 4.2
+TRANSLATION_SCHEMA = {
+    "type": "ARRAY",
+    "items": {
+        "type": "OBJECT",
+        "properties": {"id": {"type": "INTEGER"}, "text": {"type": "STRING"}},
+        "required": ["id", "text"],
+    },
+}
 
 # Ten ngon ngu day du cho prompt - LLM hieu ten tieng Anh chinh xac hon ma
 # ISO 2 chu cai tran (vd. "vi" de nham voi ten bien). Ngon ngu nguon la ket
@@ -89,12 +109,138 @@ def resolve_gemini_api_keys(primary_key: str | None = None) -> list[str]:
     return unique
 
 
+class GeminiError(RuntimeError):
+    """Gemini khong tra ket qua sau khi da thu het luot cua 1 yeu cau.
+
+    `fatal=True`: moi khoa deu bi tu choi xac thuc hoac khong con model nao dung duoc ->
+    goi tiep cung vo ich. Con lai la loi tam thoi/rieng le cua yeu cau nay.
+    """
+
+    def __init__(self, message: str, *, fatal: bool = False):
+        super().__init__(message)
+        self.fatal = fatal
+
+
+class GeminiFormatError(GeminiError):
+    """Dot lon bi tra sai dinh dang/lech so dong/bi cat: nen chia nho roi dich lai."""
+
+
+def _env_int(name: str, default: int, low: int, high: int) -> int:
+    try:
+        value = int(os.environ.get(name, "").strip() or default)
+    except ValueError:
+        value = default
+    return min(high, max(low, value))
+
+
+def batch_limits() -> tuple[int, int]:
+    """(so cau toi da, so ky tu dau vao toi da) cua 1 dot dich Gemini."""
+    return (
+        _env_int("GEMINI_BATCH_SIZE", BATCH_SIZE, 1, 400),
+        _env_int("GEMINI_BATCH_CHARS", BATCH_CHARS, 500, 60000),
+    )
+
+
+def _greedy_batches(texts: list[str], max_lines: int, max_chars: int) -> list[tuple[int, int]]:
+    spans: list[tuple[int, int]] = []
+    start = chars = 0
+    for i, text in enumerate(texts):
+        if i > start and (i - start >= max_lines or chars + len(text) > max_chars):
+            spans.append((start, i))
+            start, chars = i, 0
+        chars += len(text)
+    if start < len(texts):
+        spans.append((start, len(texts)))
+    return spans
+
+
+def plan_batches(
+    texts: list[str], max_lines: int | None = None, max_chars: int | None = None
+) -> list[tuple[int, int]]:
+    """Chia cac cau thanh dot lien tiep (start, end): moi dot <= max_lines cau va <= max_chars
+    ky tu (1 cau dai hon gioi han van thanh 1 dot rieng). So dot la toi thieu, so cau giua
+    cac dot duoc can bang de dot cuoi khong con lai vai cau thieu ngu canh."""
+    default_lines, default_chars = batch_limits()
+    max_lines = max_lines or default_lines
+    max_chars = max_chars or default_chars
+    spans = _greedy_batches(texts, max_lines, max_chars)
+    if len(spans) > 1:
+        even = _greedy_batches(texts, min(max_lines, -(-len(texts) // len(spans))), max_chars)
+        if len(even) == len(spans):
+            spans = even
+    return spans
+
+
+def request_timeout(lines: int) -> float:
+    return REQUEST_TIMEOUT_SECONDS + TIMEOUT_PER_LINE_SECONDS * max(0, lines)
+
+
+def _short(text: object, limit: int = ERROR_DETAIL_CHARS) -> str:
+    cleaned = " ".join(str(text).split())
+    if not cleaned and isinstance(text, BaseException):
+        cleaned = type(text).__name__
+    return cleaned if len(cleaned) <= limit else cleaned[: limit - 3] + "..."
+
+
+def _http_detail(exc: urllib.error.HTTPError) -> str:
+    """Message rut gon tu than loi JSON cua Gemini (khong bao gio chua khoa API)."""
+    try:
+        body = exc.read().decode("utf-8", "replace")
+    except Exception:
+        return ""
+    try:
+        message = json.loads(body)["error"]["message"]
+    except (ValueError, KeyError, TypeError):
+        message = body
+    return _short(message) if str(message).strip() else ""
+
+
+# Cap (khoa, model) vua tra HTTP 429 (het quota) duoc cho nghi trong tien trinh nay: dot dich
+# sau, cau hook va phien am di thang sang cap con quota thay vi ton them 429 o model chinh.
+# Chi cap bi 429 moi nghi: khoa khac chua 429 van dung model do binh thuong.
+QUOTA_COOLDOWN_SECONDS = 600.0
+_quota_until: dict[tuple[str, str], float] = {}
+_quota_lock = threading.Lock()
+
+
+def _key_id(key: str) -> str:
+    # Khong giu khoa that lam khoa dict (tranh lo khi debug/in trang thai).
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
+
+
+def mark_quota_exhausted(key: str, model: str, seconds: float | None = None) -> None:
+    """Ghi nhan cap (khoa, model) vua bi 429; nghi QUOTA_COOLDOWN_SECONDS."""
+    until = time.monotonic() + (QUOTA_COOLDOWN_SECONDS if seconds is None else seconds)
+    with _quota_lock:
+        _quota_until[(_key_id(key), model)] = until
+
+
+def quota_cooling(key: str, model: str) -> bool:
+    with _quota_lock:
+        until = _quota_until.get((_key_id(key), model))
+        if until is None:
+            return False
+        if time.monotonic() >= until:
+            del _quota_until[(_key_id(key), model)]
+            return False
+        return True
+
+
+def reset_quota_cooldowns() -> None:
+    with _quota_lock:
+        _quota_until.clear()
+
+
 def iter_gemini_key_model_pairs(
     keys: list[str], primary_model: str, fallback_models: tuple[str, ...] = FALLBACK_GEMINI_MODELS
 ) -> list[tuple[str, str]]:
-    """Uu tien giu model chinh tren key du phong truoc khi ha sang model lite."""
+    """Uu tien giu model chinh tren key du phong truoc khi ha sang model lite.
+
+    Cap dang nghi vi 429 xuong cuoi danh sach (van giu thu tu con lai); neu moi cap deu dang
+    nghi thi thu tu khong doi - van thu con hon bo Gemini."""
     models = [primary_model, *[m for m in fallback_models if m != primary_model]]
-    return [(k, m) for m in models for k in keys]
+    pairs = [(k, m) for m in models for k in keys]
+    return sorted(pairs, key=lambda pair: quota_cooling(*pair))
 
 
 def _language_name(code: str) -> str:
@@ -109,69 +255,69 @@ def _build_prompt(
     next_context: list[str] | None = None,
     segment_durations: list[float] | None = None,
 ) -> str:
-    lines_json = json.dumps(texts, ensure_ascii=False)
+    vietnamese = target_language == "vi"
+    items: list[dict] = []
+    for i, text in enumerate(texts):
+        item: dict = {"id": i, "text": text}
+        if vietnamese and segment_durations and i < len(segment_durations):
+            item["words"] = max(4, round(max(0.8, segment_durations[i]) * VI_WORDS_PER_SEC))
+        items.append(item)
     context_block = ""
     if prev_context:
         prev_lines = "\n".join(f"  - {line}" for line in prev_context)
         context_block += (
-            "\nPreviously translated lines (READ-ONLY context for seamless flow, "
-            f"DO NOT include in output):\n{prev_lines}\n"
+            "\nPreviously translated lines (read-only context for a seamless flow, "
+            f"do not include in the output):\n{prev_lines}\n"
         )
     if next_context:
         next_lines = "\n".join(f"  - {line}" for line in next_context)
         context_block += (
-            "\nUpcoming source lines (READ-ONLY context for continuity, "
-            f"DO NOT include in output):\n{next_lines}\n"
+            "\nUpcoming source lines (read-only context for continuity, "
+            f"do not include in the output):\n{next_lines}\n"
         )
-    timing_block = ""
-    if segment_durations and target_language == "vi":
-        budgets = [
-            f"#{i + 1}:~{max(4, round(max(0.8, dur) * 4.2))}w ({max(0.8, dur):.1f}s)"
-            for i, dur in enumerate(segment_durations)
-        ]
-        timing_block = (
-            "\nIsochronous Dubbing Pacing Rule:\n"
-            "- Use the spoken word budgets (~4.2 Vietnamese words/sec) as a soft pacing guide "
-            "so the dub matches the original speaker's rhythm naturally without rushing or "
-            "over-compressing.\n"
-            "- NEVER drop key facts, numbers, or proper nouns (e.g. 'Đài Loan', 'Mỹ', 'NVIDIA', "
-            "'TSMC') to hit a word count, and ALWAYS include natural Vietnamese punctuation "
-            "('.', '?', '!', ',') in every line for expressive TTS phrasing.\n"
-            f"- Soft word targets: {', '.join(budgets)}\n"
+    style_block = ""
+    if vietnamese:
+        style_block = (
+            "- Sound like a real Vietnamese reviewer telling the story on camera: natural, "
+            "engaging, short and punchy spoken Vietnamese. Avoid translationese and stiff "
+            "word-for-word structures such as 'bởi vì việc...', 'tôi cảm thấy như tôi đang...', "
+            "'đưa chúng ra', 'những cái mới hoàn toàn', and empty fillers such as 'thực sự mà "
+            "nói', 'về cơ bản mà nói'.\n"
         )
+        if segment_durations:
+            style_block += (
+                "- Pacing: each input item has a soft 'words' target (about 4.2 Vietnamese words "
+                "per second of the original line). Stay close to it so the dub keeps the "
+                "speaker's rhythm, but never drop facts, numbers or names to hit it.\n"
+            )
     return (
-        "You are an elite Vietnamese tech/finance video scriptwriter and dubbing translator. "
-        f"Translate the following subtitle lines from {_language_name(source_language)} to "
+        "You are a professional dubbing scriptwriter. Translate the subtitle lines of ONE "
+        f"video from {_language_name(source_language)} to "
         f"{_language_name(target_language)}.\n"
-        "Storytelling & Continuity Rules:\n"
-        "- The lines form ONE continuous spoken script. Keep narrative momentum, smooth "
-        "transitions, consistent pronouns, and engaging YouTube/TikTok tech-reviewer tone.\n"
-        "- Make every line punchy, natural spoken Vietnamese (cut stiff filler words like "
-        "'thực sự mà nói', 'về cơ bản mà nói', 'có thể nói rằng') and AVOID stiff Chinese "
-        "word-for-word calques (e.g., use 'mô hình ngôn ngữ lớn' or 'LLM' instead of "
-        "'mô hình lớn', 'tệp tin' or 'file' naturally, 'buổi công bố kết quả kinh doanh' instead "
-        "of 'họp pháp nhân', 'cổ phiếu nhóm ngành' instead of 'cổ phiếu khái niệm', 'nút thắt cổ "
-        "chai' instead of 'cuộc đua nghẽn xe', 'chao đảo mạnh' instead of 'chao đảo động đất', "
-        "'kỷ nguyên AI' instead of 'kỷ đại AI').\n"
-        "- Preserve Chinese currency/number scale accurately (e.g., '两万' in Chinese = '20 nghìn "
-        "tệ' or '2 vạn tệ', NEVER mistranslate as '20 triệu').\n"
-        "- Repair obvious ASR homophone/transcription errors from context (e.g. 'AI以御' -> "
-        "'AI Agent', 'CodaX' -> 'Codex', '揮達/英偉達' -> 'NVIDIA', '集體電路/機體電路' -> "
-        "'mạch tích hợp', '六成' -> '60%', '好了/總之' -> 'Tóm lại', 'Maya 300' -> 'Maia 300', "
-        "fix stray commas in numbers like '73, tỷ' -> '73 tỷ').\n"
-        "- End each complete spoken sentence with proper terminal punctuation ('.', '?', '!'); "
-        "do NOT leave unnecessary trailing commas or dangling words at the end of a segment.\n"
-        "- For AI & semiconductor terms, use crisp domain terminology ('tính toán đa dụng', "
-        "'đế chip tính toán', 'mạch tích hợp chuyên dụng', 'tiến trình 3nm'). NEVER add bilingual "
-        "parentheticals like 'X (English Term)' because the text will be read aloud by TTS. Keep "
-        "universally used acronyms & brand names (AI, ASIC, GPU, CPU, TPU, API, LLM, HBM4, TSMC, "
-        "NVIDIA, Broadcom, Marvell, MediaTek, NRE, Turnkey, Silicon IP) clean and intact.\n"
-        "- Do not merge, split, add or drop lines.\n"
+        "The lines form ONE continuous spoken script (for example a tech review, an "
+        "experiment, a DIY build or everyday life). Understand each line in the context of the "
+        "whole script, then write it the way a native speaker would say it out loud.\n"
+        "Style:\n"
+        f"{style_block}"
+        "- Keep the same forms of address and pronouns for each person throughout the video "
+        "(for Vietnamese: tôi / chúng tôi / bạn / anh ấy...).\n"
+        "- End every line with natural punctuation ('.', '?', '!', ','); no dangling words.\n"
+        "Accuracy:\n"
+        "- Keep every fact, number, unit, brand, product and meme name exactly as in the "
+        "source. Convert number scales exactly (for example Chinese 万 = 10,000, 亿 = "
+        "100,000,000).\n"
+        "- Never invent technical terms, product names or claims that are not in the source. "
+        "Only fix a word when it is an obvious speech-recognition error AND the correct word is "
+        "clear from this script itself; otherwise translate what is there.\n"
+        "- Keep well-known acronyms and brand names as written. Never add bilingual notes or "
+        "parentheses: the text is read aloud by text-to-speech.\n"
+        "Format:\n"
+        "- One output item per input item, with the same 'id'. Never merge, split, add or "
+        "drop lines.\n"
         f"{context_block}"
-        f"{timing_block}"
-        "Return ONLY a JSON array of translated strings with exactly "
-        f"{len(texts)} elements, in the same order as the input.\n"
-        f"Input lines (JSON array):\n{lines_json}"
+        f"Return ONLY a JSON array of exactly {len(texts)} objects "
+        '{"id": <input id>, "text": "<translation>"} in the same order as the input.\n'
+        f"Input lines (JSON array):\n{json.dumps(items, ensure_ascii=False)}"
     )
 
 
@@ -194,8 +340,15 @@ class GeminiTranslator:
             raise ValueError("Chưa cấu hình GEMINI_API_KEY (xem .env.example)")
         self._api_key = self._api_keys[0]
         self._model = model or os.environ.get("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)
+        self._primary_model = self._model
+        # Chi loai vinh vien khoa bi tu choi xac thuc va model khong ton tai (404); loi tam
+        # thoi cua 1 yeu cau khong anh huong diem bat dau cua yeu cau sau.
+        self._dead_keys: set[str] = set()
+        self._dead_models: set[str] = set()
+        self._quota_notice = False
         self._source_language = source_language
         self._target_language = target_language
+        self._timeout: float = REQUEST_TIMEOUT_SECONDS
 
     def __enter__(self) -> "GeminiTranslator":
         return self
@@ -206,11 +359,14 @@ class GeminiTranslator:
     def translate(
         self, segments: list[SubtitleSegment], *, previous=None, upcoming=None
     ) -> list[SubtitleSegment]:
+        """Dich theo dot lon (`plan_batches`): video ngan chi ton 1 request. Dot lon hon
+        SPLIT_MIN_LINES bi tra sai dinh dang thi nem GeminiFormatError ngay (khong goi lai ca
+        dot) de nguoi goi chia doi."""
         translated: list[SubtitleSegment] = []
-        for offset in range(0, len(segments), BATCH_SIZE):
-            batch = segments[offset : offset + BATCH_SIZE]
+        for start, end in plan_batches([seg.text for seg in segments]):
+            batch = segments[start:end]
             prev_ctx = [seg.text for seg in translated[-2:]] if translated else previous
-            next_slice = segments[offset + BATCH_SIZE : offset + BATCH_SIZE + 2]
+            next_slice = segments[end : end + 2]
             next_ctx = [seg.text for seg in next_slice] if next_slice else upcoming
             batch_durs = [max(0.8, seg.end - seg.start) for seg in batch]
             texts = self._translate_batch(
@@ -240,52 +396,142 @@ class GeminiTranslator:
             next_context=next_context,
             segment_durations=segment_durations,
         )
-        # Budget applies to all keys and models together, including HTTP errors.
+        return self._generate(
+            prompt,
+            lambda raw: _parse_batch_response(raw, expected_count=len(texts)),
+            timeout=request_timeout(len(texts)),
+            split_on_format_error=len(texts) > SPLIT_MIN_LINES,
+        )
+
+    def write_hook(
+        self,
+        script_lines: list[str],
+        max_words: int,
+        *,
+        window_sec: float,
+        replace_line: str | None = None,
+        teaser_lines: list[str] | None = None,
+    ) -> str:
+        """Viet 1 cau hook mo dau (0:00-0:03) trung thuc voi noi dung video."""
+        prompt = _build_hook_prompt(
+            script_lines,
+            self._target_language,
+            max_words,
+            window_sec=window_sec,
+            replace_line=replace_line,
+            teaser_lines=teaser_lines,
+        )
+        return self._generate(
+            prompt,
+            lambda raw: _parse_hook_response(raw, max_words),
+            response_schema={"type": "STRING"},
+            temperature=HOOK_TEMPERATURE,
+            action="viết câu hook",
+        )
+
+    def _generate(
+        self,
+        prompt: str,
+        parse,
+        *,
+        response_schema: dict | None = None,
+        temperature: float | None = None,
+        action: str = "dịch",
+        timeout: float | None = None,
+        split_on_format_error: bool = False,
+    ):
+        # Budget applies to all keys and models together, including HTTP errors. Moi yeu cau
+        # bat dau lai tu model chinh (khoa dang dung truoc), bo khoa/model da hong vinh vien.
+        self._timeout = timeout or REQUEST_TIMEOUT_SECONDS
         keys = [self._api_key, *[k for k in self._api_keys if k != self._api_key]]
-        pairs = iter_gemini_key_model_pairs(keys, self._model)
-        reason = "Phản hồi không hợp lệ"
-        for attempt in range(1, MAX_ATTEMPTS + 1):
+        pairs = [
+            (k, m)
+            for k, m in iter_gemini_key_model_pairs(keys, self._primary_model)
+            if k not in self._dead_keys and m not in self._dead_models
+        ]
+        if (
+            pairs
+            and pairs[0][1] != self._primary_model
+            and self._primary_model not in self._dead_models
+            and not self._quota_notice
+        ):
+            self._quota_notice = True
+            print(
+                f"[translate] {self._primary_model} vừa hết quota (HTTP 429) trên mọi khóa, "
+                f"dùng {pairs[0][1]} trong {QUOTA_COOLDOWN_SECONDS / 60:.0f} phút tới."
+            )
+        reason = "Không còn khóa hoặc model Gemini dùng được"
+        attempt = 0
+        extra = {}
+        if response_schema is not None:
+            extra["response_schema"] = response_schema
+        if temperature is not None:
+            extra["temperature"] = temperature
+        while pairs and attempt < MAX_ATTEMPTS:
+            attempt += 1
             self._api_key, self._model = pairs.pop(0)
             prefer_other_model = True
             try:
-                raw = self._call_api(prompt)
-                return _parse_batch_response(raw, expected_count=len(texts))
+                raw = self._call_api(prompt, **extra)
+                return parse(raw)
             except urllib.error.HTTPError as exc:
-                reason = f"HTTP {exc.code}"
-                if exc.code in (401, 403, 429):
+                detail = _http_detail(exc)
+                reason = f"HTTP {exc.code}" + (f": {detail}" if detail else "")
+                auth_rejected = exc.code in (401, 403) or (
+                    exc.code == 400 and "api key" in detail.lower()
+                )
+                if auth_rejected or exc.code == 429:
                     prefer_other_model = False
-                    if exc.code in (401, 403):
+                    if exc.code == 429:
+                        mark_quota_exhausted(self._api_key, self._model)
+                    if auth_rejected:
+                        self._dead_keys.add(self._api_key)
                         pairs = [pair for pair in pairs if pair[0] != self._api_key]
                 elif exc.code == 404:
+                    self._dead_models.add(self._model)
                     pairs = [pair for pair in pairs if pair[1] != self._model]
                 elif exc.code < 500 and exc.code != 408:
                     break
             except (TimeoutError, urllib.error.URLError, OSError) as exc:
+                cause = getattr(exc, "reason", exc)
                 reason = (
                     "Quá thời gian chờ"
-                    if isinstance(getattr(exc, "reason", exc), TimeoutError)
-                    else "Lỗi kết nối"
+                    if isinstance(cause, TimeoutError)
+                    else f"Lỗi kết nối ({_short(cause)})"
                 )
-            except (KeyError, IndexError, ValueError, TypeError):
-                reason = "Phản hồi sai định dạng"
+            except (KeyError, IndexError, ValueError, TypeError) as exc:
+                reason = f"Phản hồi sai định dạng ({_short(exc)})"
+                if split_on_format_error:
+                    # Dot lon tra sai/thieu dong/bi cat: goi lai nguyen dot ton them request
+                    # ma de sai tiep; chia doi de moi nua ngan va de khop hon.
+                    raise GeminiFormatError(
+                        f"Gemini {action} sai định dạng ({_short(exc)})."
+                    ) from exc
             if prefer_other_model:
                 pairs.sort(key=lambda pair: pair[1] == self._model)
-            if not pairs:
-                break
-            if attempt < MAX_ATTEMPTS:
+            if pairs and attempt < MAX_ATTEMPTS:
                 tag = "dự phòng" if pairs[0][0] != self._api_keys[0] else "chính"
                 print(
                     f"[translate] {reason}. Thử {attempt + 1}/{MAX_ATTEMPTS} "
                     f"với {pairs[0][1]} (khóa {tag})."
                 )
                 time.sleep(RETRY_BACKOFF_SECONDS)
-        raise RuntimeError(f"Gemini không dịch được sau {attempt} lần thử ({reason}).")
+        usable_keys = [k for k in self._api_keys if k not in self._dead_keys]
+        fatal = not usable_keys or all(
+            m in self._dead_models
+            for _, m in iter_gemini_key_model_pairs(usable_keys, self._primary_model)
+        )
+        raise GeminiError(
+            f"Gemini không {action} được sau {attempt} lần thử ({reason}).", fatal=fatal
+        )
 
-    def _call_api(self, prompt: str) -> str:
+    def _call_api(
+        self, prompt: str, response_schema: dict | None = None, temperature: float = 0.2
+    ) -> str:
         gen_config: dict[str, object] = {
             "response_mime_type": "application/json",
-            "response_schema": {"type": "ARRAY", "items": {"type": "STRING"}},
-            "temperature": 0.2,
+            "response_schema": response_schema or TRANSLATION_SCHEMA,
+            "temperature": temperature,
         }
         if "gemini-3" in self._model.lower():
             gen_config["thinkingConfig"] = {"thinkingLevel": "minimal"}
@@ -301,12 +547,128 @@ class GeminiTranslator:
             headers={"Content-Type": "application/json", "x-goog-api-key": self._api_key},
             method="POST",
         )
-        with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
+        with urllib.request.urlopen(request, timeout=self._timeout) as response:
             payload = json.loads(response.read().decode("utf-8"))
         return payload["candidates"][0]["content"]["parts"][0]["text"]
 
 
+HOOK_TEMPERATURE = 0.7
+HOOK_CONTEXT_LINES = 40
+HOOK_CONTEXT_CHARS = 3500
+HOOK_WORD_TOLERANCE = 2
+# Tinh than cac hook thang lon cua kenh - chi la khuon, KHONG duoc chep nguyen van.
+HOOK_PATTERNS_VI = (
+    "Vì quá lười [làm việc gì đó]... [giải pháp có thật trong video]",
+    "Đừng [làm việc quen thuộc] kiểu này nữa...",
+    "Tưởng [điều ai cũng nghĩ], ai ngờ [điều video chứng minh]...",
+)
+
+
+def _build_hook_prompt(
+    script_lines: list[str],
+    target_language: str,
+    max_words: int,
+    *,
+    window_sec: float,
+    replace_line: str | None = None,
+    teaser_lines: list[str] | None = None,
+) -> str:
+    lines: list[str] = []
+    used = 0
+    for line in script_lines[:HOOK_CONTEXT_LINES]:
+        text = " ".join(str(line).split())
+        if not text:
+            continue
+        used += len(text)
+        if used > HOOK_CONTEXT_CHARS:
+            break
+        lines.append(f"  - {text}")
+    script_block = "\n".join(lines) or "  - (không có lời thoại)"
+    patterns = "\n".join(f"  * {p}" for p in HOOK_PATTERNS_VI)
+    situation = ""
+    if teaser_lines:
+        focus = "\n".join(f"  - {' '.join(str(t).split())}" for t in teaser_lines[:6])
+        situation += (
+            "\nThe hook is read over a teaser clip that shows the finished result in action. "
+            "What is said around that moment (READ-ONLY):\n"
+            f"{focus}\n"
+            "Make viewers want to keep watching to see how this result is achieved.\n"
+        )
+    if replace_line:
+        situation += (
+            "\nThe hook REPLACES the current first line of the dub (keep its core meaning, "
+            f"but turn it into a hook): {' '.join(replace_line.split())}\n"
+        )
+    return (
+        "You are a top TikTok hook copywriter for a Vietnamese tech/product review channel. "
+        f"Write ONE opening hook line in {_language_name(target_language)} that a male voice "
+        f"reads aloud in the first {window_sec:.1f} seconds (0:00-0:0{int(round(window_sec))}) "
+        "of the video.\n"
+        "Rules:\n"
+        f"- At most {max_words} words (each Vietnamese syllable counts as one word), one short "
+        "spoken sentence, so it is read completely inside that window at +8% speed.\n"
+        "- Hit the viewer's pain point or curiosity in the very first words. Spirit of the "
+        "channel's best hooks (templates only, NEVER copy them literally, and skip any template "
+        f"that does not truthfully fit this video):\n{patterns}\n"
+        "- 100% truthful to the transcript: only mention products, results, numbers and claims "
+        "that the transcript explicitly contains. Never invent numbers, durations, prices, "
+        "brands or outcomes. No fake urgency, no exaggerated superlatives.\n"
+        "- Natural spoken Vietnamese, end with '...', '!' or '?'. No emojis, hashtags, quotes "
+        "or bilingual parentheses because the line is read by TTS.\n"
+        f"{situation}"
+        f"\nVideo transcript, already translated (READ-ONLY context):\n{script_block}\n"
+        "Return ONLY the hook line as a JSON string."
+    )
+
+
+def _parse_hook_response(raw: str, max_words: int) -> str:
+    cleaned = raw.strip()
+    if cleaned.startswith("```"):
+        cleaned = cleaned.split("\n", 1)[1] if "\n" in cleaned else cleaned
+        cleaned = cleaned.rsplit("```", 1)[0].strip()
+    try:
+        parsed = json.loads(cleaned)
+    except ValueError:
+        parsed = cleaned
+    if isinstance(parsed, list):
+        parsed = next((item for item in parsed if isinstance(item, str)), "")
+    if not isinstance(parsed, str):
+        raise ValueError("Câu hook sai định dạng.")
+    text = " ".join(parsed.split()).strip(" \"'“”‘’")
+    if not text:
+        raise ValueError("Câu hook trống.")
+    words = len(text.split())
+    if words > max_words + HOOK_WORD_TOLERANCE:
+        raise ValueError(f"Câu hook dài {words} từ, vượt giới hạn {max_words} từ.")
+    return text
+
+
+def generate_verbal_hook(
+    script_lines: list[str],
+    target_language: str,
+    max_words: int,
+    *,
+    window_sec: float,
+    replace_line: str | None = None,
+    teaser_lines: list[str] | None = None,
+) -> str | None:
+    """Viet cau hook bang Gemini; None neu chua cau hinh khoa (nguoi goi giu cau goc)."""
+    if not resolve_gemini_api_keys():
+        print("[hook] Chưa có GEMINI_API_KEY, bỏ qua câu hook tự động.")
+        return None
+    with GeminiTranslator("auto", target_language) as translator:
+        return translator.write_hook(
+            script_lines,
+            max_words,
+            window_sec=window_sec,
+            replace_line=replace_line,
+            teaser_lines=teaser_lines,
+        )
+
+
 def _parse_batch_response(raw: str, expected_count: int) -> list[str]:
+    """Doc ket qua dich. Dang chuan: [{"id": i, "text": "..."}], ghep theo id (du dung
+    expected_count id khac nhau trong [0, n)). Van nhan {"items": [...]} va mang chuoi cu."""
     cleaned = raw.strip()
     if cleaned.startswith("```"):
         cleaned = cleaned.split("\n", 1)[1] if "\n" in cleaned else cleaned
@@ -314,6 +676,20 @@ def _parse_batch_response(raw: str, expected_count: int) -> list[str]:
             cleaned = cleaned.rsplit("```", 1)[0]
         cleaned = cleaned.strip()
     parsed = json.loads(cleaned)
+    if isinstance(parsed, dict) and isinstance(parsed.get("items"), list):
+        parsed = parsed["items"]
+    if isinstance(parsed, list) and parsed and all(isinstance(item, dict) for item in parsed):
+        by_id: dict[int, object] = {}
+        for item in parsed:
+            idx = item.get("id")
+            if isinstance(idx, str) and idx.strip().isdigit():
+                idx = int(idx)
+            if type(idx) is not int or not 0 <= idx < expected_count or idx in by_id:
+                raise ValueError(f"Gemini trả id câu sai hoặc trùng ({_short(idx)}).")
+            by_id[idx] = item.get("text")
+        if len(by_id) != expected_count:
+            raise ValueError(f"Gemini trả về {len(by_id)} câu, cần đúng {expected_count}")
+        parsed = [by_id[i] for i in range(expected_count)]
     if not isinstance(parsed, list) or len(parsed) != expected_count:
         raise ValueError(
             f"Gemini trả về {len(parsed) if isinstance(parsed, list) else 'không phải mảng'} "
@@ -615,6 +991,10 @@ def extract_dynamic_pronunciations(
                     for k, v in parsed.items()
                     if str(k).strip() and str(v).strip()
                 }
+        except urllib.error.HTTPError as exc:
+            if exc.code == 429:
+                mark_quota_exhausted(key, cand_model)
+            continue
         except Exception:
             continue
     return {}

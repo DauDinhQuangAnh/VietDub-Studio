@@ -24,6 +24,7 @@ JOB_LOGS_FILENAME = "job_logs.jsonl"
 STAGE_LABELS_VI: dict[str, str] = {
     "starting": "Khởi động",
     "download": "Tải video",
+    "hook": "Dựng hook 3 giây",
     "extract_audio": "Tách âm thanh",
     "denoise": "Khử ồn",
     "transcribe": "Nhận diện lời nói",
@@ -167,7 +168,7 @@ def read_job_logs(job_dir: Path, limit: int = 400) -> dict:
 
 def _classify_level(line: str) -> str:
     lower = line.lower()
-    if "thất bại" in lower or "error" in lower or "lỗi" in lower:
+    if "thất bại" in lower or "error" in lower or "lỗi" in lower or "cảnh báo" in lower:
         return "warn"
     if "hoàn tất" in lower or "thành công" in lower or "score=" in lower:
         return "success"

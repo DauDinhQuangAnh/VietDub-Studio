@@ -75,6 +75,14 @@ class JobConfigSummaryOut(BaseModel):
     render_quality: str = "balanced"
     tiktok_auto_publish: bool = False
     tiktok_mode: str | None = None
+    trim_end_seconds: float | None = None
+    hook_trim_leading_silence: bool = False
+    hook_teaser_mode: str = "off"
+    hook_teaser_duration_sec: float = 2.2
+    hook_teaser_start_sec: float | None = None
+    hook_teaser_badge_text: str | None = None
+    hook_verbal_mode: str = "off"
+    hook_verbal_text: str | None = None
     parent_job_id: str | None = None
     root_job_id: str | None = None
     parent_filename: str | None = None

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import random
 import shutil
 import time
 import wave
@@ -17,11 +18,17 @@ from pipeline.application.stage_cache import atomic_write, file_hash
 from pipeline.domain.subtitle_types import SubtitleSegment
 from pipeline.infrastructure.edge_tts import (
     EDGE_BATCH_SIZE,
+    EDGE_GATE,
     EdgeTTSSynthesizer,
     resolve_voice_profile,
 )
 from pipeline.infrastructure.gemini_translator import resolve_gemini_api_keys
-from pipeline.infrastructure.gemini_tts import GeminiTTSSynthesizer, resolve_gemini_voice
+from pipeline.infrastructure.gemini_tts import (
+    GEMINI_TTS_PROFILE,
+    GeminiTTSSynthesizer,
+    plan_tts_batches,
+    resolve_gemini_voice,
+)
 from pipeline.infrastructure.gpu_guard import gpu_slot
 from pipeline.infrastructure.gtts_tts import GoogleTranslateTTSSynthesizer
 from pipeline.infrastructure.vieneu_tts import VieNeuCloneSynthesizer
@@ -31,6 +38,35 @@ if TYPE_CHECKING:
 
 MAX_SYNTHESIZE_ATTEMPTS = 2
 RETRY_BACKOFF_SECONDS = 0.6
+# Edge TTS: chua tao duoc cau MOI nao sau chung nay giay (gom ca cac lan thu lai) thi coi nhu
+# Microsoft dang chan giong nay va chuyen engine, khong treo job.
+EDGE_PROBE_BUDGET_SEC = 35.0
+# So cau lien tiep loi (moi cau da thu lai trong adapter) truoc khi bo Edge.
+EDGE_MAX_CONSECUTIVE_FAILS = 3
+# 2 cau lien tiep loi: ha con 1 ket noi va nghi chung nay giay (co jitter) roi moi thu tiep.
+EDGE_COOLDOWN_SEC = 4.0
+# Nghi ngan (co jitter) giua 2 ket noi Edge lien tiep.
+EDGE_PAUSE_SEC = 0.25
+# Gemini TTS mien phi chi ~3 request/phut: mac dinh chi dung lam du phong cho video ngan.
+GEMINI_TTS_MAX_SEGMENTS = 35
+ERROR_LOG_CHARS = 160
+# Gemini TTS: 2 nhom lien tiep tach khong duoc thi doc tung cau (do ton quota).
+GEMINI_BATCH_MAX_FAILURES = 2
+
+# Dong ho/sleep tach rieng de test gia lap thoi gian.
+_now = time.monotonic
+_sleep = time.sleep
+
+
+def _pause(seconds: float) -> None:
+    _sleep(seconds * random.uniform(0.8, 1.2))
+
+
+def _gemini_tts_max_segments() -> int:
+    try:
+        return max(0, int(os.environ.get("GEMINI_TTS_MAX_SEGMENTS", GEMINI_TTS_MAX_SEGMENTS)))
+    except ValueError:
+        return GEMINI_TTS_MAX_SEGMENTS
 
 
 @dataclass(frozen=True)
@@ -54,10 +90,11 @@ def engine_order(use_cloned_voice, voice_by_speaker, segments):
     elif preferred in {"gtts", "gemini", "edge"}:
         engine_chain = [preferred]
     else:
-        # Uu tien Edge Neural TTS (vi-VN-NamMinhNeural); chi fallback sang Gemini TTS
-        # cho clip ngan (<= 35 cau) de tranh bi gioi han 3 RPM mien phi (~60 phut/100 cau).
+        # Chuoi giong NAM: Edge NamMinh -> Gemini TTS (giong nam Studio, xoay khoa chinh/du
+        # phong) -> gTTS (da ha tong ve dai nam, xem resolve_voice_profile). Gemini TTS mien phi
+        # ~3 RPM nen mac dinh chi du phong cho clip <= 35 cau (doi qua GEMINI_TTS_MAX_SEGMENTS).
         has_gemini_key = bool(resolve_gemini_api_keys())
-        use_gemini_fallback = has_gemini_key and len(segments) <= 35
+        use_gemini_fallback = has_gemini_key and len(segments) <= _gemini_tts_max_segments()
         engine_chain = ["edge", "gemini", "gtts"] if use_gemini_fallback else ["edge", "gtts"]
 
     return engine_chain
@@ -112,10 +149,226 @@ def _synthesize_with_retry(tts: EdgeTTSSynthesizer, text: str, output_path: Path
             return True
         except Exception as exc:
             if attempt == attempts:
-                print(f"[dub] Bo qua segment sau {attempt} lan loi: {exc}")
+                detail = " ".join(f"{type(exc).__name__}: {exc}".split())[:ERROR_LOG_CHARS]
+                print(f"[dub] Bỏ qua câu lỗi ({detail}).")
                 return False
             time.sleep(RETRY_BACKOFF_SECONDS)
     return False
+
+
+CANCELLED_MESSAGE = "Tác vụ đã bị hủy trong quá trình lồng tiếng."
+
+
+def _synthesize_edge_group(
+    group: list[tuple[int, str, object, Path, Path]],
+    ready_indices: set[int],
+    total_entries: int,
+    cancel_check: Callable[[], bool] | None,
+    abort_on_failure: bool,
+) -> bool:
+    """Tong hop 1 nhom cau Edge TTS (cung giong); False = nen bo Edge, chuyen engine du phong.
+
+    - Dang tham do (chua co cau MOI nao thanh cong): het EDGE_PROBE_BUDGET_SEC hoac
+      EDGE_MAX_CONSECUTIVE_FAILS cau lien tiep loi thi ket luan Edge chet. Adapter cung dung thu
+      lai khi vuot moc nay (`deadline`), nen tong thoi gian cho Edge sap chi ~35-40 giay.
+    - Che do gop nhom loi khong tinh vao bo dem dung som; nhom dau tien loi -> doc tung cau.
+    - 2 cau lien tiep loi: ha con 1 ket noi + nghi EDGE_COOLDOWN_SEC truoc khi ket luan.
+    """
+    tts = group[0][2]
+    synths = list({id(item[2]): item[2] for item in group}.values())
+    started = _now()
+    deadline = started + EDGE_PROBE_BUDGET_SEC
+    fresh_ok = 0
+    streak = 0
+    failed: list[tuple[int, str, object, Path, Path]] = []
+
+    def set_deadline(value: float | None) -> None:
+        for synth in synths:
+            if hasattr(synth, "deadline"):
+                synth.deadline = value
+
+    def check_cancel() -> None:
+        if cancel_check is not None and cancel_check():
+            raise RuntimeError(CANCELLED_MESSAGE)
+
+    def commit(items) -> None:
+        nonlocal fresh_ok, streak
+        if fresh_ok == 0:
+            set_deadline(None)  # Edge con song: cac cau sau duoc thu lai day du
+        fresh_ok += len(items)
+        streak = 0
+        for i_idx, _, _, clip_p, cache_p in items:
+            ready_indices.add(i_idx)
+            with suppress(OSError):
+                cache_audio(clip_p, cache_p)
+
+    def try_batch(items, attempts: int) -> bool:
+        try:
+            pairs = [(txt, clip_p) for _, txt, _, clip_p, _ in items]
+            return bool(tts.synthesize_batch(pairs, attempts=attempts))
+        except Exception:
+            return False
+
+    def give_up_reason() -> str | None:
+        if fresh_ok == 0:
+            if streak >= EDGE_MAX_CONSECUTIVE_FAILS or _now() >= deadline:
+                return (
+                    f"[tts] Edge TTS không tạo được câu nào sau {_now() - started:.0f} giây "
+                    f"thăm dò ({len(failed)} câu lỗi, Microsoft đóng kết nối) -> "
+                    "chuyển sang giọng nam dự phòng."
+                )
+            return None
+        tried = fresh_ok + len(failed)
+        if streak >= EDGE_MAX_CONSECUTIVE_FAILS or (
+            len(failed) >= 6 and tried >= 8 and len(failed) > fresh_ok
+        ):
+            return (
+                f"[tts] Edge TTS lỗi quá nhiều ({len(failed)}/{tried} câu) -> "
+                "dừng sớm để chuyển sang giọng dự phòng ổn định."
+            )
+        return None
+
+    def run_single(item) -> bool:
+        """Doc 1 cau; False neu nen bo Edge."""
+        nonlocal streak
+        check_cancel()
+        _pause(EDGE_PAUSE_SEC)
+        if _synthesize_with_retry(item[2], item[1], item[3]):
+            commit([item])
+            return True
+        failed.append(item)
+        streak += 1
+        reason = give_up_reason() if abort_on_failure else None
+        if reason:
+            print(reason)
+            return False
+        if streak >= 2:
+            EDGE_GATE.throttle()
+            if fresh_ok or _now() + EDGE_COOLDOWN_SEC < deadline:
+                print(
+                    f"[tts] Edge TTS lỗi {streak} câu liên tiếp -> giữ 1 kết nối, "
+                    f"nghỉ {EDGE_COOLDOWN_SEC:.0f} giây rồi thử tiếp."
+                )
+                _pause(EDGE_COOLDOWN_SEC)
+        return True
+
+    if abort_on_failure:
+        set_deadline(deadline)
+    try:
+        chunks = [
+            group[start : start + EDGE_BATCH_SIZE]
+            for start in range(0, len(group), EDGE_BATCH_SIZE)
+        ]
+        batch_enabled = True
+        batch_fails = 0
+        for c_idx, chunk in enumerate(chunks):
+            check_cancel()
+            if c_idx:
+                _pause(EDGE_PAUSE_SEC)
+            pending = [chunk]
+            if batch_enabled:
+                if try_batch(chunk, 2 if fresh_ok else 1):
+                    commit(chunk)
+                    print(
+                        f"[tts] Đã tạo giọng nhóm {c_idx + 1}/{len(chunks)} "
+                        f"({len(ready_indices)} câu sẵn sàng)"
+                    )
+                    continue
+                batch_fails += 1
+                if fresh_ok == 0 or batch_fails >= 2:
+                    batch_enabled = False
+                    print(
+                        "[tts] Edge TTS không ổn định ở chế độ gộp nhóm -> đọc từng câu "
+                        "(không tính vào giới hạn dừng sớm)."
+                    )
+                elif len(chunk) >= 4:
+                    half = len(chunk) // 2
+                    pending = [chunk[:half], chunk[half:]]
+            for sub in pending:
+                if batch_enabled and len(sub) > 1 and sub is not chunk:
+                    _pause(EDGE_PAUSE_SEC)
+                    if try_batch(sub, 1):
+                        commit(sub)
+                        continue
+                for item in sub:
+                    if not run_single(item):
+                        return False
+            print(
+                f"[tts] Đã tạo giọng nhóm {c_idx + 1}/{len(chunks)} "
+                f"({len(ready_indices)} câu sẵn sàng)"
+            )
+
+        # Hoi phuc cuoi chi khi Edge dang on dinh va chi rot le te (<= 30%).
+        if failed and abort_on_failure and len(failed) / max(1, total_entries) > 0.30:
+            print(
+                f"[tts] Edge TTS lỗi {len(failed)}/{total_entries} câu (quá 30%) -> "
+                "chuyển sang giọng dự phòng."
+            )
+            return False
+        still_failed = failed
+        for round_no in range(1, 3):
+            if not still_failed:
+                break
+            print(
+                f"[tts] Đang khôi phục {len(still_failed)} câu bị ngắt kết nối "
+                f"(vòng {round_no}/2) để giữ 100% giọng Neural chuẩn..."
+            )
+            _pause(3.5 * round_no)
+            failed, streak = [], 0
+            for item in still_failed:
+                if not run_single(item):
+                    return False
+            still_failed = failed
+        return not (abort_on_failure and still_failed)
+    finally:
+        set_deadline(None)
+
+
+def _synthesize_gemini_group(
+    group: list[tuple[int, str, object, Path, Path]],
+    ready_indices: set[int],
+    total_entries: int,
+    cancel_check: Callable[[], bool] | None,
+    abort_on_failure: bool,
+) -> bool:
+    """Gemini TTS doc lien tung nhom <= 5 cau trong 1 request (cung 1 hoi doc -> cung 1 chat
+    giong, it request hon 5 lan), tach theo khoang lang; nhom tach khong chac chan thi doc
+    tung cau (van cung chi dan phong cach + temperature/seed + model da khoa).
+    Tra ve False khi phai bo engine (abort_on_failure va co cau loi)."""
+    tts = group[0][2]
+    can_batch = getattr(tts, "can_batch", lambda: True)
+    batch_failures = 0
+    for start, end in plan_tts_batches([item[1] for item in group]):
+        if cancel_check is not None and cancel_check():
+            raise RuntimeError(CANCELLED_MESSAGE)
+        chunk = group[start:end]
+        if len(chunk) > 1 and batch_failures < GEMINI_BATCH_MAX_FAILURES and can_batch():
+            if tts.synthesize_batch([(item[1], item[3]) for item in chunk]):
+                batch_failures = 0
+                for i_idx, _txt, _tts, clip_p, cache_p in chunk:
+                    ready_indices.add(i_idx)
+                    with suppress(OSError):
+                        cache_audio(clip_p, cache_p)
+                print(f"[tts] Đã tạo giọng (gemini): {len(ready_indices)}/{total_entries} câu")
+                continue
+            batch_failures += 1
+            if batch_failures == GEMINI_BATCH_MAX_FAILURES:
+                print(
+                    "[tts] Gemini TTS: gộp nhóm không tách được liên tiếp -> đọc từng câu "
+                    "cho phần còn lại (vẫn khóa cùng chỉ dẫn giọng và model)."
+                )
+        for i_idx, txt, tts_obj, clip_p, cache_p in chunk:
+            if cancel_check is not None and cancel_check():
+                raise RuntimeError(CANCELLED_MESSAGE)
+            if not _synthesize_with_retry(tts_obj, txt, clip_p):
+                if abort_on_failure:
+                    return False
+                continue
+            ready_indices.add(i_idx)
+            with suppress(OSError):
+                cache_audio(clip_p, cache_p)
+        print(f"[tts] Đã tạo giọng (gemini): {len(ready_indices)}/{total_entries} câu")
+    return True
 
 
 def synthesize_pass(
@@ -179,9 +432,12 @@ def synthesize_pass(
                 g_voice = resolve_gemini_voice(voice_by_speaker[seg.speaker])
                 seg_voice = f"gemini:{g_voice}"
                 if seg_voice not in synthesizers:
-                    synthesizers[seg_voice] = stack.enter_context(providers.gemini(voice=g_voice))
+                    synthesizers[seg_voice] = stack.enter_context(
+                        providers.gemini(voice=g_voice, language=target_language)
+                    )
                 tts = synthesizers[seg_voice]
-                cache_profile = f"{options.rate_percent}|{options.pitch_hz}"
+                # Tag phien ban chi dan giong: clip cu (khong khoa tong) khong bi dung lai.
+                cache_profile = f"{GEMINI_TTS_PROFILE}|{options.rate_percent}|{options.pitch_hz}"
             else:
                 seg_voice = voice_by_speaker[seg.speaker]
                 resolved_voice, eff_rate, eff_pitch, _, _ = resolve_voice_profile(
@@ -218,9 +474,8 @@ def synthesize_pass(
                     (i, text, tts, raw_clip, cached_file)
                 )
 
-        # 2. Tong hop cac cau chua cache: voi Edge TTS that, gop batch gon (8 cau)
-        # tuan tu bang SentenceBoundary de tranh Microsoft chan ket noi dong thoi;
-        # neu 1 batch loi thi chia doi (bisect) 1 lan truoc khi roi ve tung cau.
+        # 2. Tong hop cac cau chua cache: Edge TTS gop nhom 5 cau tuan tu (SentenceBoundary),
+        # tham do + thu lai co backoff trong _synthesize_edge_group; gTTS chay 4 luong.
         total_entries = len(entries)
         cached_count = len(ready_indices)
         uncached_count = total_entries - cached_count
@@ -231,143 +486,21 @@ def synthesize_pass(
         for _seg_voice, group in uncached_by_voice.items():
             sample_tts = group[0][2]
             if engine == "edge" and hasattr(sample_tts, "synthesize_batch") and len(group) > 1:
-                chunks = [
-                    group[start : start + EDGE_BATCH_SIZE]
-                    for start in range(0, len(group), EDGE_BATCH_SIZE)
-                ]
-
-                def _try_batch(ch, tts_ref=sample_tts) -> bool:
-                    try:
-                        return bool(
-                            tts_ref.synthesize_batch([(txt, clip_p) for _, txt, _, clip_p, _ in ch])
-                        )
-                    except Exception:
-                        return False
-
-                def _commit_chunk(ch) -> None:
-                    for i_idx, _, _, clip_p, cache_p in ch:
-                        ready_indices.add(i_idx)
-                        with suppress(OSError):
-                            cache_audio(clip_p, cache_p)
-
-                batch_enabled = True
-                consecutive_batch_fails = 0
-                failed_items: list[tuple[int, str, object, Path, Path]] = []
-                consecutive_single_fails = 0
-
-                for c_idx, chunk in enumerate(chunks):
-                    if cancel_check is not None and cancel_check():
-                        raise RuntimeError("Tác vụ đã bị hủy trong quá trình lồng tiếng.")
-                    if c_idx > 0:
-                        time.sleep(0.2)
-                    if batch_enabled and _try_batch(chunk):
-                        consecutive_batch_fails = 0
-                        consecutive_single_fails = 0
-                        _commit_chunk(chunk)
-                        print(
-                            f"[tts] Đã tạo giọng nhóm {c_idx + 1}/{len(chunks)} "
-                            f"({len(ready_indices)}/{total_entries} câu)"
-                        )
-                        continue
-
-                    if batch_enabled:
-                        consecutive_batch_fails += 1
-                        if consecutive_batch_fails >= 2:
-                            batch_enabled = False
-                            print(
-                                "[tts] Edge TTS không ổn định ở chế độ gộp nhóm -> "
-                                "chuyển thẳng sang đọc từng câu nhanh để tránh chờ lâu."
-                            )
-
-                    # Chi chia doi 1 lan neu batch chua bi tat
-                    sub_chunks = (
-                        [chunk[: len(chunk) // 2], chunk[len(chunk) // 2 :]]
-                        if batch_enabled and len(chunk) >= 4
-                        else [chunk]
-                    )
-                    for sub in sub_chunks:
-                        if batch_enabled and len(sub) > 1:
-                            time.sleep(0.3)
-                            if _try_batch(sub):
-                                consecutive_single_fails = 0
-                                _commit_chunk(sub)
-                                continue
-                        for i_idx, txt, tts_obj, clip_p, cache_p in sub:
-                            if cancel_check is not None and cancel_check():
-                                raise RuntimeError("Tác vụ đã bị hủy trong quá trình lồng tiếng.")
-                            time.sleep(0.25)
-                            ok = _synthesize_with_retry(tts_obj, txt, clip_p)
-                            if not ok:
-                                consecutive_single_fails += 1
-                                failed_items.append((i_idx, txt, tts_obj, clip_p, cache_p))
-                                # Huy nhanh neu Microsoft dang chan/rot hang loat
-                                # (tranh treo 30-45 phut thu tung cau chet).
-                                total_tried = len(ready_indices) + len(failed_items)
-                                too_many_fails = (
-                                    len(failed_items) >= 6
-                                    and total_tried >= 8
-                                    and len(failed_items) > len(ready_indices)
-                                )
-                                if abort_on_failure and (
-                                    (len(ready_indices) == 0 and consecutive_single_fails >= 3)
-                                    or consecutive_single_fails >= 5
-                                    or too_many_fails
-                                ):
-                                    print(
-                                        f"[tts] Edge TTS lỗi quá nhiều "
-                                        f"({len(failed_items)}/{total_tried} câu) "
-                                        "-> dừng sớm để chuyển sang giọng dự phòng ổn định."
-                                    )
-                                    return [], False
-                                continue
-                            consecutive_single_fails = 0
-                            ready_indices.add(i_idx)
-                            with suppress(OSError):
-                                cache_audio(clip_p, cache_p)
-                    print(
-                        f"[tts] Đã tạo giọng nhóm {c_idx + 1}/{len(chunks)} "
-                        f"({len(ready_indices)}/{total_entries} câu)"
-                    )
-
-                # Vong hoi phuc cuoi chi chay khi Edge TTS dang on dinh va chi rot le te <= 30%;
-                # neu da rot > 30% thi bo qua hoi phuc va chuyen engine ngay (tranh mat 30-45 phut).
-                if failed_items:
-                    if abort_on_failure and (len(failed_items) / max(1, total_entries)) > 0.30:
-                        return [], False
-                    still_failed = list(failed_items)
-                    for round_no in range(1, 3):
-                        if not still_failed:
-                            break
-                        print(
-                            f"[tts] Đang khôi phục {len(still_failed)} câu bị ngắt kết nối "
-                            f"(vòng {round_no}/2) để giữ 100% giọng Neural chuẩn..."
-                        )
-                        time.sleep(3.5 * round_no)
-                        next_failed: list[tuple[int, str, object, Path, Path]] = []
-                        for i_idx, txt, tts_obj, clip_p, cache_p in still_failed:
-                            if cancel_check is not None and cancel_check():
-                                raise RuntimeError("Tác vụ đã bị hủy trong quá trình lồng tiếng.")
-                            if _synthesize_with_retry(tts_obj, txt, clip_p):
-                                ready_indices.add(i_idx)
-                                with suppress(OSError):
-                                    cache_audio(clip_p, cache_p)
-                            else:
-                                next_failed.append((i_idx, txt, tts_obj, clip_p, cache_p))
-                            time.sleep(0.5)
-                        still_failed = next_failed
-                    # Chi coi pass Edge that bai neu con hon 20% so cau bi loi sau hoi phuc
-                    if (
-                        abort_on_failure
-                        and still_failed
-                        and (len(still_failed) / max(1, total_entries)) > 0.20
-                    ):
-                        return [], False
+                if not _synthesize_edge_group(
+                    group, ready_indices, total_entries, cancel_check, abort_on_failure
+                ):
+                    return [], False
+            elif engine == "gemini" and hasattr(sample_tts, "synthesize_batch") and len(group) > 1:
+                if not _synthesize_gemini_group(
+                    group, ready_indices, total_entries, cancel_check, abort_on_failure
+                ):
+                    return [], False
             elif engine == "gtts" and len(group) > 1:
                 # Chay song song 4 luong cho gTTS + ffmpeg rubberband (tang toc ~3.5x)
                 def _run_gtts_item(item):
                     i_idx, txt, tts_obj, clip_p, cache_p = item
                     if cancel_check is not None and cancel_check():
-                        raise RuntimeError("Tác vụ đã bị hủy trong quá trình lồng tiếng.")
+                        raise RuntimeError(CANCELLED_MESSAGE)
                     ok = _synthesize_with_retry(tts_obj, txt, clip_p)
                     return i_idx, ok, clip_p, cache_p
 
@@ -377,7 +510,7 @@ def synthesize_pass(
                     futures = [pool.submit(_run_gtts_item, it) for it in group]
                     for fut in as_completed(futures):
                         if cancel_check is not None and cancel_check():
-                            raise RuntimeError("Tác vụ đã bị hủy trong quá trình lồng tiếng.")
+                            raise RuntimeError(CANCELLED_MESSAGE)
                         i_idx, ok, clip_p, cache_p = fut.result()
                         done_steps += 1
                         if not ok:
@@ -395,7 +528,7 @@ def synthesize_pass(
             else:
                 for step_no, (i_idx, txt, tts_obj, clip_p, cache_p) in enumerate(group, start=1):
                     if cancel_check is not None and cancel_check():
-                        raise RuntimeError("Tác vụ đã bị hủy trong quá trình lồng tiếng.")
+                        raise RuntimeError(CANCELLED_MESSAGE)
                     ok = _synthesize_with_retry(tts_obj, txt, clip_p)
                     if not ok:
                         if abort_on_failure:

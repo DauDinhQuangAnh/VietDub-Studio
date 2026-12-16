@@ -66,6 +66,7 @@ from pipeline.infrastructure.edge_tts import (
     default_voice,
 )
 from pipeline.infrastructure.gemini_translator import extract_dynamic_pronunciations
+from pipeline.infrastructure.gemini_tts import GEMINI_TTS_PROFILE
 from pipeline.infrastructure.gpu_guard import gpu_slot
 from pipeline.infrastructure.vocal_separator import extract_original_instrumental
 
@@ -378,7 +379,7 @@ def dub_and_export(
 
     engine_chain = engine_order(use_cloned_voice, voice_by_speaker, segments)
     dub_track_path = work_dir / f"dub_track_{target_language}.wav"
-    speech_key = key(
+    speech_parts = [
         "voice-v3",
         stage_cache.source if stage_cache else None,
         target_language,
@@ -390,7 +391,11 @@ def dub_and_export(
         options.rate_percent,
         options.auto_pacing,
         file_hash(options.custom_voice_ref_audio) if use_cloned_voice else None,
-    )
+    ]
+    if "gemini" in engine_chain:
+        # Chi chuoi co Gemini TTS doi khoa (dub track cu lech giong); Edge/gTTS giu cache cu.
+        speech_parts.append(GEMINI_TTS_PROFILE)
+    speech_key = key(*speech_parts)
     saved = stage_cache and stage_cache.load("pacing.json", speech_key, "dub_track.wav")
     if saved:
         dub_track_path = stage_cache.path("dub_track.wav", speech_key)
@@ -443,6 +448,12 @@ def dub_and_export(
                 f"[dub] Engine '{engine}' không ổn định - chạy lại toàn bộ bằng "
                 f"'{next_engine}' để giữ đồng nhất 1 giọng."
             )
+            if next_engine == "gtts":
+                print(
+                    "[dub] Cảnh báo: giọng Neural nam không dùng được, phải lồng tiếng bằng "
+                    "gTTS dự phòng (đã hạ tông về dải giọng nam, chất lượng thấp hơn NamMinh). "
+                    "Nên chạy lại phiên bản mới khi Edge TTS ổn định."
+                )
 
         total_duration = _total_duration(work_dir, source_video)
         pacing_plan: PacingPlan | None = None
@@ -495,7 +506,7 @@ def dub_and_export(
         if options.burn_subtitles
         else output_path
     )
-    mix_key = key(
+    mix_parts = [
         "clean-mix-v1",
         speech_key,
         file_hash(dub_track_path) if stage_cache else None,
@@ -509,7 +520,11 @@ def dub_and_export(
         bgm_opts,
         file_hash(bgm_opts.path) if bgm_opts else None,
         options.output_format,
-    )
+    ]
+    video_identity = getattr(stage_cache, "video", None) if stage_cache else None
+    if video_identity:
+        mix_parts.append(video_identity)
+    mix_key = key(*mix_parts)
     media = f"clean.{options.output_format}"
     if stage_cache and stage_cache.load("mix.json", mix_key, media):
         clean = stage_cache.path(media, mix_key)

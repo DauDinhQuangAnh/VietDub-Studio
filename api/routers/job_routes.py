@@ -52,6 +52,7 @@ from pipeline.application.job_versioning import (
     version_dir,
 )
 from pipeline.application.stage_cache import atomic_write, encode, restore_segments
+from pipeline.application.video_hook import HOOK_SOURCE_POINTER, hook_source_path
 from pipeline.infrastructure.media_downloader import analyze_video, sanitize_filename
 from worker.config import AppConfig
 from worker.db.database_models import Job, JobStatus
@@ -65,7 +66,7 @@ ALLOWED_BGM_EXTENSIONS = {"mp3", "wav", "m4a", "aac", "ogg", "flac"}
 MAX_FILE_SIZE_MB = 500
 MAX_BGM_FILE_SIZE_MB = 100
 _INTERNAL_SUFFIXES = (".source_language.txt",)
-_INTERNAL_FILES = {QUALITY_REPORT_FILENAME}
+_INTERNAL_FILES = {QUALITY_REPORT_FILENAME, HOOK_SOURCE_POINTER}
 _VIDEO_SUFFIXES = {".mp4", ".mkv", ".mov", ".webm"}
 _DOWNLOAD_QUALITIES = {"best", "1080p", "720p", "480p"}
 
@@ -82,10 +83,22 @@ def _dispatch_video_job(job_dir, job_id, rid, options):
 
 
 def _safe_options(raw: dict, rerun=False):
+    from pydantic import ValidationError
+
     from pipeline.domain.job_options import normalize_options
 
     try:
         return normalize_options(raw, disarm=rerun)
+    except ValidationError as exc:
+        hook_errors = [
+            str(err.get("msg", "")).removeprefix("Value error, ")
+            for err in exc.errors()
+            if tuple(err.get("loc", ()))[:1] == ("hook",)
+        ]
+        detail = (
+            hook_errors[0] if hook_errors else "Cấu hình không hợp lệ. Sandbox chỉ hỗ trợ hộp thư."
+        )
+        raise HTTPException(422, detail) from exc
     except ValueError as exc:
         raise HTTPException(422, "Cấu hình không hợp lệ. Sandbox chỉ hỗ trợ hộp thư.") from exc
 
@@ -619,15 +632,33 @@ def _source_path(job, folder):
     return input_path
 
 
-@router.get("/{job_id}/original")
-def download_original(job_id: str, version: int | None = None) -> FileResponse:
-    job = _get_job(job_id)
-    _, folder, _, _ = _resolve_job_version_dirs(job, version)
+def _original_response(job, folder) -> FileResponse:
     input_path = _source_path(job, folder)
     if not input_path.exists():
         raise HTTPException(status_code=404, detail="Không tìm thấy tệp nguồn.")
     media_type = "video/mp4" if input_path.suffix.lower() in (".mp4", ".mkv", ".mov") else None
     return FileResponse(input_path, media_type=media_type, filename=input_path.name)
+
+
+@router.get("/{job_id}/original")
+def download_original(job_id: str, version: int | None = None) -> FileResponse:
+    job = _get_job(job_id)
+    _, folder, _, _ = _resolve_job_version_dirs(job, version)
+    return _original_response(job, folder)
+
+
+@router.get("/{job_id}/preview-source")
+def preview_source(job_id: str, version: int | None = None) -> FileResponse:
+    """Video nen cho trinh sua phu de: ban da dung Hook 3 giay (cung timeline voi phu de)
+    neu phien ban co dung, nguoc lai la video goc."""
+    job = _get_job(job_id)
+    _, folder, out_dir, _ = _resolve_job_version_dirs(job, version)
+    prepared = hook_source_path(out_dir, Path(job.output_dir).parent)
+    if prepared is None:
+        return _original_response(job, folder)
+    return FileResponse(
+        prepared, media_type="video/mp4", filename=f"{Path(job.input_path).stem}.hook.mp4"
+    )
 
 
 def _group_output_files(job: Job, output_dir: Path | None = None) -> JobFilesOut:

@@ -5,6 +5,7 @@ import Spinner from "../components/Spinner";
 
 import { STEPS } from "../features/creation/options";
 import SourceStep from "../features/creation/SourceStep";
+import HookStep from "../features/creation/HookStep";
 import VoiceStep from "../features/creation/VoiceStep";
 import TranslationStep from "../features/creation/TranslationStep";
 import SubtitleStep from "../features/creation/SubtitleStep";
@@ -16,6 +17,7 @@ export default function NewJob() {
   const state = useCreation();
   const {
     canAdvanceFromStep,
+    canSubmit,
     createJob,
     fromJobId,
     nextVersionNumber,
@@ -28,6 +30,7 @@ export default function NewJob() {
     sourceValid,
     step,
   } = state;
+  const stepKey = STEPS[step].key;
   return (
     <div className="min-h-screen">
       <NavBar />
@@ -85,7 +88,7 @@ export default function NewJob() {
                   </Link>
                   <button
                     type="button"
-                    disabled={!sourceValid || createJob.isPending}
+                    disabled={!canSubmit || createJob.isPending}
                     onClick={() => createJob.mutate()}
                     className="btn-primary px-4 py-2 text-xs"
                   >
@@ -160,17 +163,19 @@ export default function NewJob() {
                 </button>
               </div>
 
-              {step === 0 && <SourceStep state={state} />}
+              {stepKey === "source" && <SourceStep state={state} />}
 
-              {step === 1 && <VoiceStep state={state} />}
+              {stepKey === "hook" && <HookStep state={state} />}
 
-              {step === 2 && <TranslationStep state={state} />}
+              {stepKey === "voice" && <VoiceStep state={state} />}
 
-              {step === 3 && <SubtitleStep state={state} />}
+              {stepKey === "translate" && <TranslationStep state={state} />}
 
-              {step === 4 && <AudioStep state={state} />}
+              {stepKey === "subtitle" && <SubtitleStep state={state} />}
 
-              {step === 5 && <ReviewStep state={state} />}
+              {stepKey === "audio" && <AudioStep state={state} />}
+
+              {stepKey === "review" && <ReviewStep state={state} />}
             </div>
 
             {/* Prev/next: sticky thumb-bar on mobile right above Bottom Nav */}
@@ -192,7 +197,9 @@ export default function NewJob() {
                   title={
                     canAdvanceFromStep(step)
                       ? undefined
-                      : "Vui lòng chọn tệp video trước khi tiếp tục."
+                      : stepKey === "hook"
+                        ? (state.hookError ?? undefined)
+                        : "Vui lòng chọn tệp video trước khi tiếp tục."
                   }
                   onClick={() => {
                     setMaxStepReached((m) => Math.max(m, step + 1));
