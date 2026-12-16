@@ -161,14 +161,6 @@ export default function JobCard({
               Sửa phụ đề
             </Link>
           )}
-          {job.status === "done" && (
-            <Link
-              to={`/analytics?job=${job.id}&version=${job.current_version ?? 1}`}
-              className="btn-ghost whitespace-nowrap px-3 py-1.5 text-xs"
-            >
-              Nhập chỉ số
-            </Link>
-          )}
           <button
             className="btn-ghost whitespace-nowrap px-3 py-1.5 text-xs"
             disabled={rerunJob.isPending && rerunJob.variables === job.id}

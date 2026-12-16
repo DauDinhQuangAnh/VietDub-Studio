@@ -7,7 +7,6 @@ import ExecutionModeToggle, { type ExecutionMode } from "./ExecutionModeToggle";
 const NAV_ITEMS = [
   { to: "/", label: "Bảng điều khiển", shortLabel: "Studio", match: (p: string) => p === "/" || p === "/studio" },
   { to: "/downloader", label: "Tải video", shortLabel: "Tải về", match: (p: string) => p.startsWith("/downloader") },
-  { to: "/analytics", label: "Phân tích", shortLabel: "Phân tích", match: (p: string) => p === "/analytics" },
   { to: "/admin", label: "Cài đặt", shortLabel: "Cài đặt", match: (p: string) => p.startsWith("/admin") },
 ];
 
@@ -24,13 +23,6 @@ function NavIcon({ to, active }: { to: string; active: boolean }) {
     return (
       <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
         <path strokeLinecap="round" strokeLinejoin="round" d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
-      </svg>
-    );
-  }
-  if (to === "/analytics") {
-    return (
-      <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-        <path strokeLinecap="round" strokeLinejoin="round" d="M3 4v16h18M8 15v-4m5 4V5m5 10V8" />
       </svg>
     );
   }
@@ -189,7 +181,7 @@ export default function AppNavigation() {
         className="fixed inset-x-0 bottom-0 z-40 border-t border-line/90 bg-surface/95 backdrop-blur-lg transition-colors duration-200 md:hidden"
         style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
       >
-        <div className="mx-auto grid max-w-lg grid-cols-5 items-center px-1.5 py-1.5">
+        <div className="mx-auto grid max-w-lg grid-cols-4 items-center px-1.5 py-1.5">
           {NAV_ITEMS.slice(0, 2).map((item) => {
             const active = item.match(pathname);
             return (

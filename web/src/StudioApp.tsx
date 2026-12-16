@@ -4,7 +4,6 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import LoadingIndicator from "./components/LoadingIndicator";
 import Spinner from "./components/Spinner";
 
-const Analytics = lazy(() => import("./pages/Analytics"));
 const JobDashboard = lazy(() => import("./pages/JobDashboard"));
 const CreateJob = lazy(() => import("./pages/CreateJob"));
 const JobWorkspace = lazy(() => import("./pages/JobWorkspace"));
@@ -30,7 +29,6 @@ export default function StudioApp() {
         <Routes>
           {/* Vào thẳng Studio chính của tool cá nhân */}
           <Route path="/" element={<JobDashboard />} />
-          <Route path="/analytics" element={<Analytics />} />
           <Route path="/studio" element={<JobDashboard />} />
           <Route path="/studio/new" element={<CreateJob />} />
           <Route path="/studio/jobs/:id" element={<JobWorkspace />} />

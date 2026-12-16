@@ -90,12 +90,20 @@ for (const width of [412, 1440])
     await page.goto("/studio");
     await expect(page.getByTitle(job.filename).first()).toBeVisible();
     await check();
-    // Trang nhan ban giong da go: duong dan cu ve trang chu, thanh dieu huong khong con muc "Giong".
-    await page.goto("/voices");
-    await expect(page).toHaveURL(/\/$/);
-    await expect(page.locator('a[href="/voices"]')).toHaveCount(0);
+    // Trang nhan ban giong va trang Phan tich da go: duong dan cu ve trang chu, menu khong con 2 muc.
+    for (const removed of ["/voices", "/analytics"]) {
+      await page.goto(removed);
+      await expect(page).toHaveURL(/\/$/);
+      await expect(page.locator(`a[href^="${removed}"]`)).toHaveCount(0);
+    }
     if (width === 412) {
-      await expect(page.locator("nav.fixed a")).toHaveCount(5);
+      // Studio, Tai ve, nut tao, Cai dat: 4 o rong bang nhau.
+      const cells = page.locator("nav.fixed a");
+      await expect(cells).toHaveCount(4);
+      const widths = await cells.evaluateAll((links) =>
+        links.map((a) => Math.round(a.getBoundingClientRect().width)),
+      );
+      expect(Math.max(...widths) - Math.min(...widths)).toBeLessThanOrEqual(1);
     }
     await page.goto("/studio/jobs/sample?version=1");
     await expect(page.locator("video").first()).toHaveAttribute("src", /v1.*version=1/);
