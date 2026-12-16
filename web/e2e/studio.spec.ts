@@ -90,6 +90,13 @@ for (const width of [412, 1440])
     await page.goto("/studio");
     await expect(page.getByTitle(job.filename).first()).toBeVisible();
     await check();
+    // Trang nhan ban giong da go: duong dan cu ve trang chu, thanh dieu huong khong con muc "Giong".
+    await page.goto("/voices");
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.locator('a[href="/voices"]')).toHaveCount(0);
+    if (width === 412) {
+      await expect(page.locator("nav.fixed a")).toHaveCount(5);
+    }
     await page.goto("/studio/jobs/sample?version=1");
     await expect(page.locator("video").first()).toHaveAttribute("src", /v1.*version=1/);
     await check();

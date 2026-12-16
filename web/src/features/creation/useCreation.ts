@@ -7,7 +7,6 @@ import { useSubtitleAnimations } from "../../lib/subtitle_presets";
 import { TRANSLATE_PRESETS } from "../../lib/job_options";
 import {
   defaultOptions,
-  type CustomVoiceOut,
   type JobConfigOut,
   type JobOptions,
   type JobOut,
@@ -70,11 +69,6 @@ export function useCreation() {
     queryKey: ["voices", options.dubbing.target_language],
     queryFn: () => api.get<VoiceInfo[]>(`/api/meta/voices/${options.dubbing.target_language}`),
   });
-  const { data: customVoices = [] } = useQuery({
-    queryKey: ["custom-voices"],
-    queryFn: () => api.get<CustomVoiceOut[]>("/api/voices"),
-  });
-  const usingClonedVoice = Boolean(options.dubbing.custom_voice_id);
 
   const previewVoice = useMutation({
     mutationFn: async () => {
@@ -419,7 +413,6 @@ export function useCreation() {
     canAdvanceFromStep,
     canSubmit,
     createJob,
-    customVoices,
     hookError,
     deletePresetMutation,
     file,
@@ -463,7 +456,6 @@ export function useCreation() {
     sourceName,
     sourceValid,
     step,
-    usingClonedVoice,
     videoMetadata,
     videoUrl,
     voices,

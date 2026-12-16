@@ -156,12 +156,6 @@ export interface VideoMetadata {
   qualities: QualityOption[];
 }
 
-export interface CustomVoiceOut {
-  id: string;
-  name: string;
-  created_at: string;
-}
-
 // ── v3 Pro Creator Studio Contracts ─────────────────────────────────────────
 
 export type SubtitleAnimationId =

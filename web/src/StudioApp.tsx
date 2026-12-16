@@ -9,7 +9,6 @@ const JobDashboard = lazy(() => import("./pages/JobDashboard"));
 const CreateJob = lazy(() => import("./pages/CreateJob"));
 const JobWorkspace = lazy(() => import("./pages/JobWorkspace"));
 const SubtitleEditor = lazy(() => import("./pages/SubtitleEditor"));
-const VoiceLibrary = lazy(() => import("./pages/VoiceLibrary"));
 const MediaDownloader = lazy(() => import("./pages/MediaDownloader"));
 const LocalSettings = lazy(() => import("./pages/LocalSettings"));
 
@@ -36,7 +35,6 @@ export default function StudioApp() {
           <Route path="/studio/new" element={<CreateJob />} />
           <Route path="/studio/jobs/:id" element={<JobWorkspace />} />
           <Route path="/studio/jobs/:id/edit" element={<SubtitleEditor />} />
-          <Route path="/voices" element={<VoiceLibrary />} />
           <Route path="/downloader" element={<MediaDownloader />} />
           <Route path="/admin" element={<LocalSettings />} />
 

@@ -68,7 +68,7 @@ export default function ReviewStep({
           </p>
           <p className="text-xs text-ink-soft">
             {options.execution_mode === "GPU_LOCAL"
-              ? "Faster-Whisper CUDA · Pyannote · VieNeu-TTS"
+              ? "Faster-Whisper CUDA · Pyannote · Edge-TTS"
               : "Groq Whisper Large-v3 · Gemini · Edge-TTS"}
           </p>
         </ReviewCard>

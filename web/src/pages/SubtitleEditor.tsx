@@ -9,7 +9,6 @@ import { api, ApiError, fileUrl, previewSourceUrl } from "../lib/api_client";
 import { languageName } from "../lib/job_options";
 import {
   defaultOptions,
-  type CustomVoiceOut,
   type JobFilesOut,
   type JobOut,
   type SubtitleSegment,
@@ -50,7 +49,6 @@ export default function Editor() {
   const [translateMessage, setTranslateMessage] = useState<string | null>(null);
   const [dubLanguage, setDubLanguage] = useState("vi");
   const [dubVoice, setDubVoice] = useState<string | null>(null);
-  const [dubCustomVoiceId, setDubCustomVoiceId] = useState<string | null>(null);
   const [dubKeepOriginal, setDubKeepOriginal] = useState(false);
   const [dubMessage, setDubMessage] = useState<string | null>(null);
 
@@ -80,11 +78,6 @@ export default function Editor() {
   const { data: dubVoices = [] } = useQuery({
     queryKey: ["voices", dubLanguage],
     queryFn: () => api.get<VoiceInfo[]>(`/api/meta/voices/${dubLanguage}`),
-    enabled: tab === "dub",
-  });
-  const { data: customVoices = [] } = useQuery({
-    queryKey: ["custom-voices"],
-    queryFn: () => api.get<CustomVoiceOut[]>("/api/voices"),
     enabled: tab === "dub",
   });
 
@@ -162,7 +155,7 @@ export default function Editor() {
         target_language: dubLanguage,
         voice: dubVoice,
         keep_original_audio: dubKeepOriginal,
-        custom_voice_id: dubCustomVoiceId,
+        custom_voice_id: null,
       }),
     onSuccess: goToRun,
     onError: (err) =>
@@ -503,46 +496,20 @@ export default function Editor() {
               </select>
             </div>
             <div>
-              <label className="label">Giọng đã tạo (không bắt buộc)</label>
+              <label className="label">Giọng đọc</label>
               <select
                 className="input"
-                value={dubCustomVoiceId ?? ""}
-                onChange={(e) => setDubCustomVoiceId(e.target.value || null)}
+                value={dubVoice ?? ""}
+                onChange={(e) => setDubVoice(e.target.value || null)}
               >
-                <option value="">Không dùng, chọn giọng có sẵn bên dưới</option>
-                {customVoices.map((v) => (
+                <option value="">(Mặc định)</option>
+                {dubVoices.map((v) => (
                   <option key={v.id} value={v.id}>
-                    {v.name}
+                    {v.label}
                   </option>
                 ))}
               </select>
-              {customVoices.length === 0 && (
-                <p className="mt-1 text-xs text-ink-soft">
-                  Chưa có giọng nào được tạo. Hãy tạo giọng tại{" "}
-                  <Link to="/voices" className="underline">
-                    Giọng của tôi
-                  </Link>
-                  .
-                </p>
-              )}
             </div>
-            {!dubCustomVoiceId && (
-              <div>
-                <label className="label">Giọng đọc</label>
-                <select
-                  className="input"
-                  value={dubVoice ?? ""}
-                  onChange={(e) => setDubVoice(e.target.value || null)}
-                >
-                  <option value="">(Mặc định)</option>
-                  {dubVoices.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
             <label className="flex items-center gap-2 text-sm text-ink">
               <input
                 type="checkbox"

@@ -149,9 +149,6 @@ export default function ExecutionEngineToggle({
             <li className="flex items-center gap-1.5">
               <span className="text-indigo-500 font-bold">✓</span> DeepFilterNet (lọc tạp âm)
             </li>
-            <li className="flex items-center gap-1.5">
-              <span className="text-indigo-500 font-bold">✓</span> VieNeu-TTS (nhân bản giọng nói)
-            </li>
           </ul>
         </div>
       </div>

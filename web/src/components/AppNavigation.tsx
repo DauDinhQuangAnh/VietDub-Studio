@@ -8,7 +8,6 @@ const NAV_ITEMS = [
   { to: "/", label: "Bảng điều khiển", shortLabel: "Studio", match: (p: string) => p === "/" || p === "/studio" },
   { to: "/downloader", label: "Tải video", shortLabel: "Tải về", match: (p: string) => p.startsWith("/downloader") },
   { to: "/analytics", label: "Phân tích", shortLabel: "Phân tích", match: (p: string) => p === "/analytics" },
-  { to: "/voices", label: "Giọng nói", shortLabel: "Giọng", match: (p: string) => p.startsWith("/voices") },
   { to: "/admin", label: "Cài đặt", shortLabel: "Cài đặt", match: (p: string) => p.startsWith("/admin") },
 ];
 
@@ -32,13 +31,6 @@ function NavIcon({ to, active }: { to: string; active: boolean }) {
     return (
       <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
         <path strokeLinecap="round" strokeLinejoin="round" d="M3 4v16h18M8 15v-4m5 4V5m5 10V8" />
-      </svg>
-    );
-  }
-  if (to === "/voices") {
-    return (
-      <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-        <path strokeLinecap="round" strokeLinejoin="round" d="M12 18.75a6 6 0 0 0 6-6v-1.5m-6 7.5a6 6 0 0 1-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 0 1-3-3V4.5a3 3 0 1 1 6 0v8.25a3 3 0 0 1-3 3Z" />
       </svg>
     );
   }
@@ -197,7 +189,7 @@ export default function AppNavigation() {
         className="fixed inset-x-0 bottom-0 z-40 border-t border-line/90 bg-surface/95 backdrop-blur-lg transition-colors duration-200 md:hidden"
         style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
       >
-        <div className="mx-auto grid max-w-lg grid-cols-6 items-center px-1.5 py-1.5">
+        <div className="mx-auto grid max-w-lg grid-cols-5 items-center px-1.5 py-1.5">
           {NAV_ITEMS.slice(0, 2).map((item) => {
             const active = item.match(pathname);
             return (

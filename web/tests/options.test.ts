@@ -22,6 +22,15 @@ it("keeps HTX and legacy versions safe to edit", () => {
     expect(old.tiktok!.auto_publish).toBe(true);
   }
 });
+it("submits a stock voice even when an old config used a cloned voice", () => {
+  const old = defaultOptions();
+  old.dubbing.voice = "vi-preset:podcast";
+  old.dubbing.custom_voice_id = "clone-123";
+  const submitted = buildOptions(hydrateOptions(old), "upload", null, "", "best", null);
+  expect(submitted.dubbing.custom_voice_id).toBeNull();
+  expect(submitted.dubbing.voice).toBe("vi-preset:podcast");
+  expect(old.dubbing.custom_voice_id).toBe("clone-123");
+});
 it("uses the same voice and music defaults in batch", () => {
   const job = buildBatch("htx_tech_review", "karaoke_pop", false);
   expect(job.dubbing).toEqual(defaultOptions().dubbing);

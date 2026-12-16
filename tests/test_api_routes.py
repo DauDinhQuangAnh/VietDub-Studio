@@ -2,6 +2,8 @@
 
 import io
 import json
+import os
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -609,11 +611,15 @@ def test_api_progress_for_translation_batches(client):
     folder = client.storage_dir / jid / "output" / "_logs"
     folder.mkdir(parents=True, exist_ok=True)
     stages = []
-    for n in (0, 20, 40, 60, 65):
+    progress_file = folder / "translation.json"
+    base_ns = time.time_ns()
+    for step, n in enumerate((0, 20, 40, 60, 65)):
         label = f"Dịch {n}/65 câu"
-        (folder / "translation.json").write_text(
-            json.dumps({"label": label, "done": n, "total": 65})
-        )
+        progress_file.write_text(json.dumps({"label": label, "done": n, "total": 65}))
+        # Nhan "Dich 20/65" va "Dich 40/65" dai bang nhau, ghi lien trong 1 tick mtime cua
+        # Windows -> cache (mtime, size) tuong tep chua doi. Dat mtime tang dan nhu khi chay that.
+        stamp = base_ns + (step + 1) * 1_000_000_000
+        os.utime(progress_file, ns=(stamp, stamp))
         data = client.get("/api/jobs/" + jid).json()
         assert data["stage_label"] == label and data["stage"] == "translate"
         stages.append(data["progress"])

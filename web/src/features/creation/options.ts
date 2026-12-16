@@ -43,6 +43,8 @@ export function buildOptions(
   const optionsToSubmit: JobOptions = {
     ...options,
     background_music: bgmCfg,
+    // Giao dien chi con giong co san: cau hinh cu co giong nhan ban cung doc bang giong dang chon.
+    dubbing: { ...options.dubbing, custom_voice_id: null },
     source: {
       ...options.source,
       input_mode: sourceMode,
