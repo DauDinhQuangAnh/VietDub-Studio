@@ -10,7 +10,7 @@ for (const width of [412, 1440])
       id: "sample",
       status: "done",
       tts_engine: "gtts",
-      tts_voice: "vi · 0.888×",
+      tts_voice: "vi · 0.915×",
       tts_fallback: true,
       config_summary: {
         dubbing_enabled: true,
@@ -38,7 +38,7 @@ for (const width of [412, 1440])
       if (path.endsWith("/voice-sample")) {
         const body = route.request().postDataJSON();
         expect(body.engine).toBe("gtts");
-        expect(body.pitch_hz).toBe(14);
+        expect(body.pitch_hz).toBe(20);
         expect(body.voice).toBe("vi-preset:tiktok_review");
         return route.fulfill({
           contentType: "audio/mpeg",
@@ -108,7 +108,7 @@ for (const width of [412, 1440])
     }
     await page.goto("/studio");
     await expect(page.getByTitle(job.filename).first()).toBeVisible();
-    await expect(page.getByText(/Đã dùng dự phòng gTTS · vi · 0.888×/).first()).toBeVisible();
+    await expect(page.getByText(/Đã dùng dự phòng gTTS · vi · 0.915×/).first()).toBeVisible();
     await check();
     // Trang nhan ban giong va trang Phan tich da go: duong dan cu ve trang chu, menu khong con 2 muc.
     for (const removed of ["/voices", "/analytics"]) {
@@ -143,7 +143,10 @@ for (const width of [412, 1440])
     await page.getByRole("button", { name: /Thử giọng dự phòng gTTS/ }).click();
     await expect(page.getByText("Đang nghe gTTS (dự phòng)")).toBeVisible();
     await check();
-    await page.getByRole("slider").last().press("ArrowRight");
+    const pitch = page.getByRole("slider").last();
+    await expect(pitch).toHaveValue("20");
+    await pitch.press("ArrowLeft");
+    await expect(pitch).toHaveValue("19");
     await expect(page.locator("main audio")).toHaveCount(0);
     await page.goto("/studio/new?fromJob=sample&version=1&step=hook");
     await expect(page.getByText("Hook 3 giây đầu (Giữ chân TikTok)")).toBeVisible();

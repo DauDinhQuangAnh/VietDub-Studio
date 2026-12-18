@@ -13,7 +13,7 @@
   - Gemini context-aware translation giữ mạch kể chuyện tự nhiên, bảo toàn thuật ngữ công nghệ / đời sống / tài chính và đơn vị tiền tệ.
   - Tự động trích xuất từ điển phát âm cho từ viết tắt & thương hiệu ngoại ngữ mà không làm sai tên riêng tiếng Việt.
 - **🎙️ Lồng tiếng giọng nam & căn nhịp tự động (Adaptive Pacing)**:
-  - 100% giọng nam tiếng Việt (`NamMinh` presets, `Gemini Studio` voices, fallback `gTTS + rubberband`), mặc định tông sáng `+14Hz` & nhịp gọn `+8%` chống lê thê.
+  - 100% giọng nam tiếng Việt (`NamMinh` presets, `Gemini Studio` voices, fallback `gTTS + rubberband`), mặc định tông sáng `+20Hz` & nhịp gọn `+8%` chống lê thê.
   - Chuỗi **Broadcast Mastering (`-14 LUFS`)**: High-pass 75 Hz, EQ giọng nói, Compressor, Sidechain Ducking tiếng nền, limiter cuối trần -1,1 dBFS (`level=disabled`) để peak sau AAC luôn dưới 0 dB.
 - **🎨 Studio phụ đề hoạt họa (6 preset chuẩn TikTok)**:
   - `Classic`, `Karaoke Pop`, `Hormozi Bold`, `Tech Slide`, `Cinema Fade`, `Neon Glow` — hỗ trợ 11 bộ font tiếng Việt đầy đủ dấu trong cả Web Playground lẫn FFmpeg/libass hardsub (`Be Vietnam Pro`, `Montserrat`, `Lexend`, `Oswald`, `Anton`, `Roboto`, `Noto Sans`, `Lora`, `Playfair Display`).

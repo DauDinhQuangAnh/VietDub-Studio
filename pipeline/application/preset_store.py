@@ -1,7 +1,7 @@
 """Luu tru cac bo cau hinh mau (Saved Presets) trong storage/presets.json.
 
 Tu dong khoi tao san bo luu mac dinh "Bo luu Review Cong nghe HTX" (cau hinh
-da kiem chung dat Grade A/B voi GPU RTX, giong nam +14Hz/+8%, tach nhac nen
+da kiem chung dat Grade A/B voi GPU RTX, giong nam +20Hz/+8%, tach nhac nen
 goc AI UVR MDX-Net 95% + Auto-Ducking, phu de Be Vietnam Pro 46px pop_scale).
 """
 

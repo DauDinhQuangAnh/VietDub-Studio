@@ -24,7 +24,7 @@ class Source(Options):
     download: Download | None = None
 
 
-DEFAULT_HTX_PITCH_HZ = 14
+DEFAULT_HTX_PITCH_HZ = 20
 
 
 class Dubbing(Options):
