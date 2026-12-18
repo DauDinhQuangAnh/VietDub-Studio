@@ -13,7 +13,7 @@
   - Gemini context-aware translation giữ mạch kể chuyện tự nhiên, bảo toàn thuật ngữ công nghệ / đời sống / tài chính và đơn vị tiền tệ.
   - Tự động trích xuất từ điển phát âm cho từ viết tắt & thương hiệu ngoại ngữ mà không làm sai tên riêng tiếng Việt.
 - **🎙️ Lồng tiếng giọng nam & căn nhịp tự động (Adaptive Pacing)**:
-  - 100% giọng nam tiếng Việt (`NamMinh` presets, `Gemini Studio` voices, fallback `gTTS + rubberband`), mặc định tông sáng `+10Hz` & nhịp gọn `+8%` chống lê thê.
+  - 100% giọng nam tiếng Việt (`NamMinh` presets, `Gemini Studio` voices, fallback `gTTS + rubberband`), mặc định tông sáng `+14Hz` & nhịp gọn `+8%` chống lê thê.
   - Chuỗi **Broadcast Mastering (`-14 LUFS`)**: High-pass 75 Hz, EQ giọng nói, Compressor, Sidechain Ducking tiếng nền, limiter cuối trần -1,1 dBFS (`level=disabled`) để peak sau AAC luôn dưới 0 dB.
 - **🎨 Studio phụ đề hoạt họa (6 preset chuẩn TikTok)**:
   - `Classic`, `Karaoke Pop`, `Hormozi Bold`, `Tech Slide`, `Cinema Fade`, `Neon Glow` — hỗ trợ 11 bộ font tiếng Việt đầy đủ dấu trong cả Web Playground lẫn FFmpeg/libass hardsub (`Be Vietnam Pro`, `Montserrat`, `Lexend`, `Oswald`, `Anton`, `Roboto`, `Noto Sans`, `Lora`, `Playfair Display`).
@@ -85,7 +85,7 @@ Với cấu hình tự động và preset HTX, worker chọn giọng theo thứ 
 
 1. Edge NamMinh.
 2. Nếu đã có khóa, worker thử Gemini TTS khi Edge gặp lỗi. Mặc định bước này áp dụng cho video tối đa 35 câu, có thể điều chỉnh bằng `GEMINI_TTS_MAX_SEGMENTS`. Bật **Ưu tiên chất lượng giọng cho video dài** ở bước Giọng đọc để bỏ giới hạn số câu cho tác vụ đó. Gemini có thể mất thêm thời gian và dùng hạn mức API.
-3. gTTS dùng giọng tổng hợp đã chỉnh cao độ. Với preset TikTok Review, hệ số cao độ ở các mức 0, +10 và +20 Hz lần lượt là 0,825, 0,870 và 0,915. Mỗi nấc trên thanh chỉnh tạo hệ số riêng. Chênh lệch thực tế phụ thuộc câu đọc. Bộ lọc rubberband giới hạn mức hạ formant ở 12% và tăng độ rõ quanh 3 kHz.
+3. gTTS dùng giọng tổng hợp đã chỉnh cao độ. Với preset TikTok Review, hệ số cao độ ở các mức 0, +10, +14 và +20 Hz lần lượt là 0,825, 0,870, 0,888 và 0,915. Mỗi nấc trên thanh chỉnh tạo hệ số riêng. Chênh lệch thực tế phụ thuộc câu đọc. Bộ lọc rubberband giới hạn mức hạ formant ở 12% và tăng độ rõ quanh 3 kHz.
 
 Dùng **Thử giọng dự phòng gTTS** để nghe đúng cấu hình hiện tại trước khi tạo video. Khi nghe thử, tên dịch vụ bên cạnh trình phát cho biết mẫu vừa nhận đến từ đâu. Sau khi xuất, thẻ tác vụ và báo cáo chất lượng hiển thị dịch vụ thực tế. Các bản cũ có thể chỉ có tên dịch vụ.
 

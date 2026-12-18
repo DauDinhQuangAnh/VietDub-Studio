@@ -10,7 +10,7 @@ for (const width of [412, 1440])
       id: "sample",
       status: "done",
       tts_engine: "gtts",
-      tts_voice: "vi · 0.870×",
+      tts_voice: "vi · 0.888×",
       tts_fallback: true,
       config_summary: {
         dubbing_enabled: true,
@@ -38,7 +38,7 @@ for (const width of [412, 1440])
       if (path.endsWith("/voice-sample")) {
         const body = route.request().postDataJSON();
         expect(body.engine).toBe("gtts");
-        expect(body.pitch_hz).toBe(10);
+        expect(body.pitch_hz).toBe(14);
         expect(body.voice).toBe("vi-preset:tiktok_review");
         return route.fulfill({
           contentType: "audio/mpeg",
@@ -108,7 +108,7 @@ for (const width of [412, 1440])
     }
     await page.goto("/studio");
     await expect(page.getByTitle(job.filename).first()).toBeVisible();
-    await expect(page.getByText(/Đã dùng dự phòng gTTS · vi · 0.870×/).first()).toBeVisible();
+    await expect(page.getByText(/Đã dùng dự phòng gTTS · vi · 0.888×/).first()).toBeVisible();
     await check();
     // Trang nhan ban giong va trang Phan tich da go: duong dan cu ve trang chu, menu khong con 2 muc.
     for (const removed of ["/voices", "/analytics"]) {

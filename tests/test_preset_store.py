@@ -5,6 +5,8 @@ from pathlib import Path
 import pytest
 
 from pipeline.application.preset_store import delete_preset, list_presets, save_preset
+from pipeline.domain.job_options import normalize_options
+from pipeline.infrastructure.edge_tts import resolve_voice_profile
 
 
 def test_list_presets_seeds_htx_default_and_persists(tmp_path: Path):
@@ -15,7 +17,14 @@ def test_list_presets_seeds_htx_default_and_persists(tmp_path: Path):
     assert htx["options"]["execution_mode"] == "GPU_LOCAL"
     assert htx["options"]["audio"]["preserve_original_music"] is True
     assert htx["options"]["audio"]["original_music_volume"] == 0.95
-    assert htx["options"]["dubbing"]["pitch_hz"] == 10
+    defaults = normalize_options({})["dubbing"]
+    assert defaults["pitch_hz"] == htx["options"]["dubbing"]["pitch_hz"] == 14
+    assert "+14Hz" in htx["description"]
+    profile = resolve_voice_profile(
+        defaults["voice"], defaults["rate_percent"], defaults["pitch_hz"]
+    )
+    assert profile[3:] == (0.888, 1.123)
+    assert normalize_options({"dubbing": {"pitch_hz": 10}})["dubbing"]["pitch_hz"] == 10
     assert htx["options"]["dubbing"]["rate_percent"] == 8
     assert htx["options"]["subtitle"]["style"]["animation"] == "pop_scale"
     assert (tmp_path / "presets.json").is_file()

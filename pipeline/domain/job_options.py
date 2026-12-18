@@ -24,12 +24,15 @@ class Source(Options):
     download: Download | None = None
 
 
+DEFAULT_HTX_PITCH_HZ = 14
+
+
 class Dubbing(Options):
     enabled: bool = True
     target_language: str = Field("vi", pattern=r"^[a-zA-Z0-9_-]{1,24}$")
     voice: str | None = "vi-preset:tiktok_review"
     rate_percent: int = 8
-    pitch_hz: int = 10
+    pitch_hz: int = DEFAULT_HTX_PITCH_HZ
     prefer_quality: bool = False
     custom_voice_id: str | None = None
 
