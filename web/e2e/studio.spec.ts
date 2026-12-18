@@ -9,6 +9,14 @@ for (const width of [412, 1440])
     const job = {
       id: "sample",
       status: "done",
+      tts_engine: "gtts",
+      tts_voice: "vi · 0.870×",
+      tts_fallback: true,
+      config_summary: {
+        dubbing_enabled: true,
+        target_language: "vi",
+        voice: "vi-preset:tiktok_review",
+      },
       current_version: 4,
       version_count: 4,
       filename: "a".repeat(155) + ".mp4",
@@ -27,6 +35,17 @@ for (const width of [412, 1440])
       const url = new URL(route.request().url());
       const version = Number(url.searchParams.get("version")) || 4;
       const path = url.pathname;
+      if (path.endsWith("/voice-sample")) {
+        const body = route.request().postDataJSON();
+        expect(body.engine).toBe("gtts");
+        expect(body.pitch_hz).toBe(10);
+        expect(body.voice).toBe("vi-preset:tiktok_review");
+        return route.fulfill({
+          contentType: "audio/mpeg",
+          headers: { "X-TTS-Engine": "gtts" },
+          body: "mock",
+        });
+      }
       if (route.request().method() !== "GET") {
         errors.push("Unexpected write");
         return route.abort();
@@ -89,6 +108,7 @@ for (const width of [412, 1440])
     }
     await page.goto("/studio");
     await expect(page.getByTitle(job.filename).first()).toBeVisible();
+    await expect(page.getByText(/Đã dùng dự phòng gTTS · vi · 0.870×/).first()).toBeVisible();
     await check();
     // Trang nhan ban giong va trang Phan tich da go: duong dan cu ve trang chu, menu khong con 2 muc.
     for (const removed of ["/voices", "/analytics"]) {
@@ -117,6 +137,14 @@ for (const width of [412, 1440])
     await page.goto("/studio/new?fromJob=sample&version=1&step=review");
     await expect(page.getByText("Xem lại cấu hình đã xác nhận")).toBeVisible();
     await check();
+    await page.goto("/studio/new?fromJob=sample&version=1&step=voice");
+    await page.getByRole("checkbox", { name: /Ưu tiên chất lượng giọng/ }).check();
+    await expect(page.getByRole("button", { name: /Thử Gemini/ })).toBeVisible();
+    await page.getByRole("button", { name: /Thử giọng dự phòng gTTS/ }).click();
+    await expect(page.getByText("Đang nghe gTTS (dự phòng)")).toBeVisible();
+    await check();
+    await page.getByRole("slider").last().press("ArrowRight");
+    await expect(page.locator("main audio")).toHaveCount(0);
     await page.goto("/studio/new?fromJob=sample&version=1&step=hook");
     await expect(page.getByText("Hook 3 giây đầu (Giữ chân TikTok)")).toBeVisible();
     await page.getByRole("button", { name: /Bật combo khuyên dùng/ }).click();

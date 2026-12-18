@@ -18,7 +18,7 @@ MIN_FORMANT_SCALE = 0.88
 # Sau khi ha ve giong nam: tang do ro chu (~3 kHz) va cat u tram duoi 90 Hz.
 MALE_CLARITY_FILTER = "equalizer=f=3000:t=q:w=1.0:g=4,highpass=f=90"
 # Nam trong khoa cache clip gTTS (va speech_key khi gTTS la engine chinh): doi tong thi tao lai.
-GTTS_TONE_PROFILE = "tone-v2"
+GTTS_TONE_PROFILE = "tone-v3"
 
 
 def build_voice_filter(pitch_scale: float, speed_scale: float) -> str:
@@ -26,7 +26,8 @@ def build_voice_filter(pitch_scale: float, speed_scale: float) -> str:
     ha toi MIN_FORMANT_SCALE (giong nam tu nhien, ro chu); con lai giu cach cu (1 tang)."""
     formant = max(pitch_scale, MIN_FORMANT_SCALE)
     if formant == pitch_scale:
-        return f"rubberband=pitch={pitch_scale:.4f}:tempo={speed_scale:.4f}"
+        filters = f"rubberband=pitch={pitch_scale:.4f}:tempo={speed_scale:.4f}"
+        return f"{filters},{MALE_CLARITY_FILTER}" if pitch_scale < 1 else filters
     return (
         f"rubberband=pitch={pitch_scale / formant:.4f}:formant=preserved,"
         f"rubberband=pitch={formant:.4f}:tempo={speed_scale:.4f},{MALE_CLARITY_FILTER}"
@@ -60,7 +61,7 @@ class GoogleTranslateTTSSynthesizer:
         output_path.parent.mkdir(parents=True, exist_ok=True)
         mp3_path = output_path.with_suffix(".gtts.mp3")
         try:
-            gTTS(text=text, lang=self._language).save(str(mp3_path))
+            gTTS(text=text, lang=self._language, timeout=(5, 20)).save(str(mp3_path))
             # Chinh cao do va toc do bang rubberband (formant chi ha toi da 12%, tranh duc/o)
             # va fallback ve asetrate neu ban ffmpeg khong co librubberband.
             rb_filter = build_voice_filter(self._pitch_scale, self._speed_scale)

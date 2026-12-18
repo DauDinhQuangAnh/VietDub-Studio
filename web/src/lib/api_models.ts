@@ -87,6 +87,9 @@ export interface JobConfigOut {
 }
 
 export interface JobOut {
+  tts_engine?: string | null;
+  tts_voice?: string | null;
+  tts_fallback?: boolean | null;
   id: string;
   filename: string;
   status: "queued" | "running" | "done" | "failed";
@@ -195,6 +198,8 @@ export interface QualityMetrics {
   mean_volume_db: number | null;
   max_volume_db: number | null;
   tts_engine: string;
+  tts_voice?: string | null;
+  tts_fallback?: boolean | null;
 }
 
 export interface QualityReportOut {

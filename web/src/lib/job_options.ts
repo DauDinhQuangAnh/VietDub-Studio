@@ -156,3 +156,13 @@ export function animationDisplayName(id?: string | null): string {
 export function renderQualityLabel(q?: string | null): string {
   return RENDER_QUALITY_CHOICES.find((item) => item.value === q)?.label ?? q ?? "Cân bằng";
 }
+
+export function formatEngineLabel(engine?: string | null): string {
+  if (!engine) return "Chưa xác định";
+  const low = engine.toLowerCase();
+  if (low.includes("edge")) return "Edge Neural TTS";
+  if (low.includes("vieneu") || low.includes("clone")) return "VieNeu Voice Clone";
+  if (low.includes("gemini")) return "Gemini TTS";
+  if (low === "gtts") return "gTTS";
+  return engine;
+}

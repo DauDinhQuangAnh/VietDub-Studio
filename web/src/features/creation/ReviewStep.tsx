@@ -107,6 +107,8 @@ export default function ReviewStep({
             Tốc độ {options.dubbing.rate_percent >= 0 ? "+" : ""}
             {options.dubbing.rate_percent}% · Cao độ {options.dubbing.pitch_hz >= 0 ? "+" : ""}
             {options.dubbing.pitch_hz}Hz
+            {options.dubbing.prefer_quality && !options.dubbing.voice?.startsWith("gemini:") &&
+              " · Ưu tiên Gemini khi Edge lỗi trên video dài"}
           </p>
         </ReviewCard>
         <ReviewCard title="DỊCH">

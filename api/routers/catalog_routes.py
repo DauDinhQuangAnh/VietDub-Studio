@@ -5,7 +5,7 @@ nghe thu giong (goi edge-tts dong bo, can internet).
 from fastapi import APIRouter, HTTPException, Response
 
 from api.api_schemas import SubtitleAnimationPresetOut, VoiceSampleIn
-from pipeline.infrastructure.edge_tts import synthesize_sample, voice_catalog
+from pipeline.infrastructure.edge_tts import synthesize_sample_with_engine, voice_catalog
 from pipeline.infrastructure.nllb_translator import (
     NLLB_LANGUAGE_CODES,
     SUPPORTED_LANGUAGES,
@@ -33,13 +33,15 @@ def voices(language: str) -> list[dict]:
 @router.post("/voice-sample")
 def voice_sample(body: VoiceSampleIn) -> Response:
     try:
-        audio = synthesize_sample(body.language, body.voice, body.rate_percent, body.pitch_hz)
+        audio, engine = synthesize_sample_with_engine(
+            body.language, body.voice, body.rate_percent, body.pitch_hz, engine=body.engine
+        )
     except Exception as exc:
         raise HTTPException(
             status_code=502,
-            detail=f"Không tạo được mẫu giọng. Hãy kiểm tra kết nối Internet. Chi tiết: {exc}",
+            detail="Không tạo được mẫu giọng. Hãy kiểm tra kết nối và hạn mức dịch vụ.",
         ) from exc
-    return Response(content=audio, media_type="audio/mpeg")
+    return Response(content=audio, media_type="audio/mpeg", headers={"X-TTS-Engine": engine})
 
 
 @router.get("/pronunciation-domains")

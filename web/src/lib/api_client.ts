@@ -6,7 +6,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function fetchChecked(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
   if (!headers.has("ngrok-skip-browser-warning")) {
     headers.set("ngrok-skip-browser-warning", "true");
@@ -29,12 +29,25 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     }
     throw new ApiError(res.status, detail);
   }
+  return res;
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const res = await fetchChecked(path, init);
   const contentType = res.headers.get("content-type") ?? "";
   if (contentType.includes("application/json")) return (await res.json()) as T;
   return (await res.blob()) as unknown as T;
 }
 
 export const api = {
+  sampleVoice: async (body: unknown) => {
+    const res = await fetchChecked("/api/meta/voice-sample", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    return { blob: await res.blob(), engine: res.headers.get("X-TTS-Engine") };
+  },
   get: <T>(path: string) => request<T>(path),
   post: <T>(path: string, body: unknown) =>
     request<T>(path, {

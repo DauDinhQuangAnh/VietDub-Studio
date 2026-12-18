@@ -19,6 +19,7 @@ from pipeline.domain.subtitle_types import SubtitleSegment
 from pipeline.infrastructure.edge_tts import (
     EDGE_BATCH_SIZE,
     EDGE_GATE,
+    EDGE_VOICE_PROFILE,
     EdgeTTSSynthesizer,
     edge_voice_for,
     resolve_voice_profile,
@@ -78,7 +79,22 @@ class Providers:
     gemini: Callable = GeminiTTSSynthesizer
 
 
-def engine_order(use_cloned_voice, voice_by_speaker, segments):
+def rendered_voice_label(engine: str, voices, language: str, rate: int, pitch: int) -> str:
+    if engine == "clone":
+        return "Giọng cá nhân"
+    labels = set()
+    for voice in set(voices):
+        if engine == "gtts":
+            scale = resolve_voice_profile(voice, rate, pitch)[3]
+            labels.add(f"{language} · {scale:.3f}×")
+        elif engine == "gemini":
+            labels.add(resolve_gemini_voice(voice))
+        elif engine == "edge":
+            labels.add(resolve_voice_profile(edge_voice_for(voice, language), rate, pitch)[0])
+    return ", ".join(sorted(labels))
+
+
+def engine_order(use_cloned_voice, voice_by_speaker, segments, *, prefer_quality=False):
     preferred = os.environ.get("TTS_ENGINE", "auto").strip().lower()
     has_gemini_voice = any(
         isinstance(v, str) and v.startswith("gemini:") for v in voice_by_speaker.values()
@@ -95,7 +111,9 @@ def engine_order(use_cloned_voice, voice_by_speaker, segments):
         # phong) -> gTTS (da ha tong ve dai nam, xem resolve_voice_profile). Gemini TTS mien phi
         # ~3 RPM nen mac dinh chi du phong cho clip <= 35 cau (doi qua GEMINI_TTS_MAX_SEGMENTS).
         has_gemini_key = bool(resolve_gemini_api_keys())
-        use_gemini_fallback = has_gemini_key and len(segments) <= _gemini_tts_max_segments()
+        use_gemini_fallback = has_gemini_key and (
+            prefer_quality or len(segments) <= _gemini_tts_max_segments()
+        )
         engine_chain = ["edge", "gemini", "gtts"] if use_gemini_fallback else ["edge", "gtts"]
 
     return engine_chain
@@ -418,7 +436,7 @@ def synthesize_pass(
                 _, _, _, gtts_pitch, gtts_speed = resolve_voice_profile(
                     raw_v, options.rate_percent, options.pitch_hz
                 )
-                seg_voice = f"gtts:{target_language}:{gtts_pitch:.2f}:{gtts_speed:.2f}"
+                seg_voice = f"gtts:{target_language}:{gtts_pitch:.3f}:{gtts_speed:.3f}"
                 if seg_voice not in synthesizers:
                     synthesizers[seg_voice] = stack.enter_context(
                         providers.gtts(
@@ -428,13 +446,18 @@ def synthesize_pass(
                         )
                     )
                 tts = synthesizers[seg_voice]
-                cache_profile = f"{GTTS_TONE_PROFILE}|{gtts_pitch:.2f}|{gtts_speed:.2f}"
+                cache_profile = f"{GTTS_TONE_PROFILE}|{gtts_pitch:.3f}|{gtts_speed:.3f}"
             elif engine == "gemini":
                 g_voice = resolve_gemini_voice(voice_by_speaker[seg.speaker])
                 seg_voice = f"gemini:{g_voice}"
                 if seg_voice not in synthesizers:
                     synthesizers[seg_voice] = stack.enter_context(
-                        providers.gemini(voice=g_voice, language=target_language)
+                        providers.gemini(
+                            voice=g_voice,
+                            language=target_language,
+                            rate_percent=options.rate_percent,
+                            pitch_hz=options.pitch_hz,
+                        )
                     )
                 tts = synthesizers[seg_voice]
                 # Tag phien ban chi dan giong: clip cu (khong khoa tong) khong bi dung lai.
@@ -460,7 +483,7 @@ def synthesize_pass(
                         )
                     )
                 tts = synthesizers[seg_voice]
-                cache_profile = f"{resolved_voice}|{eff_rate}|{eff_pitch}"
+                cache_profile = f"{EDGE_VOICE_PROFILE}|{resolved_voice}|{eff_rate}|{eff_pitch}"
 
             raw_clip = segment_dir / f"{i:05d}_raw.wav"
             cache_key = hashlib.md5(

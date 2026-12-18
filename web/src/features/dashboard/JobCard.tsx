@@ -7,6 +7,7 @@ import Spinner from "../../components/Spinner";
 import { type JobOut } from "../../lib/api_models";
 import {
   animationDisplayName,
+  formatEngineLabel,
   languageName,
   STATUS_LABELS,
   voiceDisplayName,
@@ -69,8 +70,15 @@ export default function JobCard({
               </span>
               {job.config_summary.dubbing_enabled && (
                 <span className="rounded-md bg-orange-50 px-2 py-0.5 font-medium text-orange-800 ring-1 ring-orange-200/70 dark:bg-orange-500/15 dark:text-orange-300 dark:ring-orange-500/30">
-                  🎙️{" "}
+                  🎙️ Đã chọn{" "}
                   {voiceDisplayName(job.config_summary.voice, job.config_summary.custom_voice_id)}
+                </span>
+              )}
+              {job.tts_engine && (
+                <span className="rounded-md bg-cream-soft px-2 py-0.5 font-medium text-ink">
+                  {job.tts_fallback ? "Đã dùng dự phòng" : "Đã dùng"}{" "}
+                  {formatEngineLabel(job.tts_engine)}
+                  {job.tts_voice && " · " + job.tts_voice}
                 </span>
               )}
               <span

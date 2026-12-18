@@ -33,6 +33,7 @@ export interface Dubbing {
   voice: string | null;
   rate_percent: number;
   pitch_hz: number;
+  prefer_quality?: boolean;
   custom_voice_id: string | null;
 }
 export interface Hook {
@@ -126,6 +127,7 @@ export function defaultOptions(): JobOptions {
       "voice": "vi-preset:tiktok_review",
       "rate_percent": 8,
       "pitch_hz": 10,
+      "prefer_quality": false,
       "custom_voice_id": null
     },
     "translation": {

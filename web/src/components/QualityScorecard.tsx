@@ -1,3 +1,4 @@
+import { formatEngineLabel } from "../lib/job_options";
 import { useState } from "react";
 
 import type { QualityCheckItem, QualityReportOut } from "../lib/api_models";
@@ -52,15 +53,6 @@ const CHECK_LABELS: Record<string, string> = {
   pron_false_positives: "Lỗi phiên âm tên Việt",
   loudness: "Chuẩn âm lượng phát sóng",
 };
-
-function formatEngineLabel(engine?: string): string {
-  if (!engine) return "Edge Neural";
-  const low = engine.toLowerCase();
-  if (low.includes("edge")) return "Edge Neural TTS";
-  if (low.includes("vieneu") || low.includes("clone")) return "VieNeu Voice Clone";
-  if (low.includes("gemini")) return "Gemini TTS";
-  return engine;
-}
 
 function formatCheckValue(check: QualityCheckItem): string {
   if (typeof check.value === "string") return check.value;
@@ -216,6 +208,8 @@ export default function QualityScorecard({ report }: QualityScorecardProps) {
               {metrics?.tts_engine && (
                 <span className="rounded-full bg-cream-soft px-2.5 py-0.5 text-[11px] font-medium text-ink-soft">
                   {formatEngineLabel(metrics.tts_engine)}
+                  {metrics.tts_voice && " · " + metrics.tts_voice}
+                  {metrics.tts_fallback && " (dự phòng)"}
                 </span>
               )}
             </div>

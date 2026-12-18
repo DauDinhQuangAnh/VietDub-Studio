@@ -1,6 +1,6 @@
 import Spinner from "../../components/Spinner";
 
-import { languageName } from "../../lib/job_options";
+import { formatEngineLabel, languageName } from "../../lib/job_options";
 
 import type { CreationState } from "./useCreation";
 
@@ -29,6 +29,9 @@ export default function VoiceStep({
     voices,
     voicesLoading,
   } = state;
+  const selected = options.dubbing.voice ?? voices[0]?.id;
+  const geminiSelected = selected?.startsWith("gemini:");
+  const primary = geminiSelected ? "gemini" : "edge";
   return (
     <div className="space-y-5">
       <h2 className="text-lg font-semibold">Giọng đọc và cách diễn đạt</h2>
@@ -145,19 +148,62 @@ export default function VoiceStep({
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          {!geminiSelected && (
+            <label className="flex items-start gap-3 rounded-lg border border-line p-3">
+              <input
+                type="checkbox"
+                className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
+                checked={!!options.dubbing.prefer_quality}
+                onChange={(e) =>
+                  patch({ dubbing: { ...options.dubbing, prefer_quality: e.target.checked } })
+                }
+              />
+              <span className="text-sm">
+                <strong>Ưu tiên chất lượng giọng cho video dài</strong>
+                <span className="mt-1 block text-xs text-ink-soft">
+                  Nếu Edge lỗi và đã cấu hình khóa Gemini, thử Gemini trước gTTS cả với video dài.
+                  Có thể mất thêm thời gian và dùng hạn mức Gemini.
+                </span>
+              </span>
+            </label>
+          )}
+          <div className="flex flex-wrap items-center gap-3">
             <button
               className="btn-ghost"
-              onClick={() => previewVoice.mutate()}
-              disabled={previewVoice.isPending}
+              onClick={() => previewVoice.mutate("auto")}
+              disabled={!selected || previewVoice.isPending}
             >
-              {previewVoice.isPending && <Spinner />}
-              {previewVoice.isPending ? "Đang tạo mẫu..." : "▶ Nghe thử giọng này"}
+              ▶ Nghe thử giọng này
             </button>
-            {sampleUrl && <audio ref={audioRef} controls src={sampleUrl} />}
+            {!geminiSelected && options.dubbing.prefer_quality && (
+              <button
+                className="btn-ghost"
+                onClick={() => previewVoice.mutate("gemini")}
+                disabled={!selected || previewVoice.isPending}
+              >
+                ▶ Thử Gemini
+              </button>
+            )}
+            <button
+              className="btn-ghost"
+              onClick={() => previewVoice.mutate("gtts")}
+              disabled={!selected || previewVoice.isPending}
+            >
+              ▶ Thử giọng dự phòng gTTS
+            </button>
+            {previewVoice.isPending && <><Spinner /> Đang tạo mẫu...</>}
           </div>
+          {sampleUrl && (
+            <div className="flex flex-wrap items-center gap-3 text-sm">
+              <span role="status">
+                Đang nghe {formatEngineLabel(previewVoice.data?.engine)}
+                {previewVoice.data?.engine && previewVoice.data.engine !== primary && " (dự phòng)"}
+              </span>
+              <audio ref={audioRef} controls src={sampleUrl} />
+            </div>
+          )}
           {previewVoice.isError && (
-            <p className="text-sm text-red-600 dark:text-rose-400">Không tạo được mẫu giọng (cần internet).</p>
+            <p className="text-sm text-red-600 dark:text-rose-400">Không tạo được mẫu giọng. Hãy kiểm tra kết nối và hạn mức dịch vụ.</p>
           )}
         </>
       )}

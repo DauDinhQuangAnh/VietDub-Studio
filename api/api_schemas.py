@@ -3,11 +3,15 @@ truong nay."""
 
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from pipeline.application.job_helpers import read_job_config, summarize_job_config
+from pipeline.application.job_helpers import (
+    read_job_config,
+    read_quality_report,
+    summarize_job_config,
+)
 from pipeline.application.job_versioning import (
     get_active_version_number,
     get_version_count,
@@ -128,6 +132,9 @@ class RecreateJobIn(BaseModel):
 
 
 class JobOut(BaseModel):
+    tts_engine: str | None = None
+    tts_voice: str | None = None
+    tts_fallback: bool | None = None
     id: str
     filename: str
     status: str
@@ -146,6 +153,7 @@ class JobOut(BaseModel):
         fraction, label = stage_progress(job.stage)
         if job.status == "done":
             fraction, label = 1.0, "Hoàn thành"
+        metrics = {}
         summary_dict = None
         cur_ver = 1
         ver_count = 1
@@ -159,6 +167,10 @@ class JobOut(BaseModel):
                         1, progress["done"] / progress["total"]
                     )
                     label = progress["label"]
+            if job.status == "done":
+                saved = read_quality_report(Path(job.output_dir)).get("metrics")
+                if isinstance(saved, dict):
+                    metrics = saved
             job_dir = Path(job.output_dir).parent
             summary_dict = summarize_job_config(read_job_config(job_dir))
             cur_ver = get_active_version_number(job_dir)
@@ -175,6 +187,15 @@ class JobOut(BaseModel):
             updated_at=job.updated_at,
             current_version=cur_ver,
             version_count=ver_count,
+            tts_engine=metrics.get("tts_engine")
+            if isinstance(metrics.get("tts_engine"), str)
+            else None,
+            tts_voice=metrics.get("tts_voice")
+            if isinstance(metrics.get("tts_voice"), str)
+            else None,
+            tts_fallback=metrics.get("tts_fallback")
+            if isinstance(metrics.get("tts_fallback"), bool)
+            else None,
             config_summary=JobConfigSummaryOut(**summary_dict) if summary_dict else None,
         )
 
@@ -236,6 +257,7 @@ class CustomVoiceOut(BaseModel):
 
 
 class VoiceSampleIn(BaseModel):
+    engine: Literal["auto", "gemini", "gtts"] = "auto"
     language: str
     voice: str
     rate_percent: int = 0
@@ -271,6 +293,8 @@ class QualityMetricsOut(BaseModel):
     mean_volume_db: float | None = None
     max_volume_db: float | None = None
     tts_engine: str
+    tts_voice: str | None = None
+    tts_fallback: bool | None = None
 
 
 class QualityReportOut(BaseModel):

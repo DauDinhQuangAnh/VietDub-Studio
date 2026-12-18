@@ -81,11 +81,13 @@ Edge TTS là giọng chính (`vi-VN-NamMinhNeural`). Lỗi `close code 1006` (đ
 - Nhóm gộp 5 câu lỗi ngay từ đầu thì worker chuyển sang đọc từng câu; lỗi ở chế độ gộp không tính vào giới hạn dừng sớm.
 - Chưa tạo được câu mới nào sau khoảng 35 giây, hoặc 3 câu liên tiếp đều lỗi: worker coi Edge đang sập và chuyển giọng dự phòng, không treo job.
 
-Thứ tự giọng dự phòng, đều là giọng nam:
+Với cấu hình tự động và preset HTX, worker chọn giọng theo thứ tự sau.
 
 1. Edge NamMinh.
-2. Gemini TTS giọng nam Studio, xoay khóa chính và khóa dự phòng. Gói miễn phí chỉ khoảng 3 request mỗi phút, nên mặc định chỉ dùng cho video tối đa 35 câu; đổi bằng `GEMINI_TTS_MAX_SEGMENTS`.
-3. gTTS. Giọng gốc của gTTS là giọng nữ (khoảng 210 Hz), nên worker hạ tông về dải giọng nam (hệ số 0,74–0,80, khoảng 156–168 Hz, ngang NamMinh khoảng 161 Hz). Formant chỉ hạ 12% và có bù độ rõ chữ quanh 3 kHz. Bản cũ hạ 0,66–0,74 kèm formant -30%, nghe trầm đục. Job log ghi cảnh báo mức `warn` khi phải dùng gTTS.
+2. Nếu đã có khóa, worker thử Gemini TTS khi Edge gặp lỗi. Mặc định bước này áp dụng cho video tối đa 35 câu, có thể điều chỉnh bằng `GEMINI_TTS_MAX_SEGMENTS`. Bật **Ưu tiên chất lượng giọng cho video dài** ở bước Giọng đọc để bỏ giới hạn số câu cho tác vụ đó. Gemini có thể mất thêm thời gian và dùng hạn mức API.
+3. gTTS dùng giọng tổng hợp đã chỉnh cao độ. Với preset TikTok Review, hệ số cao độ ở các mức 0, +10 và +20 Hz lần lượt là 0,825, 0,870 và 0,915. Mỗi nấc trên thanh chỉnh tạo hệ số riêng. Chênh lệch thực tế phụ thuộc câu đọc. Bộ lọc rubberband giới hạn mức hạ formant ở 12% và tăng độ rõ quanh 3 kHz.
+
+Dùng **Thử giọng dự phòng gTTS** để nghe đúng cấu hình hiện tại trước khi tạo video. Khi nghe thử, tên dịch vụ bên cạnh trình phát cho biết mẫu vừa nhận đến từ đâu. Sau khi xuất, thẻ tác vụ và báo cáo chất lượng hiển thị dịch vụ thực tế. Các bản cũ có thể chỉ có tên dịch vụ.
 
 Khi người dùng chọn giọng `gemini:*`, thứ tự là Gemini → Edge → gTTS. Bước Edge dùng giọng nam mặc định của ngôn ngữ đích (`vi-VN-NamMinhNeural` cho tiếng Việt), vì Edge không đọc được tên `gemini:Fenrir`. Trước đây bước này báo `Invalid voice` rồi rơi thẳng xuống gTTS hạ tông, nghe trầm.
 
@@ -102,7 +104,7 @@ Gemini TTS là mô hình sinh giọng ngẫu nhiên. Bản cũ gửi từng câu
   - Lượt đọc gộp chỉ gọi model 3.1, không chờ `retryDelay`. Khi model này gặp 429 trên mọi khóa, worker tắt gộp nhóm cho cả phiên và đọc từng câu ngay. Prompt gộp không bao giờ được gửi sang model 2.5 (trên job `d1919ce0`, việc đó làm mất 5,5 phút).
 - Mỗi lần xoay sang khóa dự phòng, chờ `retryDelay`, đổi model, gặp lỗi mạng hoặc 5xx, hay nhận phản hồi không có audio, job log đều có một dòng `[tts] Gemini TTS ...`, nên giao diện không trông như bị treo. Log không in khóa thật, chỉ ghi "khóa chính" hoặc "khóa dự phòng".
 - Model trả về phản hồi không có audio 2 lần liền khi kèm chỉ dẫn: worker gửi lời thoại trần cho model đó, vẫn khóa `temperature`/`seed`.
-- Clip cũ trong `tts_cache` và dub track đã lưu của chuỗi có Gemini không bị dùng lại (tag `style-v3`; `style-v2` là bản giọng trầm cũ). Cache của Edge/gTTS, gồm preset HTX, giữ nguyên.
+- Worker áp dụng tốc độ và cao độ sau khi tách câu Gemini và khi Edge phải thử lại với thông số trung tính. Các khóa bộ nhớ đệm mới phân biệt bản đã xử lý với bản cũ.
 - Gói miễn phí giới hạn số request TTS mỗi ngày cho từng model trên từng khóa. Khi hết, Gemini trả 429 với `retryDelay` khoảng 22 giờ và worker chuyển sang giọng dự phòng.
 
 Để chuẩn bị trước khi mất mạng, chạy lệnh sau một lần khi worker đang hoạt động.

@@ -395,7 +395,8 @@ def test_gemini_pass_stops_batching_after_repeated_split_failures(tmp_path):
 
 def _run_gemini_pass(tts, tmp_path, text):
     class Provider:
-        def __init__(self, voice, language):
+        def __init__(self, voice, language, rate_percent, pitch_hz):
+            assert (rate_percent, pitch_hz) == (6, 0)
             assert (voice, language) == ("Fenrir", "vi")
 
         def __enter__(self):
@@ -655,6 +656,18 @@ def test_server_errors_are_logged_with_attempt_count(api, tmp_path, capsys):
     )
 
 
+@needs_ffmpeg
+def test_gemini_audio_controls_change_real_pitch_and_duration(api, tmp_path):
+    api(lambda *args: _speech_pcm([("tone", 2.4)]))
+    out = tmp_path / "adjusted.wav"
+    GeminiTTSSynthesizer(rate_percent=20, pitch_hz=16).synthesize("Thử giọng.", out)
+    assert _wav_seconds(out) == pytest.approx(2.0, abs=0.08)
+    with wave.open(str(out), "rb") as stream:
+        samples = np.frombuffer(stream.readframes(stream.getnframes()), dtype="<i2")
+    spectrum = np.abs(np.fft.rfft(samples * np.hanning(len(samples))))
+    assert np.argmax(spectrum) * SR / len(samples) == pytest.approx(165, abs=2)
+
+
 def test_voice_profile_tag_moves_past_the_deep_voice_cache():
     # style-v2 la giong tram ~40 tuoi; clip/dub track cu cua tag do khong duoc dung lai.
-    assert GEMINI_TTS_PROFILE == "style-v3"
+    assert GEMINI_TTS_PROFILE == "style-v4"

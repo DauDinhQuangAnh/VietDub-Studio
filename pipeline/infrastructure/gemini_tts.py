@@ -28,6 +28,7 @@ import urllib.request
 import wave
 from pathlib import Path
 
+from pipeline.infrastructure.audio_timing import adjust_neutral_voice
 from pipeline.infrastructure.gemini_translator import (
     GEMINI_API_URL,
     LANGUAGE_NAMES,
@@ -56,7 +57,7 @@ GEMINI_TTS_BATCH_CHARS = 450
 # synthesize_batch chi goi cac model nay; ca nhom het quota thi tat gop nhom ca phien ngay.
 BATCH_CAPABLE_MODELS = frozenset({DEFAULT_GEMINI_TTS_MODEL})
 # Doi khi doi chi dan/cach goi: clip cu trong tts_cache va dub track da luu khong bi dung lai.
-GEMINI_TTS_PROFILE = "style-v3"
+GEMINI_TTS_PROFILE = "style-v4"
 # 429 co retryDelay dai hon nguong nay (het quota trong ngay) thi khong cho.
 MAX_RATE_LIMIT_WAIT_SECONDS = 45.0
 # Tach nhom theo khoang lang (-40 dB, >= 0.3s); moi cau >= MIN_LINE_SEC va toc do doc
@@ -268,7 +269,12 @@ class GeminiTTSSynthesizer:
         api_key: str | None = None,
         model: str | None = None,
         language: str = "vi",
+        *,
+        rate_percent: int = 0,
+        pitch_hz: int = 0,
     ):
+        self._rate_percent = rate_percent
+        self._pitch_hz = pitch_hz
         self._api_keys = resolve_gemini_api_keys(api_key)
         if not self._api_keys:
             raise ValueError("Chưa cấu hình GEMINI_API_KEY.")
@@ -312,6 +318,7 @@ class GeminiTTSSynthesizer:
     def synthesize(self, text: str, output_path: Path) -> None:
         pcm = self._request_audio([text], TTS_TIMEOUT_SECONDS)
         _write_wav(output_path, pcm)
+        adjust_neutral_voice(output_path, self._rate_percent, self._pitch_hz)
 
     def can_batch(self) -> bool:
         """Co nen doc gop nhom khong: model se dung phai thuoc BATCH_CAPABLE_MODELS va con cap
@@ -384,6 +391,7 @@ class GeminiTTSSynthesizer:
                 frame_start = int(start * OUTPUT_SAMPLE_RATE) * 2
                 frame_end = int(end * OUTPUT_SAMPLE_RATE) * 2
                 _write_wav(out_path, pcm[frame_start:frame_end])
+                adjust_neutral_voice(out_path, self._rate_percent, self._pitch_hz)
             return True
         finally:
             batch_wav.unlink(missing_ok=True)

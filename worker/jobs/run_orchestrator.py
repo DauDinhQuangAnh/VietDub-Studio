@@ -98,6 +98,7 @@ def _build_dub_options(options: dict, job_dir: Path | None = None) -> DubRenderO
         voice=dubbing.get("voice"),
         rate_percent=int(dubbing.get("rate_percent", 0)),
         pitch_hz=int(dubbing.get("pitch_hz", 0)),
+        prefer_quality=bool(dubbing.get("prefer_quality", False)),
         original_volume=float(audio.get("original_volume", 0.0)),
         dub_volume=float(audio.get("dub_volume", 1.0)),
         ducking=bool(audio.get("ducking", False)),

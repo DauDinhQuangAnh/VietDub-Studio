@@ -9,6 +9,33 @@ import subprocess
 from pathlib import Path
 
 
+def adjust_neutral_voice(path: Path, rate_percent: int, pitch_hz: int) -> None:
+    """Apply user controls to a neutral 24 kHz voice after any batch has been split."""
+    if not (rate_percent or pitch_hz):
+        return
+    # The Hz control is approximate for synthesized voices with varying F0.
+    pitch = max(0.80, min(1.25, 1.0 + pitch_hz / 160))
+    tempo = max(0.5, min(1.5, 1.0 + rate_percent / 100))
+    temp = path.with_suffix(".adjusted.wav")
+    try:
+        filters = [
+            f"rubberband=pitch={pitch:.6f}:tempo={tempo:.6f}:formant=preserved",
+            f"asetrate={round(24000 * pitch)},aresample=24000,"
+            f"atempo={1 / pitch:.6f},atempo={tempo:.6f}",
+        ]
+        for index, af in enumerate(filters):
+            result = subprocess.run(
+                ["ffmpeg", "-v", "error", "-y", "-i", str(path), "-af", af, str(temp)],
+                capture_output=True,
+                check=index > 0,
+            )
+            if result.returncode == 0:
+                temp.replace(path)
+                return
+    finally:
+        temp.unlink(missing_ok=True)
+
+
 def probe_duration_seconds(path: Path) -> float:
     cmd = [
         "ffprobe",

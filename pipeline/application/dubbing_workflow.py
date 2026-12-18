@@ -39,6 +39,7 @@ from pipeline.application.quality_gate import evaluate_dub_quality, write_qualit
 from pipeline.application.speech_synthesis import (
     Providers,
     engine_order,
+    rendered_voice_label,
     synthesize_pass,
 )
 from pipeline.application.speech_synthesis import (
@@ -61,6 +62,7 @@ from pipeline.infrastructure.audio_timing import (
     trim_clip_silence,
 )
 from pipeline.infrastructure.edge_tts import (
+    EDGE_VOICE_PROFILE,
     OUTPUT_SAMPLE_RATE,
     VOICE_OPTIONS,
     default_voice,
@@ -117,6 +119,7 @@ class DubRenderOptions:
     preserve_original_music: bool = False
     original_music_volume: float = 0.95
     original_music_ducking: bool = True
+    prefer_quality: bool = False
 
 
 def _build_synced_hardsub_segments(
@@ -378,7 +381,9 @@ def dub_and_export(
         )
     )
 
-    engine_chain = engine_order(use_cloned_voice, voice_by_speaker, segments)
+    engine_chain = engine_order(
+        use_cloned_voice, voice_by_speaker, segments, prefer_quality=options.prefer_quality
+    )
     dub_track_path = work_dir / f"dub_track_{target_language}.wav"
     speech_parts = [
         "voice-v3",
@@ -393,8 +398,9 @@ def dub_and_export(
         options.auto_pacing,
         file_hash(options.custom_voice_ref_audio) if use_cloned_voice else None,
     ]
+    if engine_chain[0] == "edge":
+        speech_parts.append(EDGE_VOICE_PROFILE)
     if "gemini" in engine_chain:
-        # Chi chuoi co Gemini TTS doi khoa (dub track cu lech giong); Edge/gTTS giu cache cu.
         speech_parts.append(GEMINI_TTS_PROFILE)
     if engine_chain[0] == "gtts":
         # Track gTTS chi duoc dung lai khi gTTS la engine chinh (TTS_ENGINE=gtts): doi tong thi
@@ -645,6 +651,17 @@ def dub_and_export(
             prevent_overlap=options.auto_pacing,
             total_duration=total_duration,
             pronunciation_map=options.pronunciation,
+        )
+        report.setdefault("metrics", {}).update(
+            tts_engine=used_engine,
+            tts_fallback=used_engine != engine_chain[0],
+            tts_voice=rendered_voice_label(
+                used_engine,
+                voice_by_speaker.values(),
+                target_language,
+                options.rate_percent,
+                options.pitch_hz,
+            ),
         )
         write_quality_report(report, out_dir)
         print(

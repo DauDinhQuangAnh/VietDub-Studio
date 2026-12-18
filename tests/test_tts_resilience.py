@@ -125,6 +125,18 @@ def test_edge_retries_1006_with_backoff_jitter_and_fresh_connections(monkeypatch
     assert 0.8 <= first <= 1.2 and 2.0 <= second <= 3.0  # backoff 1.0s -> 2.5s co jitter
 
 
+def test_edge_neutral_retry_restores_pitch_and_rate(monkeypatch, clock, tmp_path):
+    last = len(edge_module.EDGE_RETRY_DELAYS) + 1
+    connections = _fake_edge(monkeypatch, clock, succeed=lambda n: n == last)
+    adjustments = []
+    monkeypatch.setattr(edge_module, "adjust_neutral_voice", lambda *args: adjustments.append(args))
+    out = tmp_path / "clip.wav"
+    tts = EdgeTTSSynthesizer("vi", voice="vi-preset:tiktok_review", rate_percent=8, pitch_hz=10)
+    tts.synthesize("Câu thử.", out)
+    assert (connections[-1].rate, connections[-1].pitch) == ("+0%", "+0Hz")
+    assert adjustments == [(out, 8, 10)]
+
+
 def test_edge_retry_stops_at_probe_deadline(monkeypatch, clock, tmp_path):
     connections = _fake_edge(monkeypatch, clock, succeed=lambda n: False)
     tts = EdgeTTSSynthesizer("vi")
@@ -235,9 +247,28 @@ def test_htx_preset_gtts_pitch_is_male_not_raised_to_female():
     voice, rate, pitch, gtts_pitch, _ = resolve_voice_profile("vi-preset:tiktok_review", 8, 10)
     # Edge giu nguyen cau hinh HTX; chi giong du phong gTTS bi ha tong.
     assert (voice, rate, pitch) == ("vi-VN-NamMinhNeural", 8, 10)
-    # Truoc day 0.98 x 1.10 = 1.078 (~229 Hz, giong nu). gTTS goc ~210 Hz -> 0.80 ~ 168 Hz,
-    # ngang NamMinh HTX (161 Hz), khong con 0.74 (148 Hz) tram duc.
-    assert gtts_pitch == MALE_GTTS_PITCH_RANGE[1] == 0.80
+    assert gtts_pitch == 0.870
+    for preset in ("vi-preset:tiktok_review", "vi-VN-NamMinhNeural", "gemini:Fenrir"):
+        scales = [resolve_voice_profile(preset, 8, hz)[3] for hz in range(-20, 21)]
+        assert scales == sorted(set(scales))
+        assert MALE_GTTS_PITCH_RANGE[0] <= scales[0] < scales[-1] < 1
+
+
+def test_quality_fallback_is_opt_in_for_long_videos(monkeypatch):
+    from pipeline.application import speech_synthesis as speech
+
+    monkeypatch.setenv("TTS_ENGINE", "auto")
+    monkeypatch.setenv("GEMINI_TTS_MAX_SEGMENTS", "35")
+    monkeypatch.setattr(speech, "resolve_gemini_api_keys", lambda: ["test"])
+    args = (False, {None: "vi-preset:tiktok_review"}, range(308))
+    assert speech.engine_order(*args) == ["edge", "gtts"]
+    assert speech.engine_order(*args, prefer_quality=True) == ["edge", "gemini", "gtts"]
+    monkeypatch.setattr(speech, "resolve_gemini_api_keys", lambda: [])
+    assert speech.engine_order(*args, prefer_quality=True) == ["edge", "gtts"]
+    assert speech.rendered_voice_label("gtts", args[1].values(), "vi", 8, 10) == "vi · 0.870×"
+    assert (
+        speech.rendered_voice_label("edge", args[1].values(), "vi", 8, 10) == "vi-VN-NamMinhNeural"
+    )
 
 
 def test_engine_chain_falls_to_male_gtts_with_warning(monkeypatch, tmp_path, capsys):
@@ -324,7 +355,7 @@ def test_gemini_voice_job_falls_back_to_namminh_not_gtts(monkeypatch, clock, tmp
     gtts_calls: list[str] = []
 
     class QuotaGemini:
-        def __init__(self, voice, language):
+        def __init__(self, voice, language, rate_percent, pitch_hz):
             pass
 
         def __enter__(self):
@@ -463,7 +494,10 @@ def test_gtts_male_tone_lowers_formants_only_twelve_percent():
     assert stages[0] == f"rubberband=pitch={pitch / MIN_FORMANT_SCALE:.4f}:formant=preserved"
     assert stages[1] == f"rubberband=pitch={MIN_FORMANT_SCALE:.4f}:tempo={speed:.4f}"
     assert male.endswith(MALE_CLARITY_FILTER)
-    assert build_voice_filter(0.92, 1.05) == "rubberband=pitch=0.9200:tempo=1.0500"
+    assert (
+        build_voice_filter(0.92, 1.05)
+        == f"rubberband=pitch=0.9200:tempo=1.0500,{MALE_CLARITY_FILTER}"
+    )
 
 
 def test_gtts_clip_cache_and_primary_gtts_track_are_versioned_by_tone(monkeypatch, tmp_path):
@@ -526,4 +560,4 @@ def test_gtts_clip_cache_and_primary_gtts_track_are_versioned_by_tone(monkeypatc
         assert speech and (GTTS_TONE_PROFILE in speech[0]) is expected, engine
 
     gtts_clip_keys = [k for k in clip_keys if k.startswith("gtts|")]
-    assert gtts_clip_keys and all(GTTS_TONE_PROFILE in k for k in gtts_clip_keys)
+    assert gtts_clip_keys and all(f"{GTTS_TONE_PROFILE}|0.870|1.123" in k for k in gtts_clip_keys)

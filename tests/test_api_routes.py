@@ -58,6 +58,34 @@ def test_health(client):
     assert client.get("/api/health").json() == {"status": "ok"}
 
 
+def test_preview_forces_gtts_and_identifies_fallback(client, monkeypatch):
+    from pipeline.infrastructure import edge_tts, gtts_tts
+
+    calls = []
+
+    def fail_edge(*args, **kwargs):
+        calls.append("edge")
+        raise RuntimeError("offline")
+
+    def fake_gtts(self, text, output_path):
+        calls.append((self._pitch_scale, self._speed_scale))
+        output_path.write_bytes(b"test sample")
+
+    monkeypatch.setattr(edge_tts, "EdgeTTSSynthesizer", fail_edge)
+    monkeypatch.setattr(gtts_tts.GoogleTranslateTTSSynthesizer, "synthesize", fake_gtts)
+    monkeypatch.setattr(edge_tts, "_wav_to_mp3_bytes", lambda p: p.read_bytes())
+    body = {"language": "vi", "voice": "vi-preset:tiktok_review", "rate_percent": 8, "pitch_hz": 10}
+    path = "/api/meta/voice-sample"
+    forced = client.post(path, json={**body, "engine": "gtts"})
+    assert forced.content == b"test sample"
+    assert forced.headers["X-TTS-Engine"] == "gtts"
+    assert calls == [(0.870, 1.123)]
+    auto = client.post(path, json=body)
+    assert auto.headers["X-TTS-Engine"] == "gtts"
+    assert calls[1:] == ["edge", (0.870, 1.123)]
+    assert client.post(path, json={**body, "engine": "bogus"}).status_code == 422
+
+
 def test_auth_routes_are_not_exposed(client):
     assert client.post("/api/auth/register", json={}).status_code == 404
     assert client.post("/api/auth/login", json={}).status_code == 404
@@ -173,7 +201,9 @@ def test_job_quality_endpoint_and_files_exclusion(client):
             "pron_false_positives": 0,
             "mean_volume_db": -14.8,
             "max_volume_db": -1.5,
-            "tts_engine": "edge",
+            "tts_engine": "gtts",
+            "tts_voice": "vi · 0.870×",
+            "tts_fallback": True,
         },
         "checks": [
             {
@@ -189,6 +219,13 @@ def test_job_quality_endpoint_and_files_exclusion(client):
 
     quality_resp = client.get(f"/api/jobs/{job['id']}/quality")
     assert quality_resp.status_code == 200
+    from worker.db.database_models import JobStatus
+
+    assert client.get("/api/jobs").json()[0]["tts_engine"] is None
+    api_db.job_repo().update_status(job["id"], JobStatus.DONE, stage="done")
+    card = client.get("/api/jobs").json()[0]
+    for key in ("tts_engine", "tts_voice", "tts_fallback"):
+        assert card[key] == quality_resp.json()["metrics"][key] == report["metrics"][key]
     assert quality_resp.json()["overall_score"] == 96
     assert quality_resp.json()["available"] is True
 

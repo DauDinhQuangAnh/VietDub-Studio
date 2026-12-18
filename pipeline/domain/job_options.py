@@ -30,6 +30,7 @@ class Dubbing(Options):
     voice: str | None = "vi-preset:tiktok_review"
     rate_percent: int = 8
     pitch_hz: int = 10
+    prefer_quality: bool = False
     custom_voice_id: str | None = None
 
     @model_validator(mode="before")

@@ -33,6 +33,7 @@ def render():
                 "input_mode",
                 "download",
                 "execution_mode",
+                "prefer_quality",
                 "meta",
                 "background_music",
                 "schema_version",

@@ -74,6 +74,7 @@ app = FastAPI(title="AI Subtitle Studio API", lifespan=lifespan)
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.add_middleware(
     CORSMiddleware,
+    expose_headers=["X-TTS-Engine"],
     # Vite dev server (web/) + ngrok tunnel domains - dev dung proxy /api nen thuong
     # khong can CORS, nhung van mo cho truong hop goi thang cong 8000 hoac qua ngrok.
     allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],

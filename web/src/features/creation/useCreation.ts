@@ -70,21 +70,34 @@ export function useCreation() {
     queryFn: () => api.get<VoiceInfo[]>(`/api/meta/voices/${options.dubbing.target_language}`),
   });
 
+  const sampleSettings = {
+    language: options.dubbing.target_language,
+    voice: options.dubbing.voice ?? voices[0]?.id,
+    rate_percent: options.dubbing.rate_percent,
+    pitch_hz: options.dubbing.pitch_hz,
+  };
+  const sampleKey = JSON.stringify(sampleSettings);
   const previewVoice = useMutation({
-    mutationFn: async () => {
-      const blob = (await api.post<Blob>("/api/meta/voice-sample", {
-        language: options.dubbing.target_language,
-        voice: options.dubbing.voice ?? voices[0]?.id,
-        rate_percent: options.dubbing.rate_percent,
-        pitch_hz: options.dubbing.pitch_hz,
-      })) as Blob;
-      return URL.createObjectURL(blob);
-    },
-    onSuccess: (url) => {
-      setSampleUrl(url);
-      setTimeout(() => audioRef.current?.play(), 50);
-    },
+    mutationFn: async (engine: "auto" | "gtts" | "gemini") => ({
+      ...(await api.sampleVoice({ ...sampleSettings, engine })),
+      key: sampleKey,
+    }),
   });
+
+  useEffect(() => {
+    const sample = previewVoice.data;
+    if (!sample || sample.key !== sampleKey || !options.dubbing.enabled) {
+      setSampleUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(sample.blob);
+    setSampleUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [previewVoice.data, sampleKey, options.dubbing.enabled]);
+
+  useEffect(() => {
+    if (sampleUrl) void audioRef.current?.play().catch(() => {});
+  }, [sampleUrl]);
 
   const analyzeSource = useMutation({
     mutationFn: async () => {

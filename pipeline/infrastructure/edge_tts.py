@@ -37,6 +37,10 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from pipeline.infrastructure.audio_timing import adjust_neutral_voice
+
+EDGE_VOICE_PROFILE = "neutral-retry-v2"
+
 # Cac giong "Multilingual" cua Azure Neural TTS - 1 giong doc duoc RAT NHIEU
 # ngon ngu (bao gom tieng Viet), tu nhan dien ngon ngu tu text dau vao. Da
 # xac nhan co mat trong danh sach cua edge-tts (endpoint mien phi). Dung lam
@@ -227,13 +231,11 @@ def _format_pitch(pitch_hz: int) -> str:
     return f"{pitch_hz:+d}Hz"
 
 
-# gTTS chi co giong NU: do that giong vi goc ~210 Hz (dai nu). Dai 0.74-0.80 ~ 156-168 Hz, ngang
-# NamMinh HTX (do 161 Hz); formant chi ha 12% (gtts_tts.build_voice_filter) nen van la giong nam.
-# Dai cu 0.66-0.74 (139-156 Hz, formant -30%) nghe tram duc, kho nghe.
+# Keep headroom for every slider step. This ratio approximates a 1 Hz change
+# on the Vietnamese source voice. The exact pitch depends on the utterance.
 MALE_GTTS_PITCH = 0.80
-MALE_GTTS_PITCH_RANGE = (0.74, 0.80)
-# pitch_hz cua giong nam (vd. +10Hz cua HTX) chi nhich nhe trong dai nam, khong day len tong nu.
-MALE_GTTS_PITCH_PER_HZ = 0.003
+MALE_GTTS_PITCH_RANGE = (0.675, 0.965)
+MALE_GTTS_PITCH_PER_HZ = 0.0045
 _GTTS_PRESET_REFERENCE_PITCH = 0.95
 _DEFAULT_GTTS_PITCH = 0.92
 
@@ -251,7 +253,7 @@ def _gtts_pitch(voice: str, base_pitch: float, pitch_hz: int) -> float:
     if is_male_voice(voice):
         low, high = MALE_GTTS_PITCH_RANGE
         flavor = base_pitch / _GTTS_PRESET_REFERENCE_PITCH  # giu sac thai rieng cua tung preset
-        value = MALE_GTTS_PITCH * flavor * (1.0 + pitch_hz * MALE_GTTS_PITCH_PER_HZ)
+        value = MALE_GTTS_PITCH * flavor + pitch_hz * MALE_GTTS_PITCH_PER_HZ
         return round(max(low, min(high, value)), 3)
     pitch_mult = max(0.85, min(1.25, 1.0 + pitch_hz * 0.010))
     return round(max(0.85, min(1.18, base_pitch * pitch_mult)), 3)
@@ -299,71 +301,61 @@ def _wav_to_mp3_bytes(wav_path: Path) -> bytes:
 def synthesize_sample(
     language: str, voice: str, rate_percent: int = 0, pitch_hz: int = 0, *, text: str | None = None
 ) -> bytes:
-    """Sinh 1 doan mp3 ngan (cau mau) de nghe thu giong o UI.
+    audio, _ = synthesize_sample_with_engine(language, voice, rate_percent, pitch_hz, text=text)
+    return audio
 
-    Ho tro ca giong `gemini:*`, `vi-preset:*`, `edge-tts` va tu fallback sang
-    `gTTS` (giu dung tong nam/preset) neu dich vu chinh ban/loi mang.
-    """
-    import asyncio
-    import os
+
+def synthesize_sample_with_engine(
+    language: str,
+    voice: str,
+    rate_percent: int = 0,
+    pitch_hz: int = 0,
+    *,
+    text: str | None = None,
+    engine: str = "auto",
+) -> tuple[bytes, str]:
+    """Return MP3 and actual engine. An explicit preview must never silently switch voices."""
     import tempfile
 
     text = text or SAMPLE_SENTENCES.get(language, SAMPLE_SENTENCES["en"])
-    resolved_voice, eff_rate, eff_pitch, gtts_pitch, gtts_speed = resolve_voice_profile(
-        voice, rate_percent, pitch_hz
-    )
-
-    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
-        tmp_wav = Path(tmp.name)
-    tmp_mp3 = tmp_wav.with_suffix(".mp3")
-
-    try:
-        if resolved_voice.startswith("gemini:") and os.environ.get("GEMINI_API_KEY"):
+    with tempfile.TemporaryDirectory() as folder:
+        tmp_wav = Path(folder) / "sample.wav"
+        if engine == "gemini" or (engine == "auto" and voice.startswith("gemini:")):
             try:
                 from pipeline.infrastructure.gemini_tts import (
                     GeminiTTSSynthesizer,
                     resolve_gemini_voice,
                 )
 
-                g_name = resolve_gemini_voice(voice)
-                with GeminiTTSSynthesizer(voice=g_name, language=language) as gtts_ai:
-                    gtts_ai.synthesize(text, tmp_wav)
-                return _wav_to_mp3_bytes(tmp_wav)
+                with GeminiTTSSynthesizer(
+                    voice=resolve_gemini_voice(voice),
+                    language=language,
+                    rate_percent=rate_percent,
+                    pitch_hz=pitch_hz,
+                ) as ai:
+                    ai.synthesize(text, tmp_wav)
+                return _wav_to_mp3_bytes(tmp_wav), "gemini"
             except Exception:
-                pass
+                if engine == "gemini":
+                    raise
 
-        if resolved_voice.startswith("gemini:"):
-            resolved_voice = edge_voice_for(resolved_voice, language)
-        if resolved_voice:
-            import edge_tts
-
-            # Nghe thu chi thu 3 lan ngan (~10s) roi dung gTTS da ha ve tong nam.
-            for attempt in range(1, 4):
-                try:
-                    r_str = "+0%" if attempt == 3 else _format_rate(eff_rate)
-                    p_str = "+0Hz" if attempt == 3 else _format_pitch(eff_pitch)
-                    communicate = _edge_communicate(
-                        edge_tts, text, resolved_voice, rate=r_str, pitch=p_str
-                    )
-                    with EDGE_GATE.slot():
-                        asyncio.run(communicate.save(str(tmp_mp3)))
-                    if tmp_mp3.exists() and tmp_mp3.stat().st_size > 0:
-                        return tmp_mp3.read_bytes()
-                except Exception:
-                    tmp_mp3.unlink(missing_ok=True)
-                    if attempt < 3:
-                        _sleep(jittered(EDGE_RETRY_DELAYS[attempt - 1]))
+        if engine == "auto":
+            try:
+                with EdgeTTSSynthesizer(language, voice, rate_percent, pitch_hz) as edge:
+                    edge.deadline = _now() + 10
+                    edge.synthesize(text, tmp_wav)
+                return _wav_to_mp3_bytes(tmp_wav), "edge"
+            except Exception:
+                tmp_wav.unlink(missing_ok=True)
 
         from pipeline.infrastructure.gtts_tts import GoogleTranslateTTSSynthesizer
 
+        _, _, _, scale, speed = resolve_voice_profile(voice, rate_percent, pitch_hz)
         with GoogleTranslateTTSSynthesizer(
-            language=language, pitch_scale=gtts_pitch, speed_scale=gtts_speed
+            language=language, pitch_scale=scale, speed_scale=speed
         ) as fallback:
             fallback.synthesize(text, tmp_wav)
-        return _wav_to_mp3_bytes(tmp_wav)
-    finally:
-        tmp_wav.unlink(missing_ok=True)
-        tmp_mp3.unlink(missing_ok=True)
+        return _wav_to_mp3_bytes(tmp_wav), "gtts"
 
 
 # Chuan hoa 1 sample rate co dinh cho moi clip xuat ra (ep bang ffmpeg khi
@@ -515,6 +507,7 @@ class EdgeTTSSynthesizer:
         )
         self._voice = resolved_voice
         self._eff_pitch_hz = eff_pitch
+        self._eff_rate = eff_rate
         self._rate = _format_rate(eff_rate)
         self._pitch = _format_pitch(eff_pitch)
         # Moc thoi gian (`_now()`) ma lan thu lai khong duoc vuot qua; speech_synthesis dat khi
@@ -553,7 +546,7 @@ class EdgeTTSSynthesizer:
         # tang ngoai (_handles_own_retries).
         attempts = len(EDGE_RETRY_DELAYS) + 1
         last_exc: Exception | None = None
-        used_neutral_pitch = False
+        used_neutral = False
         for attempt in range(1, attempts + 1):
             final = attempt == attempts
             rate = "+0%" if final else self._rate
@@ -570,7 +563,7 @@ class EdgeTTSSynthesizer:
                 if not mp3_path.exists() or mp3_path.stat().st_size == 0:
                     raise RuntimeError("Edge TTS không trả về dữ liệu âm thanh.")
                 last_exc = None
-                used_neutral_pitch = final and self._eff_pitch_hz != 0
+                used_neutral = final
                 break
             except Exception as exc:
                 last_exc = exc
@@ -581,49 +574,25 @@ class EdgeTTSSynthesizer:
         if last_exc is not None or not mp3_path.exists() or mp3_path.stat().st_size == 0:
             raise last_exc or RuntimeError("Edge TTS không trả về dữ liệu âm thanh.")
 
-        # Chuyen sang WAV 24kHz mono (bu pitch bang rubberband neu lan 3 phai gui +0Hz)
-        af_args: list[str] = []
-        if used_neutral_pitch:
-            pitch_ratio = max(0.85, min(1.22, 1.0 + self._eff_pitch_hz * 0.008))
-            af_args = ["-af", f"rubberband=pitch={pitch_ratio:.4f}:formant=preserved"]
         try:
-            proc = subprocess.run(
+            subprocess.run(
                 [
                     "ffmpeg",
                     "-y",
                     "-i",
                     str(mp3_path),
-                    *af_args,
                     "-ar",
                     str(OUTPUT_SAMPLE_RATE),
                     "-ac",
                     "1",
                     str(output_path),
                 ],
+                check=True,
                 capture_output=True,
                 text=True,
             )
-            if proc.returncode != 0 and af_args:
-                subprocess.run(
-                    [
-                        "ffmpeg",
-                        "-y",
-                        "-i",
-                        str(mp3_path),
-                        "-ar",
-                        str(OUTPUT_SAMPLE_RATE),
-                        "-ac",
-                        "1",
-                        str(output_path),
-                    ],
-                    check=True,
-                    capture_output=True,
-                    text=True,
-                )
-            elif proc.returncode != 0:
-                raise subprocess.CalledProcessError(
-                    proc.returncode, proc.args, proc.stdout, proc.stderr
-                )
+            if used_neutral:
+                adjust_neutral_voice(output_path, self._eff_rate, self._eff_pitch_hz)
         finally:
             mp3_path.unlink(missing_ok=True)
 
@@ -732,6 +701,8 @@ class EdgeTTSSynthesizer:
                     return False
                 out_path.parent.mkdir(parents=True, exist_ok=True)
                 sf.write(str(out_path), full_wav[s_idx:e_idx], sr)
+                if neutral:
+                    adjust_neutral_voice(out_path, self._eff_rate, self._eff_pitch_hz)
             return True
         finally:
             batch_mp3.unlink(missing_ok=True)
