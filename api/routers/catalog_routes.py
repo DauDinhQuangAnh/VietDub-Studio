@@ -34,7 +34,12 @@ def voices(language: str) -> list[dict]:
 def voice_sample(body: VoiceSampleIn) -> Response:
     try:
         audio, engine = synthesize_sample_with_engine(
-            body.language, body.voice, body.rate_percent, body.pitch_hz, engine=body.engine
+            body.language,
+            body.voice,
+            body.rate_percent,
+            body.pitch_hz,
+            engine=body.engine,
+            broadcast_mastering=body.broadcast_mastering,
         )
     except Exception as exc:
         raise HTTPException(

@@ -73,7 +73,13 @@ def test_preview_forces_gtts_and_identifies_fallback(client, monkeypatch):
 
     monkeypatch.setattr(edge_tts, "EdgeTTSSynthesizer", fail_edge)
     monkeypatch.setattr(gtts_tts.GoogleTranslateTTSSynthesizer, "synthesize", fake_gtts)
-    monkeypatch.setattr(edge_tts, "_wav_to_mp3_bytes", lambda p: p.read_bytes())
+    filters = []
+
+    def encode(p, voice_filter):
+        filters.append(voice_filter)
+        return p.read_bytes()
+
+    monkeypatch.setattr(edge_tts, "_wav_to_mp3_bytes", encode)
     body = {"language": "vi", "voice": "vi-preset:tiktok_review", "rate_percent": 8, "pitch_hz": 10}
     path = "/api/meta/voice-sample"
     forced = client.post(path, json={**body, "engine": "gtts"})
@@ -83,6 +89,9 @@ def test_preview_forces_gtts_and_identifies_fallback(client, monkeypatch):
     auto = client.post(path, json=body)
     assert auto.headers["X-TTS-Engine"] == "gtts"
     assert calls[1:] == ["edge", (0.870, 1.123)]
+    assert all("equalizer=f=250" in f for f in filters)
+    client.post(path, json={**body, "engine": "gtts", "broadcast_mastering": False})
+    assert filters[-1] is None
     assert client.post(path, json={**body, "engine": "bogus"}).status_code == 422
 
 

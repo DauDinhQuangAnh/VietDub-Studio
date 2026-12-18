@@ -257,6 +257,7 @@ class CustomVoiceOut(BaseModel):
 
 
 class VoiceSampleIn(BaseModel):
+    broadcast_mastering: bool = True
     engine: Literal["auto", "gemini", "gtts"] = "auto"
     language: str
     voice: str

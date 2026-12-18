@@ -14,7 +14,7 @@
   - Tự động trích xuất từ điển phát âm cho từ viết tắt & thương hiệu ngoại ngữ mà không làm sai tên riêng tiếng Việt.
 - **🎙️ Lồng tiếng giọng nam & căn nhịp tự động (Adaptive Pacing)**:
   - 100% giọng nam tiếng Việt (`NamMinh` presets, `Gemini Studio` voices, fallback `gTTS + rubberband`), mặc định tông sáng `+20Hz` & nhịp gọn `+8%` chống lê thê.
-  - Chuỗi **Broadcast Mastering (`-14 LUFS`)**: High-pass 75 Hz, EQ giọng nói, Compressor, Sidechain Ducking tiếng nền, limiter cuối trần -1,1 dBFS (`level=disabled`) để peak sau AAC luôn dưới 0 dB.
+  - **Broadcast Mastering** chuẩn hóa lời về -14 LUFS. Riêng giọng Review Công nghệ HTX dùng bộ lọc thông cao 115 Hz, giảm 6 dB quanh 250 Hz và 2,5 dB quanh 520 Hz để bớt ồm. Bộ lọc áp dụng cho giọng nghe thử và phần lời khi xuất video. Nhạc nền được trộn riêng.
 - **🎨 Studio phụ đề hoạt họa (6 preset chuẩn TikTok)**:
   - `Classic`, `Karaoke Pop`, `Hormozi Bold`, `Tech Slide`, `Cinema Fade`, `Neon Glow` — hỗ trợ 11 bộ font tiếng Việt đầy đủ dấu trong cả Web Playground lẫn FFmpeg/libass hardsub (`Be Vietnam Pro`, `Montserrat`, `Lexend`, `Oswald`, `Anton`, `Roboto`, `Noto Sans`, `Lora`, `Playfair Display`).
 - **⚡ Hook 3 giây đầu (giữ chân TikTok, mặc định tắt)**:

@@ -222,14 +222,30 @@ KEEP_ORIGINAL_VOLUME = 0.3
 # 1/limit), nen chi ha `limit` thi peak sau AAC van cham 0.0 dB (do that bang ffmpeg 8.1).
 FINAL_LIMITER = "alimiter=limit=0.80:attack=5:release=50:level=disabled"
 
-BROADCAST_VOICE_FILTER = (
-    "highpass=f=75,"
-    "equalizer=f=220:width_type=o:width=1.2:g=1.5,"
+_BROADCAST_DYNAMICS = (
     "equalizer=f=3200:width_type=o:width=1.5:g=1.5,"
     "acompressor=threshold=-20dB:ratio=2.5:attack=15:release=180:makeup=2,"
     "loudnorm=I=-14:TP=-1.5:LRA=11,"
     "aresample=48000"
 )
+
+
+BROADCAST_VOICE_FILTER = (
+    "highpass=f=75,equalizer=f=220:width_type=o:width=1.2:g=1.5," + _BROADCAST_DYNAMICS
+)
+
+# The HTX voice already has a strong fundamental. Cut low mids before compression
+# so that vowels do not mask consonants. Never apply this EQ to the music bus.
+HTX_VOICE_FILTER = (
+    "highpass=f=115,"
+    "equalizer=f=250:t=q:w=0.85:g=-6,"
+    "equalizer=f=520:t=q:w=1.1:g=-2.5,"
+    "equalizer=f=1850:t=q:w=1.0:g=1.5," + _BROADCAST_DYNAMICS
+)
+
+
+def preset_voice_filter(voice: str | None) -> str | None:
+    return HTX_VOICE_FILTER if voice == "vi-preset:tiktok_review" else None
 
 
 def _build_mux_command(
@@ -244,6 +260,7 @@ def _build_mux_command(
     bgm_volume: float = 0.22,
     bgm_ducking: bool = True,
     bgm_ducking_strength: str = "medium",
+    mastering_voice: str | None = None,
 ) -> list[str]:
     """Ham thuan dung lenh ffmpeg (tach rieng de test khong can ffmpeg that).
 
@@ -255,6 +272,7 @@ def _build_mux_command(
     - bgm_path: neu co, tron them track nhac nen da cat/lap (input 2) kem
       smart auto-ducking theo giong long tieng (nho lai khi noi, noi len khi im lang).
     """
+    voice_filter = preset_voice_filter(mastering_voice) or BROADCAST_VOICE_FILTER
     if bgm_path is not None:
         base = [
             "ffmpeg",
@@ -268,7 +286,7 @@ def _build_mux_command(
         ]
         dub_parts: list[str] = []
         if broadcast_mastering:
-            dub_parts.append(BROADCAST_VOICE_FILTER)
+            dub_parts.append(voice_filter)
         if dub_volume != 1.0:
             dub_parts.append(f"volume={dub_volume}")
         dub_parts.append("aformat=sample_rates=48000:channel_layouts=stereo")
@@ -349,11 +367,7 @@ def _build_mux_command(
 
     base = ["ffmpeg", "-y", "-i", str(video_path), "-i", str(audio_path)]
     if broadcast_mastering:
-        dub_chain = (
-            f"{BROADCAST_VOICE_FILTER},volume={dub_volume}"
-            if dub_volume != 1.0
-            else BROADCAST_VOICE_FILTER
-        )
+        dub_chain = f"{voice_filter},volume={dub_volume}" if dub_volume != 1.0 else voice_filter
         if original_volume <= 0:
             audio_args = [
                 "-filter_complex",
@@ -446,6 +460,7 @@ def mux_audio_into_video(
     bgm_volume: float = 0.22,
     bgm_ducking: bool = True,
     bgm_ducking_strength: str = "medium",
+    mastering_voice: str | None = None,
 ) -> None:
     output_path.parent.mkdir(parents=True, exist_ok=True)
     cmd = _build_mux_command(
@@ -460,6 +475,7 @@ def mux_audio_into_video(
         bgm_volume=bgm_volume,
         bgm_ducking=bgm_ducking,
         bgm_ducking_strength=bgm_ducking_strength,
+        mastering_voice=mastering_voice,
     )
     subprocess.run(cmd, check=True, capture_output=True, text=True)
 

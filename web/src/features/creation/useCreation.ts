@@ -75,6 +75,7 @@ export function useCreation() {
     voice: options.dubbing.voice ?? voices[0]?.id,
     rate_percent: options.dubbing.rate_percent,
     pitch_hz: options.dubbing.pitch_hz,
+    broadcast_mastering: options.audio.broadcast_mastering ?? true,
   };
   const sampleKey = JSON.stringify(sampleSettings);
   const previewVoice = useMutation({

@@ -54,6 +54,7 @@ from pipeline.infrastructure.audio_mixer import (
     burn_subtitles,
     mux_audio_into_video,
     prepare_bgm_track,
+    preset_voice_filter,
 )
 from pipeline.infrastructure.audio_timing import (
     probe_duration_seconds,
@@ -522,6 +523,7 @@ def dub_and_export(
     out_dir.mkdir(parents=True, exist_ok=True)
     output_path = out_dir / f"{stem}.{target_language}.dubbed.{options.output_format}"
     use_mastering = options.broadcast_mastering
+    mastering_voice = None if use_cloned_voice else options.voice
 
     prepared_bgm: Path | None = None
     bgm_opts = options.background_music
@@ -548,6 +550,10 @@ def dub_and_export(
         file_hash(bgm_opts.path) if bgm_opts else None,
         options.output_format,
     ]
+    # Reuse dry speech, but never reuse a mix mastered with an older preset EQ.
+    preset_filter = preset_voice_filter(mastering_voice)
+    if use_mastering and preset_filter:
+        mix_parts.append(preset_filter)
     video_identity = getattr(stage_cache, "video", None) if stage_cache else None
     if video_identity:
         mix_parts.append(video_identity)
@@ -619,6 +625,7 @@ def dub_and_export(
             dub_volume=options.dub_volume,
             ducking=options.ducking,
             broadcast_mastering=use_mastering,
+            mastering_voice=mastering_voice,
             **bgm_mux_kwargs,
         )
         if stage_cache and probe_video_dimensions(intermediate):

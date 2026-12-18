@@ -37,6 +37,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from pipeline.infrastructure.audio_mixer import FINAL_LIMITER, preset_voice_filter
 from pipeline.infrastructure.audio_timing import adjust_neutral_voice
 
 EDGE_VOICE_PROFILE = "neutral-retry-v2"
@@ -284,11 +285,12 @@ def resolve_voice_profile(
     return voice, rate_percent, pitch_hz, gtts_p, gtts_s
 
 
-def _wav_to_mp3_bytes(wav_path: Path) -> bytes:
+def _wav_to_mp3_bytes(wav_path: Path, voice_filter: str | None = None) -> bytes:
+    audio_args = ["-af", f"{voice_filter},{FINAL_LIMITER}"] if voice_filter else []
     mp3_path = wav_path.with_suffix(".preview.mp3")
     try:
         subprocess.run(
-            ["ffmpeg", "-y", "-i", str(wav_path), "-b:a", "128k", str(mp3_path)],
+            ["ffmpeg", "-y", "-i", str(wav_path), *audio_args, "-b:a", "128k", str(mp3_path)],
             check=True,
             capture_output=True,
             text=True,
@@ -313,10 +315,12 @@ def synthesize_sample_with_engine(
     *,
     text: str | None = None,
     engine: str = "auto",
+    broadcast_mastering: bool = True,
 ) -> tuple[bytes, str]:
     """Return MP3 and actual engine. An explicit preview must never silently switch voices."""
     import tempfile
 
+    voice_filter = preset_voice_filter(voice) if broadcast_mastering else None
     text = text or SAMPLE_SENTENCES.get(language, SAMPLE_SENTENCES["en"])
     with tempfile.TemporaryDirectory() as folder:
         tmp_wav = Path(folder) / "sample.wav"
@@ -334,7 +338,7 @@ def synthesize_sample_with_engine(
                     pitch_hz=pitch_hz,
                 ) as ai:
                     ai.synthesize(text, tmp_wav)
-                return _wav_to_mp3_bytes(tmp_wav), "gemini"
+                return _wav_to_mp3_bytes(tmp_wav, voice_filter), "gemini"
             except Exception:
                 if engine == "gemini":
                     raise
@@ -344,7 +348,7 @@ def synthesize_sample_with_engine(
                 with EdgeTTSSynthesizer(language, voice, rate_percent, pitch_hz) as edge:
                     edge.deadline = _now() + 10
                     edge.synthesize(text, tmp_wav)
-                return _wav_to_mp3_bytes(tmp_wav), "edge"
+                return _wav_to_mp3_bytes(tmp_wav, voice_filter), "edge"
             except Exception:
                 tmp_wav.unlink(missing_ok=True)
 
@@ -355,7 +359,7 @@ def synthesize_sample_with_engine(
             language=language, pitch_scale=scale, speed_scale=speed
         ) as fallback:
             fallback.synthesize(text, tmp_wav)
-        return _wav_to_mp3_bytes(tmp_wav), "gtts"
+        return _wav_to_mp3_bytes(tmp_wav, voice_filter), "gtts"
 
 
 # Chuan hoa 1 sample rate co dinh cho moi clip xuat ra (ep bang ffmpeg khi
