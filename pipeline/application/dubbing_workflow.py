@@ -47,6 +47,7 @@ from pipeline.application.speech_synthesis import (
 )
 from pipeline.application.stage_cache import StageCache, atomic_write, file_hash, key
 from pipeline.domain.subtitle_types import SubtitleSegment
+from pipeline.domain.voice_profiles import HTX_CLEAR_SOURCE_PITCH, HTX_CLEAR_VOICE
 from pipeline.export.subtitle_export import SubtitleStyle, to_ass
 from pipeline.infrastructure.audio_mixer import (
     BackgroundMusicOptions,
@@ -72,6 +73,7 @@ from pipeline.infrastructure.gemini_translator import extract_dynamic_pronunciat
 from pipeline.infrastructure.gemini_tts import GEMINI_TTS_PROFILE
 from pipeline.infrastructure.gpu_guard import gpu_slot
 from pipeline.infrastructure.gtts_tts import GTTS_TONE_PROFILE
+from pipeline.infrastructure.htx_clear import CLEAR_PROFILE, apply_clear_voice
 from pipeline.infrastructure.vocal_separator import extract_original_instrumental
 
 MAX_SYNTHESIZE_ATTEMPTS = 2
@@ -182,7 +184,13 @@ def _build_speaker_voice_map(
     """
     custom_map = custom_map or {}
     resolved_default = voice or default_voice(language)
-    other_voices = [v for v in VOICE_OPTIONS[language].values() if v != resolved_default]
+    if resolved_default == HTX_CLEAR_VOICE:
+        if language != "vi":
+            raise ValueError("HTX Clear chỉ hỗ trợ tiếng Việt.")
+        return {seg.speaker: HTX_CLEAR_VOICE for seg in segments}
+    other_voices = [
+        v for v in VOICE_OPTIONS[language].values() if v not in (resolved_default, HTX_CLEAR_VOICE)
+    ]
 
     voice_by_speaker: dict[str | None, str] = {}
     for seg in segments:
@@ -382,6 +390,9 @@ def dub_and_export(
         )
     )
 
+    use_clear = not use_cloned_voice and options.voice == HTX_CLEAR_VOICE
+    if not use_clear and HTX_CLEAR_VOICE in voice_by_speaker.values():
+        raise ValueError("Hãy chọn HTX Clear cho toàn bộ video thay vì từng người nói.")
     engine_chain = engine_order(
         use_cloned_voice, voice_by_speaker, segments, prefer_quality=options.prefer_quality
     )
@@ -407,6 +418,8 @@ def dub_and_export(
         # Track gTTS chi duoc dung lai khi gTTS la engine chinh (TTS_ENGINE=gtts): doi tong thi
         # dung track moi. Chuoi khac khong doi khoa (track du phong da khong duoc dung lai).
         speech_parts.append(GTTS_TONE_PROFILE)
+    if use_clear:
+        speech_parts.extend([CLEAR_PROFILE, HTX_CLEAR_SOURCE_PITCH])
     speech_key = key(*speech_parts)
 
     def _made_by_primary_engine(data: dict) -> bool:
@@ -504,6 +517,12 @@ def dub_and_export(
             )
         else:
             build_dub_track(fitted_clips, total_duration, OUTPUT_SAMPLE_RATE, dub_track_path)
+
+        if use_clear:
+            print("[audio] Đang cân chỉnh cao độ và âm sắc HTX Clear...")
+            measured = apply_clear_voice(dub_track_path, options.pitch_hz, cancel_check)
+            if measured:
+                print(f"[audio] Cao độ trung vị của HTX Clear đạt {measured:.1f} Hz.")
 
         if stage_cache:
             stage_cache.save(

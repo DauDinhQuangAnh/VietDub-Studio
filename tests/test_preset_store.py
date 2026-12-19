@@ -18,13 +18,14 @@ def test_list_presets_seeds_htx_default_and_persists(tmp_path: Path):
     assert htx["options"]["audio"]["preserve_original_music"] is True
     assert htx["options"]["audio"]["original_music_volume"] == 0.95
     defaults = normalize_options({})["dubbing"]
-    assert defaults["pitch_hz"] == htx["options"]["dubbing"]["pitch_hz"] == 20
-    assert "+20Hz" in htx["description"]
+    assert defaults["pitch_hz"] == htx["options"]["dubbing"]["pitch_hz"] == 0
+    assert "HTX 250 Hz Clear" in htx["description"]
+    assert defaults["voice"] == htx["options"]["dubbing"]["voice"] == "vi-preset:htx_clear_250"
     profile = resolve_voice_profile(
         defaults["voice"], defaults["rate_percent"], defaults["pitch_hz"]
     )
     assert profile[3:] == (0.915, 1.123)
-    for previous in (10, 14):
+    for previous in (10, 14, 20):
         assert (
             normalize_options({"dubbing": {"pitch_hz": previous}})["dubbing"]["pitch_hz"]
             == previous

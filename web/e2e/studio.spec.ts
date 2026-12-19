@@ -35,11 +35,18 @@ for (const width of [412, 1440])
       const url = new URL(route.request().url());
       const version = Number(url.searchParams.get("version")) || 4;
       const path = url.pathname;
+      if (path.endsWith("/voices/vi")) {
+        return route.fulfill({ json: [
+          { id: "vi-preset:htx_clear_250", label: "HTX 250 Hz Clear" },
+          { id: "vi-preset:tiktok_review", label: "NamMinh Review" },
+        ] });
+      }
       if (path.endsWith("/voice-sample")) {
         const body = route.request().postDataJSON();
-        expect(body.engine).toBe("gtts");
-        expect(body.pitch_hz).toBe(20);
-        expect(body.voice).toBe("vi-preset:tiktok_review");
+        const clear = body.voice === "vi-preset:htx_clear_250";
+        expect(body.engine).toBe(clear ? "auto" : "gtts");
+        expect(body.pitch_hz).toBe(clear ? 0 : 20);
+        if (!clear) expect(body.voice).toBe("vi-preset:tiktok_review");
         return route.fulfill({
           contentType: "audio/mpeg",
           headers: { "X-TTS-Engine": "gtts" },
@@ -138,6 +145,12 @@ for (const width of [412, 1440])
     await expect(page.getByText("Xem lại cấu hình đã xác nhận")).toBeVisible();
     await check();
     await page.goto("/studio/new?fromJob=sample&version=1&step=voice");
+    await expect(page.getByText("Cao độ mục tiêu 250 Hz")).toBeVisible();
+    await expect(page.getByRole("button", { name: /Thử giọng dự phòng/ })).toHaveCount(0);
+    await page.getByRole("button", { name: /Nghe thử giọng này/ }).click();
+    await expect(page.getByText("Đang nghe HTX Clear · 250 Hz")).toBeVisible();
+    await check();
+    await page.getByRole("button", { name: /NamMinh Review/ }).click();
     await page.getByRole("checkbox", { name: /Ưu tiên chất lượng giọng/ }).check();
     await expect(page.getByRole("button", { name: /Thử Gemini/ })).toBeVisible();
     await page.getByRole("button", { name: /Thử giọng dự phòng gTTS/ }).click();

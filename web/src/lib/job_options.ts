@@ -118,7 +118,15 @@ export const PRONUNCIATION_DOMAIN_CHOICES: { id: string; label: string; icon: st
   { id: "culinary", label: "Ẩm thực / Nấu ăn / Nhà hàng", icon: "☕", category: "Văn hóa & Đời sống" },
 ];
 
+export const HTX_CLEAR = "vi-preset:htx_clear_250";
+
+export function pitchLabel(voice?: string | null, pitch = 0) {
+  if (voice === HTX_CLEAR) return String(250 + pitch) + " Hz";
+  return (pitch >= 0 ? "+" : "") + pitch + " Hz";
+}
+
 export const VOICE_LABELS: Record<string, string> = {
+  [HTX_CLEAR]: "HTX 250 Hz Clear",
   "vi-preset:tiktok_review": "NamMinh · Review Công Nghệ TikTok",
   "vi-preset:podcast": "NamMinh · Podcast Trầm Ấm",
   "vi-preset:storyteller": "NamMinh · Kể Chuyện / Tài Liệu",

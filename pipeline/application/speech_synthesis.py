@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 from pipeline.application.pronunciation import apply_pronunciation
 from pipeline.application.stage_cache import atomic_write, file_hash
 from pipeline.domain.subtitle_types import SubtitleSegment
+from pipeline.domain.voice_profiles import HTX_CLEAR_VOICE, clear_target_hz
 from pipeline.infrastructure.edge_tts import (
     EDGE_BATCH_SIZE,
     EDGE_GATE,
@@ -84,7 +85,9 @@ def rendered_voice_label(engine: str, voices, language: str, rate: int, pitch: i
         return "Giọng cá nhân"
     labels = set()
     for voice in set(voices):
-        if engine == "gtts":
+        if engine == "gtts" and voice == HTX_CLEAR_VOICE:
+            labels.add(f"HTX Clear · {clear_target_hz(pitch)} Hz")
+        elif engine == "gtts":
             scale = resolve_voice_profile(voice, rate, pitch)[3]
             labels.add(f"{language} · {scale:.3f}×")
         elif engine == "gemini":
@@ -102,6 +105,9 @@ def engine_order(use_cloned_voice, voice_by_speaker, segments, *, prefer_quality
 
     if use_cloned_voice:
         engine_chain = ["clone"]
+    elif HTX_CLEAR_VOICE in voice_by_speaker.values():
+        # Named profile, not a fallback: its timbre relies on the same Vietnamese source.
+        engine_chain = ["gtts"]
     elif has_gemini_voice:
         engine_chain = ["gemini", "edge", "gtts"]
     elif preferred in {"gtts", "gemini", "edge"}:

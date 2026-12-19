@@ -1,7 +1,7 @@
 """Luu tru cac bo cau hinh mau (Saved Presets) trong storage/presets.json.
 
 Tu dong khoi tao san bo luu mac dinh "Bo luu Review Cong nghe HTX" (cau hinh
-da kiem chung dat Grade A/B voi GPU RTX, giong nam +20Hz/+8%, tach nhac nen
+da kiem chung dat Grade A/B voi GPU RTX, giong HTX 250 Hz Clear / +8%, tach nhac nen
 goc AI UVR MDX-Net 95% + Auto-Ducking, phu de Be Vietnam Pro 46px pop_scale).
 """
 
@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from pipeline.domain.job_options import DEFAULT_HTX_PITCH_HZ
+from pipeline.domain.voice_profiles import HTX_CLEAR_VOICE
 
 _PRESET_LOCK = threading.Lock()
 PRESETS_FILENAME = "presets.json"
@@ -27,8 +28,7 @@ DEFAULT_PRESETS: list[dict[str, Any]] = [
         "id": "htx_tech_review",
         "name": "Bộ lưu Review Công nghệ HTX",
         "description": (
-            "Cấu hình chuẩn kênh Review Công nghệ HTX Studio: GPU RTX, giọng nam "
-            f"+{DEFAULT_HTX_PITCH_HZ}Hz / +8%, tách lời gốc AI giữ trọn nhạc nền "
+            "GPU RTX, giọng HTX 250 Hz Clear, tốc độ +8%, tách lời gốc AI giữ trọn nhạc nền "
             "& SFX gốc 95% + Auto-Ducking, "
             "phụ đề Be Vietnam Pro 46px Karaoke Pop, chuẩn phát sóng -14 LUFS."
         ),
@@ -45,7 +45,7 @@ DEFAULT_PRESETS: list[dict[str, Any]] = [
             "dubbing": {
                 "enabled": True,
                 "target_language": "vi",
-                "voice": "vi-preset:tiktok_review",
+                "voice": HTX_CLEAR_VOICE,
                 "rate_percent": 8,
                 "pitch_hz": DEFAULT_HTX_PITCH_HZ,
                 "custom_voice_id": None,

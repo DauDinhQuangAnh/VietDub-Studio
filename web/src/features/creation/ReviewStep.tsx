@@ -1,7 +1,7 @@
 import Spinner from "../../components/Spinner";
 
 import { findAnimationPreset } from "../../lib/subtitle_presets";
-import { languageName, RENDER_QUALITY_CHOICES, TRANSLATE_PRESETS } from "../../lib/job_options";
+import { HTX_CLEAR, pitchLabel, languageName, RENDER_QUALITY_CHOICES, TRANSLATE_PRESETS } from "../../lib/job_options";
 
 import { hookOf, hookSummary } from "./hook";
 
@@ -105,9 +105,8 @@ export default function ReviewStep({
           </p>
           <p className="text-xs text-ink-soft">
             Tốc độ {options.dubbing.rate_percent >= 0 ? "+" : ""}
-            {options.dubbing.rate_percent}% · Cao độ {options.dubbing.pitch_hz >= 0 ? "+" : ""}
-            {options.dubbing.pitch_hz}Hz
-            {options.dubbing.prefer_quality && !options.dubbing.voice?.startsWith("gemini:") &&
+            {options.dubbing.rate_percent}% · Cao độ {pitchLabel(options.dubbing.voice, options.dubbing.pitch_hz)}
+            {options.dubbing.voice !== HTX_CLEAR && options.dubbing.prefer_quality && !options.dubbing.voice?.startsWith("gemini:") &&
               " · Ưu tiên Gemini khi Edge lỗi trên video dài"}
           </p>
         </ReviewCard>

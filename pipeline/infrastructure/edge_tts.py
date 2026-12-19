@@ -37,8 +37,10 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from pipeline.domain.voice_profiles import HTX_CLEAR_SOURCE_PITCH, HTX_CLEAR_VOICE
 from pipeline.infrastructure.audio_mixer import FINAL_LIMITER, preset_voice_filter
 from pipeline.infrastructure.audio_timing import adjust_neutral_voice
+from pipeline.infrastructure.htx_clear import apply_clear_voice
 
 EDGE_VOICE_PROFILE = "neutral-retry-v2"
 
@@ -102,7 +104,8 @@ _GEMINI_VI_VOICES = {
 # TIEN trong moi dict la mac dinh (dict Python giu thu tu chen).
 VOICE_OPTIONS: dict[str, dict[str, str]] = {
     "vi": {
-        "NamMinh (nam, mặc định)": "vi-VN-NamMinhNeural",
+        "NamMinh (nam)": "vi-VN-NamMinhNeural",
+        "HTX 250 Hz Clear": HTX_CLEAR_VOICE,
         "NamMinh — Podcast Trầm Ấm (nam)": "vi-preset:podcast",
         "NamMinh — Review Công Nghệ TikTok (nam)": "vi-preset:tiktok_review",
         "NamMinh — Kể Chuyện / Tài Liệu (nam)": "vi-preset:storyteller",
@@ -155,6 +158,7 @@ def edge_voice_for(voice: str | None, language: str) -> str:
 # Tag phong cach cho tung giong (hien o UI de nguoi dung chon theo muc dich).
 # Giong khong co trong dict nay hien tag chung "Đa dụng".
 VOICE_STYLES: dict[str, str] = {
+    HTX_CLEAR_VOICE: "Giọng sáng, rõ chữ, giảm âm trầm. Một giọng cho cả video.",
     "vi-VN-NamMinhNeural": "Tin tức, công nghệ, chuẩn",
     "vi-preset:podcast": "Podcast trầm ấm, trò chuyện sâu",
     "vi-preset:tiktok_review": "Review công nghệ TikTok, nhanh & cuốn",
@@ -269,6 +273,10 @@ def resolve_voice_profile(
     phai ha tong ve dai nam du nguoi dung keo pitch_hz duong (truoc day +10Hz day len ~1.08).
     """
     speed_mult = max(0.85, min(1.25, 1.0 + rate_percent * 0.005))
+    if voice == HTX_CLEAR_VOICE:
+        # Match the approved dry recording. The slider is applied only after pacing.
+        speed = round(max(0.90, min(1.25, 1.08 * speed_mult)), 3)
+        return "vi-VN-NamMinhNeural", rate_percent, pitch_hz, HTX_CLEAR_SOURCE_PITCH, speed
     preset = VI_VOICE_PRESETS.get(voice)
     if preset:
         gtts_p = _gtts_pitch(voice, float(preset["gtts_pitch"]), pitch_hz)
@@ -320,6 +328,10 @@ def synthesize_sample_with_engine(
     """Return MP3 and actual engine. An explicit preview must never silently switch voices."""
     import tempfile
 
+    if voice == HTX_CLEAR_VOICE:
+        if language != "vi" or engine == "gemini":
+            raise ValueError("HTX Clear dùng gTTS tiếng Việt.")
+        engine = "gtts"
     voice_filter = preset_voice_filter(voice) if broadcast_mastering else None
     text = text or SAMPLE_SENTENCES.get(language, SAMPLE_SENTENCES["en"])
     with tempfile.TemporaryDirectory() as folder:
@@ -359,6 +371,8 @@ def synthesize_sample_with_engine(
             language=language, pitch_scale=scale, speed_scale=speed
         ) as fallback:
             fallback.synthesize(text, tmp_wav)
+        if voice == HTX_CLEAR_VOICE:
+            apply_clear_voice(tmp_wav, pitch_hz)
         return _wav_to_mp3_bytes(tmp_wav, voice_filter), "gtts"
 
 

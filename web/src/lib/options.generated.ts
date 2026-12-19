@@ -124,9 +124,9 @@ export function defaultOptions(): JobOptions {
     "dubbing": {
       "enabled": true,
       "target_language": "vi",
-      "voice": "vi-preset:tiktok_review",
+      "voice": "vi-preset:htx_clear_250",
       "rate_percent": 8,
-      "pitch_hz": 20,
+      "pitch_hz": 0,
       "prefer_quality": false,
       "custom_voice_id": null
     },

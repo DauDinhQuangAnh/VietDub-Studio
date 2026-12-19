@@ -1,6 +1,6 @@
 import Spinner from "../../components/Spinner";
 
-import { formatEngineLabel, languageName } from "../../lib/job_options";
+import { formatEngineLabel, HTX_CLEAR, languageName, pitchLabel } from "../../lib/job_options";
 
 import type { CreationState } from "./useCreation";
 
@@ -31,7 +31,8 @@ export default function VoiceStep({
   } = state;
   const selected = options.dubbing.voice ?? voices[0]?.id;
   const geminiSelected = selected?.startsWith("gemini:");
-  const primary = geminiSelected ? "gemini" : "edge";
+  const clear = selected === HTX_CLEAR;
+  const primary = clear ? "gtts" : geminiSelected ? "gemini" : "edge";
   return (
     <div className="space-y-5">
       <h2 className="text-lg font-semibold">Giọng đọc và cách diễn đạt</h2>
@@ -81,7 +82,14 @@ export default function VoiceStep({
               {voices.map((v) => (
                 <button
                   key={v.id}
-                  onClick={() => patch({ dubbing: { ...options.dubbing, voice: v.id } })}
+                  onClick={() => patch({
+                    dubbing: {
+                      ...options.dubbing,
+                      voice: v.id,
+                      ...(v.id === HTX_CLEAR && !clear ? { pitch_hz: 0, prefer_quality: false } : {}),
+                      ...(clear && v.id !== HTX_CLEAR ? { pitch_hz: v.id === "vi-preset:tiktok_review" ? 20 : 0 } : {}),
+                    },
+                  })}
                   className={
                     "rounded-lg border px-3 py-2 text-left text-sm transition " +
                     ((options.dubbing.voice ?? voices[0]?.id) === v.id
@@ -98,8 +106,9 @@ export default function VoiceStep({
               ))}
             </div>
             <p className="mt-1 text-xs text-ink-soft">
-              ★ = giọng phù hợp với ngôn ngữ. Video có nhiều người nói sẽ được tự động gán thêm
-              các giọng khác nhau.
+              {clear
+                ? "HTX Clear dùng gTTS tiếng Việt và giữ cùng một giọng cho cả video. Cao độ được cân chỉnh theo trung vị của phần lời."
+                : "★ = giọng phù hợp với ngôn ngữ. Video có nhiều người nói sẽ được tự động gán thêm các giọng khác nhau."}
             </p>
           </div>
 
@@ -127,8 +136,7 @@ export default function VoiceStep({
             </div>
             <div>
               <label className="label">
-                Cao độ: {options.dubbing.pitch_hz > 0 ? "+" : ""}
-                {options.dubbing.pitch_hz}Hz
+                {clear ? "Cao độ mục tiêu" : "Cao độ"} {pitchLabel(selected, options.dubbing.pitch_hz)}
               </label>
               <input
                 type="range"
@@ -148,7 +156,7 @@ export default function VoiceStep({
             </div>
           </div>
 
-          {!geminiSelected && (
+          {!clear && !geminiSelected && (
             <label className="flex items-start gap-3 rounded-lg border border-line p-3">
               <input
                 type="checkbox"
@@ -175,7 +183,7 @@ export default function VoiceStep({
             >
               ▶ Nghe thử giọng này
             </button>
-            {!geminiSelected && options.dubbing.prefer_quality && (
+            {!clear && !geminiSelected && options.dubbing.prefer_quality && (
               <button
                 className="btn-ghost"
                 onClick={() => previewVoice.mutate("gemini")}
@@ -184,19 +192,19 @@ export default function VoiceStep({
                 ▶ Thử Gemini
               </button>
             )}
-            <button
+            {!clear && <button
               className="btn-ghost"
               onClick={() => previewVoice.mutate("gtts")}
               disabled={!selected || previewVoice.isPending}
             >
               ▶ Thử giọng dự phòng gTTS
-            </button>
+            </button>}
             {previewVoice.isPending && <><Spinner /> Đang tạo mẫu...</>}
           </div>
           {sampleUrl && (
             <div className="flex flex-wrap items-center gap-3 text-sm">
               <span role="status">
-                Đang nghe {formatEngineLabel(previewVoice.data?.engine)}
+                Đang nghe {clear ? "HTX Clear · " + pitchLabel(selected, options.dubbing.pitch_hz) : formatEngineLabel(previewVoice.data?.engine)}
                 {previewVoice.data?.engine && previewVoice.data.engine !== primary && " (dự phòng)"}
               </span>
               <audio ref={audioRef} controls src={sampleUrl} />

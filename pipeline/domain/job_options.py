@@ -4,6 +4,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from pipeline.domain.voice_profiles import HTX_CLEAR_VOICE
+
 
 class Options(BaseModel):
     model_config = ConfigDict(extra="allow", allow_inf_nan=False)
@@ -24,13 +26,13 @@ class Source(Options):
     download: Download | None = None
 
 
-DEFAULT_HTX_PITCH_HZ = 20
+DEFAULT_HTX_PITCH_HZ = 0
 
 
 class Dubbing(Options):
     enabled: bool = True
     target_language: str = Field("vi", pattern=r"^[a-zA-Z0-9_-]{1,24}$")
-    voice: str | None = "vi-preset:tiktok_review"
+    voice: str | None = HTX_CLEAR_VOICE
     rate_percent: int = 8
     pitch_hz: int = DEFAULT_HTX_PITCH_HZ
     prefer_quality: bool = False
@@ -41,6 +43,8 @@ class Dubbing(Options):
     def language_default(cls, v):
         if isinstance(v, dict) and v.get("target_language", "vi") != "vi":
             return {"voice": None, "rate_percent": 0, "pitch_hz": 0, **v}
+        if isinstance(v, dict) and v.get("voice", HTX_CLEAR_VOICE) != HTX_CLEAR_VOICE:
+            return {"pitch_hz": 20, **v}
         return v
 
 

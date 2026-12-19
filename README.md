@@ -12,8 +12,9 @@
 - **🌐 Dịch ngữ cảnh & từ điển phát âm chuẩn**:
   - Gemini context-aware translation giữ mạch kể chuyện tự nhiên, bảo toàn thuật ngữ công nghệ / đời sống / tài chính và đơn vị tiền tệ.
   - Tự động trích xuất từ điển phát âm cho từ viết tắt & thương hiệu ngoại ngữ mà không làm sai tên riêng tiếng Việt.
-- **🎙️ Lồng tiếng giọng nam & căn nhịp tự động (Adaptive Pacing)**:
-  - 100% giọng nam tiếng Việt (`NamMinh` presets, `Gemini Studio` voices, fallback `gTTS + rubberband`), mặc định tông sáng `+20Hz` & nhịp gọn `+8%` chống lê thê.
+- **🎙️ Lồng tiếng và căn nhịp tự động (Adaptive Pacing)**
+  - Job mới bằng tiếng Việt và preset Review Công nghệ HTX dùng **HTX 250 Hz Clear** ở tốc độ +8%. Giọng này dùng gTTS tiếng Việt, rồi điều chỉnh cao độ trung vị bằng Praat và nâng formant 7,5% trước khi phối nhạc. Thanh cao độ điều chỉnh mục tiêu quanh 250 Hz. Các câu vẫn giữ ngữ điệu riêng.
+  - Có thể chọn lại NamMinh, Review Công nghệ TikTok hoặc Gemini Studio. Các tác vụ cũ vẫn dùng giọng đã lưu.
   - **Broadcast Mastering** chuẩn hóa lời về -14 LUFS. Riêng giọng Review Công nghệ HTX dùng bộ lọc thông cao 115 Hz, giảm 6 dB quanh 250 Hz và 2,5 dB quanh 520 Hz để bớt ồm. Bộ lọc áp dụng cho giọng nghe thử và phần lời khi xuất video. Nhạc nền được trộn riêng.
 - **🎨 Studio phụ đề hoạt họa (6 preset chuẩn TikTok)**:
   - `Classic`, `Karaoke Pop`, `Hormozi Bold`, `Tech Slide`, `Cinema Fade`, `Neon Glow` — hỗ trợ 11 bộ font tiếng Việt đầy đủ dấu trong cả Web Playground lẫn FFmpeg/libass hardsub (`Be Vietnam Pro`, `Montserrat`, `Lexend`, `Oswald`, `Anton`, `Roboto`, `Noto Sans`, `Lora`, `Playfair Display`).
@@ -81,7 +82,7 @@ Edge TTS là giọng chính (`vi-VN-NamMinhNeural`). Lỗi `close code 1006` (đ
 - Nhóm gộp 5 câu lỗi ngay từ đầu thì worker chuyển sang đọc từng câu; lỗi ở chế độ gộp không tính vào giới hạn dừng sớm.
 - Chưa tạo được câu mới nào sau khoảng 35 giây, hoặc 3 câu liên tiếp đều lỗi: worker coi Edge đang sập và chuyển giọng dự phòng, không treo job.
 
-Với cấu hình tự động và preset HTX, worker chọn giọng theo thứ tự sau.
+Với cấu hình tự động và giọng NamMinh Review Công nghệ TikTok, worker chọn giọng theo thứ tự sau. HTX 250 Hz Clear dùng trực tiếp gTTS để giữ đúng âm sắc của mẫu đã duyệt.
 
 1. Edge NamMinh.
 2. Nếu đã có khóa, worker thử Gemini TTS khi Edge gặp lỗi. Mặc định bước này áp dụng cho video tối đa 35 câu, có thể điều chỉnh bằng `GEMINI_TTS_MAX_SEGMENTS`. Bật **Ưu tiên chất lượng giọng cho video dài** ở bước Giọng đọc để bỏ giới hạn số câu cho tác vụ đó. Gemini có thể mất thêm thời gian và dùng hạn mức API.

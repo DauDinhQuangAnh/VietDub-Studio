@@ -12,6 +12,8 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+from pipeline.domain.voice_profiles import HTX_CLEAR_VOICE
+
 BGM_DUCKING_PRESETS: dict[str, str] = {
     # Nhac nen goc tach tu video von da duoc master o muc nen vua tai -> chi ha
     # rat nhe (~4-5 dB) khi co giong noi de giu tron khong khi & hieu ung goc.
@@ -245,7 +247,7 @@ HTX_VOICE_FILTER = (
 
 
 def preset_voice_filter(voice: str | None) -> str | None:
-    return HTX_VOICE_FILTER if voice == "vi-preset:tiktok_review" else None
+    return HTX_VOICE_FILTER if voice in ("vi-preset:tiktok_review", HTX_CLEAR_VOICE) else None
 
 
 def _build_mux_command(

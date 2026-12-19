@@ -12,6 +12,7 @@ import {
   PRONUNCIATION_DOMAIN_CHOICES,
   renderQualityLabel,
   STATUS_LABELS,
+  pitchLabel,
   voiceDisplayName,
 } from "../lib/job_options";
 
@@ -316,8 +317,7 @@ export default function JobConfigHistoryCard({
               <dd className="font-mono font-semibold text-ink">
                 {(opts.dubbing?.rate_percent ?? 0) >= 0 ? "+" : ""}
                 {opts.dubbing?.rate_percent ?? 0}% ·{" "}
-                {(opts.dubbing?.pitch_hz ?? 0) >= 0 ? "+" : ""}
-                {opts.dubbing?.pitch_hz ?? 0}Hz
+                {pitchLabel(opts.dubbing?.voice, opts.dubbing?.pitch_hz)}
               </dd>
             </div>
             <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
@@ -627,8 +627,7 @@ export default function JobConfigHistoryCard({
                       {s && (
                         <span className="text-[11px] text-ink-soft">
                           {voiceDisplayName(s.voice, s.custom_voice_id)} (
-                          {s.pitch_hz >= 0 ? "+" : ""}
-                          {s.pitch_hz}Hz) ·{" "}
+                          {pitchLabel(s.voice, s.pitch_hz)}) ·{" "}
                           {s.burn_in
                             ? `${animationDisplayName(s.subtitle_animation)} (${s.subtitle_font} ${s.subtitle_font_size}px)`
                             : "Phụ đề rời"}

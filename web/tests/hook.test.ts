@@ -28,8 +28,8 @@ describe("Hook 3 giây đầu", () => {
     });
     expect(opts.source.trim_end_seconds ?? null).toBeNull();
     expect(opts.dubbing).toMatchObject({
-      voice: "vi-preset:tiktok_review",
-      pitch_hz: 20,
+      voice: "vi-preset:htx_clear_250",
+      pitch_hz: 0,
       rate_percent: 8,
     });
     expect(isHookEnabled(opts)).toBe(false);

@@ -64,6 +64,10 @@ ENV PYTHONPATH=/app
 # Validate the offline translator runtime before accepting this image.
 RUN python -c "import ctranslate2, tokenizers, requests"
 
+# Match the pitch and timbre processing used by the approved HTX voice.
+RUN pip install --no-cache-dir "praat-parselmouth==0.4.7" "scipy>=1.13,<2" \
+    && python -c "import parselmouth, scipy.signal"
+
 COPY . .
 
 EXPOSE 8000

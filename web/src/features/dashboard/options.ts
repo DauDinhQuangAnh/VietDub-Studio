@@ -1,3 +1,4 @@
+import { HTX_CLEAR } from "../../lib/job_options";
 import {
   defaultOptions,
   type JobOptions,
@@ -55,10 +56,10 @@ export const BATCH_CHANNEL_PRESETS: {
 }[] = [
   {
     id: "htx_tech_review",
-    label: "⭐ Bộ lưu Review Công nghệ HTX · Giọng Nam + Nhạc nền gốc AI",
+    label: "⭐ Review Công nghệ HTX · HTX 250 Hz Clear + Nhạc nền gốc AI",
     executionMode: "GPU_LOCAL",
     sourceLanguage: null,
-    voice: "vi-preset:tiktok_review",
+    voice: HTX_CLEAR,
     domains: ["it", "hardware"],
     glossary:
       "HTX Studio=HTX Studio\nCNC=máy CNC\n3D printer=máy in 3D\nservo=động cơ servo\nstepper motor=động cơ bước\nsensor=cảm biến\nPCB=bảng mạch PCB\nLED=đèn LED",
@@ -160,6 +161,7 @@ export function buildBatch(
       enabled: true,
       target_language: "vi",
       voice: preset.voice,
+      pitch_hz: preset.voice === HTX_CLEAR ? 0 : 20,
 
       custom_voice_id: null,
     },

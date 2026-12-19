@@ -29,6 +29,7 @@ from pipeline.application.job_helpers import (
     summarize_job_config,
 )
 from pipeline.application.job_logger import JOB_LOGS_FILENAME
+from pipeline.domain.voice_profiles import HTX_CLEAR_VOICE, clear_target_hz
 
 VERSIONS_DIRNAME = "versions"
 VERSIONS_MANIFEST_FILENAME = "versions.json"
@@ -142,8 +143,15 @@ def compute_config_changes(
         )
     if p.get("rate_percent") != c.get("rate_percent"):
         changes.append(f"Tốc độ: {p.get('rate_percent', 0):+d}% → {c.get('rate_percent', 0):+d}%")
-    if p.get("pitch_hz") != c.get("pitch_hz"):
-        changes.append(f"Cao độ: {p.get('pitch_hz', 0):+d}Hz → {c.get('pitch_hz', 0):+d}Hz")
+
+    def pitch_label(summary):
+        pitch = summary.get("pitch_hz", 0)
+        if summary.get("voice") == HTX_CLEAR_VOICE:
+            return f"{clear_target_hz(pitch)} Hz"
+        return f"{pitch:+d}Hz"
+
+    if pitch_label(p) != pitch_label(c):
+        changes.append(f"Cao độ: {pitch_label(p)} → {pitch_label(c)}")
     if p.get("burn_in") != c.get("burn_in"):
         p_burn = "Bật" if p.get("burn_in") else "Tắt"
         c_burn = "Bật" if c.get("burn_in") else "Tắt"

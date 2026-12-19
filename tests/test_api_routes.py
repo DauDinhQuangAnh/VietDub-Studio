@@ -514,6 +514,14 @@ def test_job_options_contract(client):
     )
 
 
+def _write_test_dub_track(clips, duration, sample_rate, path, **kwargs):
+    import numpy as np
+    import soundfile as sf
+
+    time_axis = np.arange(round(duration * sample_rate)) / sample_rate
+    sf.write(path, 0.2 * np.sin(2 * np.pi * 190 * time_axis), sample_rate)
+
+
 def test_20_font_only_preserves_approved_audio_and_subtitles(client, monkeypatch):
     from collections import Counter
     from pathlib import Path
@@ -564,7 +572,7 @@ def test_20_font_only_preserves_approved_audio_and_subtitles(client, monkeypatch
         "_plan_and_fit_clips_with_adaptive_pacing",
         lambda *a, **kw: ([], dub.plan_adaptive_pacing([1], [0], 3)),
     )
-    monkeypatch.setattr(dub, "build_dub_track", lambda *a, **k: a[3].write_bytes(b"track"))
+    monkeypatch.setattr(dub, "build_dub_track", _write_test_dub_track)
     monkeypatch.setattr(dub, "extract_original_instrumental", instrumental)
     monkeypatch.setattr(dub, "mux_audio_into_video", mix)
     monkeypatch.setattr(dub, "burn_subtitles", burn)
@@ -751,7 +759,7 @@ def test_21_hook_prepared_source_reuses_stage_cache(client, monkeypatch):
         "_plan_and_fit_clips_with_adaptive_pacing",
         lambda *a, **kw: ([], dub.plan_adaptive_pacing([1], [0], 3)),
     )
-    monkeypatch.setattr(dub, "build_dub_track", lambda *a, **k: a[3].write_bytes(b"track"))
+    monkeypatch.setattr(dub, "build_dub_track", _write_test_dub_track)
     monkeypatch.setattr(dub, "extract_original_instrumental", instrumental)
     monkeypatch.setattr(dub, "mux_audio_into_video", mix)
     monkeypatch.setattr(dub, "burn_subtitles", burn)

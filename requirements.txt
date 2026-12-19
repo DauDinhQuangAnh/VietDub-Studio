@@ -46,6 +46,8 @@ sentencepiece>=0.2.0
 soundfile>=0.12.1
 edge-tts>=6.1.9
 gTTS>=2.5.0
+praat-parselmouth==0.4.7
+scipy>=1.13,<2
 
 # Phase 5c - Clone giong long tieng (VieNeu-TTS, xem canh bao/spike da chay
 # that trong pipeline/infrastructure/tts_vieneu.py). Keo theo
