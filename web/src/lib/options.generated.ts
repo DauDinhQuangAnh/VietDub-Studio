@@ -36,15 +36,6 @@ export interface Dubbing {
   prefer_quality?: boolean;
   custom_voice_id: string | null;
 }
-export interface Hook {
-  trim_leading_silence: boolean;
-  teaser_mode: "off" | "auto" | "manual";
-  teaser_duration_sec: number;
-  teaser_start_sec: number | null;
-  teaser_badge_text: string | null;
-  verbal_hook_mode: "off" | "auto_viral" | "custom";
-  verbal_hook_text: string | null;
-}
 export interface Meta {
   version?: number;
   parent_job_id?: string;
@@ -58,7 +49,6 @@ export interface Output {
 }
 export interface Source {
   trim_seconds: number | null;
-  trim_end_seconds?: number | null;
   source_language: string | null;
   input_mode?: "download" | "upload";
   download?: Download;
@@ -109,7 +99,6 @@ export interface JobOptions {
   background_music?: BackgroundMusicConfig;
   output: Output;
   tiktok?: TikTok;
-  hook?: Hook;
   meta?: Meta;
 }
 export function defaultOptions(): JobOptions {
@@ -118,7 +107,6 @@ export function defaultOptions(): JobOptions {
     "execution_mode": "CLOUD_FREE_API",
     "source": {
       "trim_seconds": null,
-      "trim_end_seconds": null,
       "source_language": null
     },
     "dubbing": {
@@ -193,15 +181,6 @@ export function defaultOptions(): JobOptions {
       "privacy_level": "SELF_ONLY",
       "convert_vertical": true,
       "title": ""
-    },
-    "hook": {
-      "trim_leading_silence": false,
-      "teaser_mode": "off",
-      "teaser_duration_sec": 2.2,
-      "teaser_start_sec": null,
-      "teaser_badge_text": null,
-      "verbal_hook_mode": "off",
-      "verbal_hook_text": null
     }
   };
 }

@@ -18,8 +18,6 @@
   - **Broadcast Mastering** chuẩn hóa lời về -14 LUFS. Riêng giọng Review Công nghệ HTX dùng bộ lọc thông cao 115 Hz, giảm 6 dB quanh 250 Hz và 2,5 dB quanh 520 Hz để bớt ồm. Bộ lọc áp dụng cho giọng nghe thử và phần lời khi xuất video. Nhạc nền được trộn riêng.
 - **🎨 Studio phụ đề hoạt họa (6 preset chuẩn TikTok)**:
   - `Classic`, `Karaoke Pop`, `Hormozi Bold`, `Tech Slide`, `Cinema Fade`, `Neon Glow` — hỗ trợ 11 bộ font tiếng Việt đầy đủ dấu trong cả Web Playground lẫn FFmpeg/libass hardsub (`Be Vietnam Pro`, `Montserrat`, `Lexend`, `Oswald`, `Anton`, `Roboto`, `Noto Sans`, `Lora`, `Playfair Display`).
-- **⚡ Hook 3 giây đầu (giữ chân TikTok, mặc định tắt)**:
-  - Cắt khoảng lặng mở đầu, ghép teaser 1.5–3 giây (tự chọn khoảnh khắc cao trào ở 55%–85% video hoặc chọn mốc) kèm chữ nổi, câu hook mở đầu do AI viết trung thực hoặc tự nhập, và bỏ X giây quảng cáo cuối video. Mọi lớp giọng, nhạc, phụ đề cùng một timeline (xem [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#hook-3-giây-đầu-giữ-chân-tiktok)).
 - **✂️ Cắt nhiều phần tròn câu & Lên lịch đăng TikTok tự động**:
   - Cắt video dài thành 2–10 phần theo ranh giới câu tự nhiên, tự chuyển khung dọc **9:16**, AI tự viết caption + hashtag viral và đăng/lên lịch qua TikTok Content Posting API v2 (hỗ trợ upload multi-chunk cho tệp lớn > 100 MB).
 - **🕓 Quản lý phiên bản tại chỗ (`v1`, `v2`, `v3`) & Nhật ký thời gian thực**:
@@ -63,7 +61,7 @@ Worker dịch theo đợt lớn: mỗi đợt tối đa 100 câu và 12.000 ký 
 - Video dài hơn chia thành vài đợt có số câu gần bằng nhau. Ví dụ 250 câu chia thành 84 + 84 + 82.
 - Gemini trả kết quả dạng JSON có `id` cho từng câu, nên câu bị gộp hoặc thiếu sẽ bị phát hiện ngay.
 
-Mỗi đợt gọi Gemini tối đa 3 lần, xoay qua khóa dự phòng và các model khác. Mỗi đợt mới đều bắt đầu lại từ model chính, trừ khi model chính vừa trả HTTP 429 (hết quota) trên mọi khóa: worker nhớ cặp khóa–model bị 429 trong 10 phút, nên các đợt sau, câu hook và bước phiên âm đi thẳng sang model còn quota. Khóa nào chưa bị 429 vẫn dùng model chính bình thường. Thời gian chờ phản hồi là 25 giây cộng 0,5 giây cho mỗi câu, ví dụ 75 giây cho đợt 100 câu.
+Mỗi đợt gọi Gemini tối đa 3 lần, xoay qua khóa dự phòng và các model khác. Mỗi đợt mới đều bắt đầu lại từ model chính, trừ khi model chính vừa trả HTTP 429 (hết quota) trên mọi khóa: worker nhớ cặp khóa–model bị 429 trong 10 phút, nên các đợt sau và bước phiên âm đi thẳng sang model còn quota. Khóa nào chưa bị 429 vẫn dùng model chính bình thường. Thời gian chờ phản hồi là 25 giây cộng 0,5 giây cho mỗi câu, ví dụ 75 giây cho đợt 100 câu.
 
 Nếu một đợt trên 25 câu bị trả sai định dạng, thiếu dòng hoặc bị cắt, worker chia đôi đợt ngay và dịch lại từng nửa bằng Gemini. Phần vẫn lỗi sau khi chia mới dịch riêng bằng NLLB trên CPU, các đợt sau vẫn dịch bằng Gemini. Log ghi rõ mã HTTP và thông báo lỗi. Worker chỉ chuyển hẳn sang NLLB khi:
 
@@ -79,6 +77,7 @@ Edge TTS là giọng chính (`vi-VN-NamMinhNeural`). Lỗi `close code 1006` (đ
 
 - Mỗi câu thử tối đa 4 lần, mỗi lần một kết nối mới, nghỉ 1 → 2,5 → 5 giây (dao động ±20%) giữa các lần.
 - Mỗi tiến trình chỉ mở 1 kết nối Edge cùng lúc (`EDGE_TTS_CONCURRENCY`, tối đa 2), nghỉ ngắn giữa các câu. Khi 2 câu liên tiếp lỗi, worker hạ về 1 kết nối và nghỉ 4 giây rồi mới thử tiếp.
+- Có thể đặt biến môi trường `EDGE_TTS_PROXY` để chỉ riêng kết nối Edge TTS đi qua HTTP proxy của VPN vùng khác (trong Docker dùng `http://host.docker.internal:<cổng>` kèm bật Allow LAN ở app VPN trên Windows; chạy cục bộ dùng `http://127.0.0.1:<cổng>`), không ảnh hưởng tốc độ tải video hay Gemini API.
 - Nhóm gộp 5 câu lỗi ngay từ đầu thì worker chuyển sang đọc từng câu; lỗi ở chế độ gộp không tính vào giới hạn dừng sớm.
 - Chưa tạo được câu mới nào sau khoảng 35 giây, hoặc 3 câu liên tiếp đều lỗi: worker coi Edge đang sập và chuyển giọng dự phòng, không treo job.
 

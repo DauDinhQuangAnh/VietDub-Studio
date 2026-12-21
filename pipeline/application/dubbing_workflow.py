@@ -573,9 +573,6 @@ def dub_and_export(
     preset_filter = preset_voice_filter(mastering_voice)
     if use_mastering and preset_filter:
         mix_parts.append(preset_filter)
-    video_identity = getattr(stage_cache, "video", None) if stage_cache else None
-    if video_identity:
-        mix_parts.append(video_identity)
     mix_key = key(*mix_parts)
     media = f"clean.{options.output_format}"
     if stage_cache and stage_cache.load("mix.json", mix_key, media):

@@ -5,7 +5,6 @@ import Spinner from "../components/Spinner";
 
 import { STEPS } from "../features/creation/options";
 import SourceStep from "../features/creation/SourceStep";
-import HookStep from "../features/creation/HookStep";
 import VoiceStep from "../features/creation/VoiceStep";
 import TranslationStep from "../features/creation/TranslationStep";
 import SubtitleStep from "../features/creation/SubtitleStep";
@@ -165,8 +164,6 @@ export default function NewJob() {
 
               {stepKey === "source" && <SourceStep state={state} />}
 
-              {stepKey === "hook" && <HookStep state={state} />}
-
               {stepKey === "voice" && <VoiceStep state={state} />}
 
               {stepKey === "translate" && <TranslationStep state={state} />}
@@ -197,9 +194,7 @@ export default function NewJob() {
                   title={
                     canAdvanceFromStep(step)
                       ? undefined
-                      : stepKey === "hook"
-                        ? (state.hookError ?? undefined)
-                        : "Vui lòng chọn tệp video trước khi tiếp tục."
+                      : "Vui lòng chọn tệp video trước khi tiếp tục."
                   }
                   onClick={() => {
                     setMaxStepReached((m) => Math.max(m, step + 1));

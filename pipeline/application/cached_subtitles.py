@@ -12,7 +12,6 @@ from pipeline.application.stage_cache import (
     key,
     restore_segments,
 )
-from pipeline.application.video_hook import prep_inputs, verbal_inputs
 from pipeline.domain.job_options import normalize_options
 from pipeline.export.subtitle_export import FORMAT_WRITERS
 from pipeline.infrastructure.gemini_translator import DEFAULT_GEMINI_MODEL
@@ -45,7 +44,6 @@ class SubtitleStages:
         self.inherited = None
         self.drafts = None
         self.same_translation = False
-        self.same_hook = True
         version = options["meta"]["version"]
         base = options["meta"].get("edit_version", version - 1)
         if isinstance(base, int) and 0 < base < version:
@@ -61,7 +59,6 @@ class SubtitleStages:
                 elif (
                     old["source"] != options["source"]
                     or old["execution_mode"] != options["execution_mode"]
-                    or prep_inputs(old) != prep_inputs(options)
                 ):
                     return
                 self.inherited = prior / "_logs" / "approved"
@@ -71,7 +68,6 @@ class SubtitleStages:
                 self.same_translation = old["dubbing"][
                     "target_language"
                 ] == self.language and translation_inputs(options) == translation_inputs(old)
-                self.same_hook = verbal_inputs(options) == verbal_inputs(old)
             except (OSError, KeyError, TypeError, ValueError):
                 pass
 
@@ -112,11 +108,9 @@ class SubtitleStages:
         )
         return segments, language
 
-    def translate(self, segments, detected, run, hook=None):
-        """`run(identity)` dich lai tu dau. `hook` (VerbalHook) chen cau hook mo dau sau khi
-        dich: khoa cac dot dich (`base`) khong doi khi chi doi cau hook, con ket qua cuoi
-        (`translated.json`) co khoa rieng."""
-        base = key(
+    def translate(self, segments, detected, run):
+        """`run(identity)` dich lai tu dau; dung lai ban nhap hoac cache neu con hop le."""
+        identity = key(
             "translation-v1",
             self.recognition,
             segments,
@@ -125,14 +119,10 @@ class SubtitleStages:
             translation_inputs(self.options),
             os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL),
         )
-        identity = key("translation-hook-v1", base, hook.identity) if hook else base
         cached = self.cache.load("translated.json", identity)
-        cacheable = True
         translated = None
         approved = False
-        # Chi doi cau hook: giu ban dich da duyet/sua tay va ap lai cau hook moi len tren.
-        # Tat cau hook: khong dung lai ban cu (cau dau da bi thay bang cau hook).
-        if self.prior and self.same_translation and (self.same_hook or hook is not None):
+        if self.prior and self.same_translation:
             draft = self.drafts / f"{self.language}.json"
             old = self.prior / f"{self.stem}.{self.language}.json"
             if not draft.exists():
@@ -142,19 +132,15 @@ class SubtitleStages:
                 approved = True
             elif self.legacy and not cached and old.is_file():
                 translated = edited_segments(old)
-            if translated is not None and not self.same_hook:
-                translated, cacheable = hook.apply(translated)
         if translated is None and cached:
             translated = restore_segments(cached)
         if translated is None:
-            translated = run(base)
-            if hook:
-                translated, cacheable = hook.apply(translated)
+            translated = run(identity)
         rows = [asdict(s) for s in translated]
         restore_segments(rows)
         if approved:
             atomic_write(self.out / "_logs" / "approved" / f"{self.language}.json", encode(rows))
-        elif rows != cached and cacheable:
+        elif rows != cached:
             self.cache.save("translated.json", identity, rows)
         for fmt, writer in FORMAT_WRITERS.items():
             (self.out / f"{self.stem}.{self.language}.{fmt}").write_text(

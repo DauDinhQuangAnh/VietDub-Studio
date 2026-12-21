@@ -24,7 +24,6 @@ JOB_LOGS_FILENAME = "job_logs.jsonl"
 STAGE_LABELS_VI: dict[str, str] = {
     "starting": "Khởi động",
     "download": "Tải video",
-    "hook": "Dựng hook 3 giây",
     "extract_audio": "Tách âm thanh",
     "denoise": "Khử ồn",
     "transcribe": "Nhận diện lời nói",

@@ -656,15 +656,13 @@ def _quota_world(monkeypatch, exhausted):
         calls.append((self._api_key, self._model))
         if (self._api_key, self._model) in exhausted:
             raise _http_error(429, "You exceeded your current quota.")
-        if response_schema == {"type": "STRING"}:
-            return json.dumps("Đừng bỏ lỡ chiếc máy này!")
         return _echo(prompt)
 
     monkeypatch.setattr(GeminiTranslator, "_call_api", fake_call)
     return calls
 
 
-def test_model_exhausted_on_every_key_is_skipped_by_later_batches_and_hook(monkeypatch, capsys):
+def test_model_exhausted_on_every_key_is_skipped_by_later_batches_and_sessions(monkeypatch, capsys):
     primary, fallback = "gemini-3-flash-preview", "gemini-2.5-flash"
     calls = _quota_world(monkeypatch, {("primary-key", primary), ("backup-key", primary)})
     lines = [SubtitleSegment(i, i + 1, f"line {i}") for i in range(3)]
@@ -679,8 +677,9 @@ def test_model_exhausted_on_every_key_is_skipped_by_later_batches_and_hook(monke
         translator.translate(lines)  # dot 2: khong ton them 2 lan 429 o model chinh
         assert calls == [("primary-key", fallback)]
     del calls[:]
-    hook = gemini_module.generate_verbal_hook(["line 0"], "vi", 12, window_sec=3.0)
-    assert hook and calls == [("primary-key", fallback)]  # phien moi (write_hook) cung vay
+    with GeminiTranslator("en", "vi") as fresh:  # phien moi cung bo qua model dang cooldown
+        fresh.translate(lines)
+    assert calls == [("primary-key", fallback)]
     assert f"{primary} vừa hết quota (HTTP 429) trên mọi khóa" in capsys.readouterr().out
     # Het thoi gian nghi thi thu lai model chinh.
     gemini_module.reset_quota_cooldowns()

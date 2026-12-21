@@ -29,10 +29,14 @@ services:
       - GEMINI_BACKUP_API_KEY=${GEMINI_BACKUP_API_KEY:-}
       - GEMINI_API_KEYS=${GEMINI_API_KEYS:-}
       - GEMINI_MODEL=${GEMINI_MODEL:-gemini-3-flash-preview}
+      - EDGE_TTS_PROXY=${EDGE_TTS_PROXY:-}
+      - EDGE_TTS_CONCURRENCY=${EDGE_TTS_CONCURRENCY:-1}
       - TIKTOK_CLIENT_KEY=${TIKTOK_CLIENT_KEY:-}
       - TIKTOK_CLIENT_SECRET=${TIKTOK_CLIENT_SECRET:-}
       - TIKTOK_REDIRECT_URI=${TIKTOK_REDIRECT_URI:-http://127.0.0.1:5173/api/tiktok/callback}
       - STORAGE_DIR=/app/storage
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - ./storage:/app/storage
     ports:
@@ -69,10 +73,14 @@ services:
       - GEMINI_BACKUP_API_KEY=${GEMINI_BACKUP_API_KEY:-}
       - GEMINI_API_KEYS=${GEMINI_API_KEYS:-}
       - GEMINI_MODEL=${GEMINI_MODEL:-gemini-3-flash-preview}
+      - EDGE_TTS_PROXY=${EDGE_TTS_PROXY:-}
+      - EDGE_TTS_CONCURRENCY=${EDGE_TTS_CONCURRENCY:-1}
       - TIKTOK_CLIENT_KEY=${TIKTOK_CLIENT_KEY:-}
       - TIKTOK_CLIENT_SECRET=${TIKTOK_CLIENT_SECRET:-}
       - TIKTOK_REDIRECT_URI=${TIKTOK_REDIRECT_URI:-http://127.0.0.1:5173/api/tiktok/callback}
       - STORAGE_DIR=/app/storage
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - ./storage:/app/storage
       - hf_cache:/root/.cache/huggingface

@@ -15,17 +15,10 @@ from pipeline.application.pronunciation import resolve_pronunciation_glossary
 from pipeline.application.stage_cache import StageCache, atomic_write, encode, file_hash, key
 from pipeline.application.transcription_workflow import TranscriptionPipeline
 from pipeline.application.translation_workflow import translate_and_export
-from pipeline.application.video_hook import (
-    build_verbal_hook,
-    describe_plan,
-    prep_inputs,
-    prepare_hook_source,
-)
 from pipeline.domain.job_options import normalize_options
 from pipeline.export.subtitle_export import FORMAT_WRITERS, SubtitleStyle
 from pipeline.infrastructure.audio_mixer import BackgroundMusicOptions
 from pipeline.infrastructure.faster_whisper_transcriber import FasterWhisperTranscriber
-from pipeline.infrastructure.gemini_translator import generate_verbal_hook
 from pipeline.infrastructure.groq_transcriber import CloudGroqTranscriber
 from pipeline.infrastructure.media_audio import trim_media
 from pipeline.infrastructure.media_downloader import download_video
@@ -120,12 +113,8 @@ def _build_dub_options(options: dict, job_dir: Path | None = None) -> DubRenderO
     )
 
 
-def _resolve_input(job: Job, source: dict, apply_trim: bool = True) -> Path:
-    """Chuan bi file input: tai tu URL neu chua co cache san, cat ngan neu bat trim.
-
-    `apply_trim=False` khi Hook 3 giay tu dung prepared_source (cat N giay dau duoc tinh
-    chung trong ke hoach timeline cua hook, khong cat 2 lan).
-    """
+def _resolve_input(job: Job, source: dict) -> Path:
+    """Chuan bi file input: tai tu URL neu chua co cache san, cat ngan neu bat trim."""
     job_dir = Path(job.output_dir).parent
     input_path = Path(job.input_path)
 
@@ -139,7 +128,7 @@ def _resolve_input(job: Job, source: dict, apply_trim: bool = True) -> Path:
             download_video(download["url"], download.get("quality", "best"), input_path)
 
     trim_seconds = source.get("trim_seconds")
-    if trim_seconds and apply_trim:
+    if trim_seconds:
         trimmed = job_dir / f"_trimmed_{job.active_run_id}_{trim_seconds}s{input_path.suffix}"
         trim_media(input_path, trimmed, trim_seconds)
         return trimmed
@@ -179,7 +168,6 @@ def run(job_id: str, options: dict | None = None, task_id=None) -> None:
     log_dir = Path(job.output_dir) / "_logs"
     beat = repo.heartbeat(job.id, rid)
     pending = None
-    prepared = None
 
     def cancelled():
         current = repo.get(job_id)
@@ -232,12 +220,11 @@ def run(job_id: str, options: dict | None = None, task_id=None) -> None:
             config = PipelineConfig.from_env()
             source = options.get("source") or {}
             downloaded_source = source.get("input_mode") == "download"
-            hook_prep = prep_inputs(options)
             if downloaded_source:
                 on_stage("download")
                 dl_url = (source.get("download") or {}).get("url", "")
                 append_job_log(log_dir, "download", f"Đang tải video từ: {dl_url}")
-            input_path = _resolve_input(job, source, apply_trim=hook_prep is None)
+            input_path = _resolve_input(job, source)
             if downloaded_source and input_path.is_file():
                 mb = input_path.stat().st_size / (1024 * 1024)
                 append_job_log(
@@ -286,32 +273,11 @@ def run(job_id: str, options: dict | None = None, task_id=None) -> None:
                     source.get("download"),
                 ),
             )
-            if hook_prep is not None:
-                on_stage("hook")
-                prepared = prepare_hook_source(
-                    input_path,
-                    options,
-                    cache,
-                    job_dir / f"_trimmed_{job.active_run_id}_hook",
-                )
-                input_path = prepared.video
-                prepared.save_pointer(Path(job.output_dir), job_dir)
-                cache = StageCache(
-                    job_dir / "stage_cache", prepared.source_key, video_key=prepared.video_key
-                )
-                append_job_log(
-                    log_dir,
-                    "hook",
-                    f"Hook 3 giây: {describe_plan(prepared.plan)}.",
-                    level="success",
-                )
             stages = SubtitleStages(
                 cache, config, options, Path(job.output_dir), Path(job.input_path).stem
             )
             segments, detected_language = stages.transcribe(
-                lambda: pipeline.run(
-                    prepared.stt_audio() if prepared else input_path, on_stage=on_stage
-                )
+                lambda: pipeline.run(input_path, on_stage=on_stage)
             )
             append_job_log(
                 log_dir,
@@ -356,15 +322,9 @@ def run(job_id: str, options: dict | None = None, task_id=None) -> None:
                             log_dir, "translate", label, level="success" if completed else "info"
                         )
 
-                    verbal_hook = build_verbal_hook(
-                        options,
-                        prepared.plan if prepared else None,
-                        writer=generate_verbal_hook,
-                    )
                     translated = stages.translate(
                         segments,
                         detected_language,
-                        hook=verbal_hook,
                         run=lambda identity: translate_and_export(
                             segments,
                             detected_language,
@@ -522,7 +482,5 @@ def run(job_id: str, options: dict | None = None, task_id=None) -> None:
     finally:
         beat.set()
         source = options.get("source") or {}
-        if prepared is not None:
-            prepared.cleanup()
-        if source.get("trim_seconds") or prep_inputs(options) is not None:
+        if source.get("trim_seconds"):
             _cleanup_downloaded_input(job)

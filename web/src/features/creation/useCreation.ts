@@ -15,7 +15,6 @@ import {
   type VoiceInfo,
 } from "../../lib/api_models";
 
-import { hookValidationError } from "./hook";
 import { STEPS, SourceMode, buildOptions, hydrateOptions } from "./options";
 
 export function useCreation() {
@@ -176,15 +175,12 @@ export function useCreation() {
     sourceMode === "upload"
       ? (file?.name ?? reusedUploadSource?.filename ?? "(chưa chọn tệp)")
       : (videoMetadata?.title ?? "(chưa phân tích đường dẫn)");
-  // Source needs a video; Hook only blocks when a chosen mode lacks its input.
-  const hookError = hookValidationError(options);
   const canAdvanceFromStep = (index: number) => {
     const key = STEPS[index]?.key;
     if (key === "source") return sourceValid;
-    if (key === "hook") return !hookError;
     return true;
   };
-  const canSubmit = sourceValid && !hookError;
+  const canSubmit = sourceValid;
   const selectedVoice = voices.find((v) => v.id === options.dubbing.voice) ?? voices[0] ?? null;
 
   const [activePresetId, setActivePresetId] = useState<string | null>(null);
@@ -330,10 +326,6 @@ export function useCreation() {
         privacy_level: "SELF_ONLY",
         auto_publish: o.tiktok?.auto_publish ?? false,
       },
-      hook: {
-        ...defaults.hook!,
-        ...(p.hook ?? {}),
-      },
     }));
     if (p.execution_mode) {
       localStorage.setItem("vietdub_execution_mode", p.execution_mode);
@@ -374,10 +366,6 @@ export function useCreation() {
       setVideoMetadata(null);
       setSelectedQuality("best");
       setMaxStepReached(0);
-      return;
-    }
-    if (key === "hook") {
-      patch({ hook: defaults.hook });
       return;
     }
     if (key === "voice") {
@@ -427,7 +415,6 @@ export function useCreation() {
     canAdvanceFromStep,
     canSubmit,
     createJob,
-    hookError,
     deletePresetMutation,
     file,
     fromJobId,

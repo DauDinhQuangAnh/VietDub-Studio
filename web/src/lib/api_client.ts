@@ -72,9 +72,8 @@ export function fileUrl(jobId: string, name: string, version?: number | null): s
   return version ? `${base}?version=${version}` : base;
 }
 
-/** URL video nen cho trang Editor khi phien ban chua co video long tieng: ban da dung
- *  Hook 3 giay (cung timeline voi phu de) neu phien ban co dung, nguoc lai la video goc. */
-export function previewSourceUrl(jobId: string, version?: number | null): string {
-  const base = `/api/jobs/${jobId}/preview-source`;
+/** URL video gốc của tác vụ (dùng trong trình sửa phụ đề khi chưa có video lồng tiếng). */
+export function originalUrl(jobId: string, version?: number | null): string {
+  const base = `/api/jobs/${jobId}/original`;
   return version ? `${base}?version=${version}` : base;
 }

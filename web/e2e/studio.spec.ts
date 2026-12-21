@@ -161,19 +161,5 @@ for (const width of [412, 1440])
     await pitch.press("ArrowLeft");
     await expect(pitch).toHaveValue("19");
     await expect(page.locator("main audio")).toHaveCount(0);
-    await page.goto("/studio/new?fromJob=sample&version=1&step=hook");
-    await expect(page.getByText("Hook 3 giây đầu (Giữ chân TikTok)")).toBeVisible();
-    await page.getByRole("button", { name: /Bật combo khuyên dùng/ }).click();
-    await page
-      .getByRole("radiogroup", { name: "Chế độ teaser" })
-      .getByRole("radio", { name: "Chọn mốc" })
-      .click();
-    await page.locator("#hook-badge").fill("Kết quả sau 3 ngày...".repeat(3).slice(0, 60));
-    await page
-      .getByRole("radiogroup", { name: "Chế độ câu hook" })
-      .getByRole("radio", { name: "Tự nhập" })
-      .click();
-    await page.locator("#hook-verbal-text").fill("Đừng sạc iPhone kiểu này nữa, pin chai nhanh lắm...");
-    await expect(page.getByRole("alert")).toBeVisible();
-    await check();
+    await expect(page.getByRole("button", { name: /Hook 3 giây/ })).toHaveCount(0);
   });
