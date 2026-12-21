@@ -6,7 +6,6 @@ import Spinner from "../components/Spinner";
 import { STEPS } from "../features/creation/options";
 import SourceStep from "../features/creation/SourceStep";
 import VoiceStep from "../features/creation/VoiceStep";
-import TranslationStep from "../features/creation/TranslationStep";
 import SubtitleStep from "../features/creation/SubtitleStep";
 import AudioStep from "../features/creation/AudioStep";
 import ReviewStep from "../features/creation/ReviewStep";
@@ -165,8 +164,6 @@ export default function NewJob() {
               {stepKey === "source" && <SourceStep state={state} />}
 
               {stepKey === "voice" && <VoiceStep state={state} />}
-
-              {stepKey === "translate" && <TranslationStep state={state} />}
 
               {stepKey === "subtitle" && <SubtitleStep state={state} />}
 

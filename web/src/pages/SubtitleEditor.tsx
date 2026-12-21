@@ -4,23 +4,19 @@ import { Link, useParams, useSearchParams, useNavigate } from "react-router-dom"
 
 import NavBar from "../components/AppNavigation";
 import Spinner from "../components/Spinner";
-import SubtitlePlayground from "../components/SubtitlePlayground";
 import { api, ApiError, fileUrl, originalUrl } from "../lib/api_client";
 import { languageName } from "../lib/job_options";
 import {
-  defaultOptions,
   type JobFilesOut,
   type JobOut,
   type SubtitleSegment,
-  type SubtitleStyleConfig,
   type VoiceInfo,
 } from "../lib/api_models";
 
-type Tab = "edit" | "style" | "translate" | "dub";
+type Tab = "edit" | "translate" | "dub";
 
 const TABS: { key: Tab; label: string }[] = [
   { key: "edit", label: "Chỉnh sửa phụ đề" },
-  { key: "style", label: "Hiệu ứng & Xem trước" },
   { key: "translate", label: "Dịch phụ đề" },
   { key: "dub", label: "Lồng tiếng lại" },
 ];
@@ -39,11 +35,6 @@ export default function Editor() {
   const [dirty, setDirty] = useState(false);
   const [rows, setRows] = useState<SubtitleSegment[]>([]);
   const [activeRowIndex, setActiveRowIndex] = useState(0);
-  const [previewStyle, setPreviewStyle] = useState<SubtitleStyleConfig>(() => ({
-    ...defaultOptions().subtitle.style,
-    animation: "karaoke_pop",
-    highlight_color: "#FACC15",
-  }));
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [translateLanguage, setTranslateLanguage] = useState("en");
   const [translateMessage, setTranslateMessage] = useState<string | null>(null);
@@ -203,10 +194,6 @@ export default function Editor() {
   const videoSrc = matchingVideo
     ? fileUrl(id, matchingVideo.name, version)
     : originalUrl(id, version);
-  const activeSampleText =
-    rows[activeRowIndex]?.text?.trim() ||
-    rows.find((r) => r.text.trim())?.text?.trim() ||
-    undefined;
 
   return (
     <div className="min-h-screen">
@@ -393,43 +380,6 @@ export default function Editor() {
                 </>
               )}
             </div>
-          </div>
-        )}
-
-        {tab === "style" && (
-          <div className="card space-y-5">
-            <div className="flex flex-col gap-3 border-b border-line pb-4 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <h2 className="text-base font-bold text-ink">Studio hiệu ứng phụ đề trực tiếp</h2>
-                <p className="text-xs text-ink-soft">
-                  Thử trước các phong cách Karaoke Pop, Hormozi Bold, Tech Slide, Neon Glow trực
-                  tiếp trên lời thoại thật của video này.
-                </p>
-              </div>
-              {rows.length > 0 && (
-                <div className="w-full sm:w-72">
-                  <label className="label">Câu thoại xem trước</label>
-                  <select
-                    className="input py-2 text-xs"
-                    value={Math.min(activeRowIndex, Math.max(0, rows.length - 1))}
-                    onChange={(e) => setActiveRowIndex(Number(e.target.value))}
-                  >
-                    {rows.slice(0, 40).map((r, idx) => (
-                      <option key={idx} value={idx}>
-                        #{idx + 1} ({r.start.toFixed(1)}s): {r.text.slice(0, 48)}
-                        {r.text.length > 48 ? "…" : ""}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-            </div>
-
-            <SubtitlePlayground
-              style={previewStyle}
-              sampleText={activeSampleText}
-              onChange={(patch) => setPreviewStyle((prev) => ({ ...prev, ...patch }))}
-            />
           </div>
         )}
 

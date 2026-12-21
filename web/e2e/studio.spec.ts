@@ -162,4 +162,11 @@ for (const width of [412, 1440])
     await expect(pitch).toHaveValue("19");
     await expect(page.locator("main audio")).toHaveCount(0);
     await expect(page.getByRole("button", { name: /Hook 3 giây/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^3.*Dịch/ })).toHaveCount(0);
+    await page.goto("/studio/new?fromJob=sample&version=1&step=subtitle");
+    await expect(page.getByRole("radio", { name: /Có — Gắn phụ đề Cổ điển/ })).toBeVisible();
+    await expect(page.getByRole("radio", { name: /Không — Chỉ xuất phụ đề rời/ })).toBeVisible();
+    await page.getByRole("radio", { name: /Không — Chỉ xuất phụ đề rời/ }).click();
+    await expect(page.getByRole("radio", { name: /Không — Chỉ xuất phụ đề rời/ })).toBeChecked();
+    await check();
   });

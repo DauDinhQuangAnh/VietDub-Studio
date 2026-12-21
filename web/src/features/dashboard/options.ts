@@ -1,10 +1,5 @@
 import { HTX_CLEAR } from "../../lib/job_options";
-import {
-  defaultOptions,
-  type JobOptions,
-  type JobOut,
-  type SubtitleAnimationId,
-} from "../../lib/api_models";
+import { defaultOptions, type JobOptions, type JobOut } from "../../lib/api_models";
 
 export const STATUS_STYLE: Record<string, { badge: string; dot: string }> = {
   queued: {
@@ -36,12 +31,7 @@ export type BatchChannelPresetId =
   | "lifestyle_daily_male"
   | "news_knowledge_male"
   | "podcast_story";
-export type BatchSubtitleOption =
-  | "karaoke_pop"
-  | "hormozi_bold"
-  | "typewriter_tech"
-  | "neon_glow"
-  | "none";
+export type BatchSubtitleOption = "classic" | "none";
 
 export const BATCH_CHANNEL_PRESETS: {
   id: BatchChannelPresetId;
@@ -108,13 +98,9 @@ export const BATCH_CHANNEL_PRESETS: {
 export const BATCH_SUBTITLE_CHOICES: {
   id: BatchSubtitleOption;
   label: string;
-  highlight: string;
 }[] = [
-  { id: "karaoke_pop", label: "Karaoke Pop (Hot TikTok)", highlight: "#FACC15" },
-  { id: "hormozi_bold", label: "Hormozi Bold (Impact)", highlight: "#FACC15" },
-  { id: "typewriter_tech", label: "Tech Slide (Công nghệ)", highlight: "#22D3EE" },
-  { id: "neon_glow", label: "Neon Glow (Nền tối)", highlight: "#22D3EE" },
-  { id: "none", label: "Không gắn phụ đề cứng", highlight: "#FFFFFF" },
+  { id: "classic", label: "Có — Gắn phụ đề Cổ điển (khổ dọc 9:16)" },
+  { id: "none", label: "Không — Không gắn phụ đề cứng" },
 ];
 
 export function parseBatchUrls(raw: string): string[] {
@@ -138,13 +124,8 @@ export function buildBatch(
 ) {
   const preset =
     BATCH_CHANNEL_PRESETS.find((p) => p.id === batchPresetId) ?? BATCH_CHANNEL_PRESETS[0];
-  const subChoice =
-    BATCH_SUBTITLE_CHOICES.find((s) => s.id === batchSubtitle) ?? BATCH_SUBTITLE_CHOICES[0];
   const base = defaultOptions();
   const burnIn = batchSubtitle !== "none";
-  const animation: SubtitleAnimationId = burnIn
-    ? (batchSubtitle as SubtitleAnimationId)
-    : "classic";
 
   const useOrigMusic = Boolean(preset.preserveOriginalMusic);
   const options: JobOptions = {
@@ -175,16 +156,7 @@ export function buildBatch(
     },
     subtitle: {
       burn_in: burnIn,
-      style: {
-        ...base.subtitle.style,
-        font: "Be Vietnam Pro",
-        font_size: 46,
-        font_weight: "bold",
-        outline_width: 3,
-        position_y: 86,
-        animation,
-        highlight_color: subChoice.highlight,
-      },
+      style: { ...base.subtitle.style },
     },
     audio: {
       original_volume: useOrigMusic ? 0.0 : 0.12,

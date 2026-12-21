@@ -7,16 +7,6 @@ export const TRIM_CHOICES: { label: string; value: number | null }[] = [
   { label: "Chạy thử 120 giây đầu", value: 120 },
 ];
 
-export const TRANSLATE_PRESETS: {
-  label: string;
-  maxChars: number;
-  maxLines: number;
-}[] = [
-  { label: "Cân bằng (mặc định)", maxChars: 42, maxLines: 2 },
-  { label: "Súc tích (dòng ngắn, dễ đọc nhanh)", maxChars: 32, maxLines: 1 },
-  { label: "Thoải mái (dòng dài, ít ngắt)", maxChars: 50, maxLines: 2 },
-];
-
 export const RENDER_QUALITY_CHOICES: {
   label: string;
   value: "fast" | "balanced" | "high";
@@ -24,20 +14,6 @@ export const RENDER_QUALITY_CHOICES: {
   { label: "Cân bằng", value: "balanced" },
   { label: "Nhanh", value: "fast" },
   { label: "Cao", value: "high" },
-];
-
-export const FONT_CHOICES = [
-  "Be Vietnam Pro",
-  "Montserrat",
-  "Lexend",
-  "Oswald",
-  "Anton",
-  "Roboto",
-  "Noto Sans",
-  "Playfair Display",
-  "Lora",
-  "Arial",
-  "Times New Roman",
 ];
 
 // Ten hien thi tieng Viet cho ma ngon ngu ISO 639-1 - khop
@@ -100,21 +76,6 @@ export const STT_MODEL_CHOICES: { label: string; value: string }[] = [
   { label: "Medium (cân bằng ~1,5 GB bộ nhớ GPU)", value: "medium" },
   { label: "Large v3 (độ chính xác cao nhất ~10 GB bộ nhớ GPU)", value: "large-v3" },
   { label: "Small (nhanh trên máy cấu hình thấp ~1 GB bộ nhớ GPU)", value: "small" },
-];
-
-export const PRONUNCIATION_DOMAIN_CHOICES: { id: string; label: string; icon: string; category: string }[] = [
-  { id: "it", label: "Công nghệ thông tin / Lập trình / AI", icon: "💻", category: "Công nghệ & Khoa học" },
-  { id: "hardware", label: "Công nghệ / Phần cứng / Ô tô", icon: "🚗", category: "Công nghệ & Khoa học" },
-  { id: "medical", label: "Y tế / Dược / Sức khỏe", icon: "🩺", category: "Công nghệ & Khoa học" },
-  { id: "finance", label: "Tài chính / Ngân hàng / Tiền mã hóa", icon: "📈", category: "Kinh doanh & Đời sống" },
-  { id: "marketing", label: "Tiếp thị / Thương mại điện tử", icon: "🛍️", category: "Kinh doanh & Đời sống" },
-  { id: "realestate", label: "Bất động sản / Kiến trúc", icon: "🏢", category: "Kinh doanh & Đời sống" },
-  { id: "education", label: "Giáo dục / Học thuật / Du học", icon: "🎓", category: "Kinh doanh & Đời sống" },
-  { id: "gaming", label: "Trò chơi / Thể thao điện tử / Nhà sáng tạo nội dung", icon: "🎮", category: "Giải trí & Thể thao" },
-  { id: "sports", label: "Thể thao / Thể hình", icon: "⚽", category: "Giải trí & Thể thao" },
-  { id: "cinema", label: "Điện ảnh / Phim ảnh / Âm nhạc", icon: "🎬", category: "Giải trí & Thể thao" },
-  { id: "fashion", label: "Thời trang / Làm đẹp / Chăm sóc da", icon: "💄", category: "Văn hóa & Đời sống" },
-  { id: "culinary", label: "Ẩm thực / Nấu ăn / Nhà hàng", icon: "☕", category: "Văn hóa & Đời sống" },
 ];
 
 export const HTX_CLEAR = "vi-preset:htx_clear_250";

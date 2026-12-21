@@ -22,9 +22,7 @@ from pipeline.infrastructure.edge_tts import (
     EDGE_GATE,
     EDGE_VOICE_PROFILE,
     EdgeTTSSynthesizer,
-    edge_proxy,
     edge_voice_for,
-    mask_proxy_url,
     resolve_voice_profile,
 )
 from pipeline.infrastructure.gemini_translator import resolve_gemini_api_keys
@@ -203,9 +201,6 @@ def _synthesize_edge_group(
     """
     tts = group[0][2]
     synths = list({id(item[2]): item[2] for item in group}.values())
-    proxy = edge_proxy()
-    if proxy:
-        print(f"[tts] Edge TTS đang dùng proxy {mask_proxy_url(proxy)}.")
     started = _now()
     deadline = started + EDGE_PROBE_BUDGET_SEC
     fresh_ok = 0

@@ -6,9 +6,7 @@ import Spinner from "./Spinner";
 import { api, ApiError } from "../lib/api_client";
 import type { JobConfigOut, JobOut } from "../lib/api_models";
 import {
-  animationDisplayName,
   languageName,
-  PRONUNCIATION_DOMAIN_CHOICES,
   renderQualityLabel,
   STATUS_LABELS,
   pitchLabel,
@@ -22,19 +20,6 @@ interface Props {
   isJobBusy?: boolean;
 }
 
-function parsePairLines(raw?: string): Array<{ left: string; right: string }> {
-  if (!raw?.trim()) return [];
-  return raw
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line.includes("="))
-    .map((line) => {
-      const idx = line.indexOf("=");
-      return { left: line.slice(0, idx).trim(), right: line.slice(idx + 1).trim() };
-    })
-    .filter((p) => p.left && p.right);
-}
-
 export default function JobConfigHistoryCard({
   jobId,
   selectedVersion = null,
@@ -44,7 +29,6 @@ export default function JobConfigHistoryCard({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [showRawJson, setShowRawJson] = useState(false);
-  const [showGlossary, setShowGlossary] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [rerunError, setRerunError] = useState<string | null>(null);
 
@@ -116,21 +100,6 @@ export default function JobConfigHistoryCard({
   }
 
   const opts = config.options;
-  const style = opts.subtitle?.style;
-  const domains = opts.translation?.pronunciation_domains ?? [];
-  const domainMeta = domains.map((id) => {
-    const found = PRONUNCIATION_DOMAIN_CHOICES.find((d) => d.id === id);
-    return found ? `${found.icon} ${found.label}` : id;
-  });
-  const glossaryPairs = parsePairLines(opts.translation?.glossary);
-  const pronPairs = parsePairLines(opts.translation?.pronunciation);
-  const fontStyles: string[] = [];
-  if (style?.font_weight === "bold") fontStyles.push("Đậm (B)");
-  else if (style?.font_weight === "normal") fontStyles.push("Thường");
-  else fontStyles.push("Tự động theo hiệu ứng");
-  if (style?.italic) fontStyles.push("Nghiêng (I)");
-  if (style?.uppercase) fontStyles.push("IN HOA (AA)");
-
   const curVer = config.current_version ?? 1;
   const activeVer = config.active_version ?? curVer;
   const nextVer = activeVer + 1;
@@ -150,7 +119,7 @@ export default function JobConfigHistoryCard({
             </span>
           </div>
           <p className="mt-0.5 text-xs leading-relaxed text-ink-soft">
-            Mọi thông số giọng đọc, dịch thuật, phông chữ, hiệu ứng phụ đề và âm thanh của v{curVer} được lưu riêng — bấm chỉnh sẽ tạo <strong>v{nextVer} ngay trong cùng tác vụ này</strong>.
+            Mọi thông số giọng đọc, phụ đề và âm thanh của v{curVer} được lưu riêng — bấm chỉnh sẽ tạo <strong>v{nextVer} ngay trong cùng tác vụ này</strong>.
           </p>
         </div>
 
@@ -202,7 +171,7 @@ export default function JobConfigHistoryCard({
         </div>
       )}
 
-      {/* Structured 5-Section Config Breakdown Grid */}
+      {/* Structured 4-Section Config Breakdown Grid */}
       <div className="grid grid-cols-1 gap-3 sm:gap-3.5 md:grid-cols-2">
         {/* 1. Source & Engine */}
         <div className="min-w-0 rounded-xl border border-line bg-cream-soft/60 p-3 sm:p-4">
@@ -325,85 +294,11 @@ export default function JobConfigHistoryCard({
           </dl>
         </div>
 
-        {/* 3. Translation & Pronunciation */}
-        <div className="min-w-0 rounded-xl border border-line bg-cream-soft/60 p-3 sm:p-4">
+        {/* 3. Subtitle & Vertical Frame */}
+        <div className="min-w-0 rounded-xl border border-line bg-cream-soft/60 p-3 sm:p-4 md:col-span-2">
           <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
             <span className="text-[11px] font-bold uppercase tracking-wider text-ink-soft">
-              3. Dịch thuật & Thuật ngữ
-            </span>
-            <Link
-              to={`${editUrl}&step=translate`}
-              className="shrink-0 whitespace-nowrap text-[11px] font-semibold text-primary hover:underline"
-            >
-              Chỉnh dịch →
-            </Link>
-          </div>
-          <dl className="space-y-2 text-xs">
-            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-              <dt className="shrink-0 text-ink-soft">Ngắt dòng phụ đề:</dt>
-              <dd className="text-right font-semibold text-ink">
-                Tối đa {opts.translation?.max_chars_per_line ?? 42} ký tự ·{" "}
-                {opts.translation?.max_lines ?? 2} dòng
-              </dd>
-            </div>
-            <div>
-              <dt className="mb-1 text-ink-soft">Lĩnh vực phát âm ({domainMeta.length}):</dt>
-              <dd className="flex flex-wrap gap-1">
-                {domainMeta.length > 0 ? (
-                  domainMeta.map((label) => (
-                    <span
-                      key={label}
-                      className="rounded-full bg-surface px-2 py-0.5 text-[11px] font-medium text-ink ring-1 ring-line"
-                    >
-                      {label}
-                    </span>
-                  ))
-                ) : (
-                  <span className="text-ink-soft">Mặc định (Công nghệ thông tin)</span>
-                )}
-              </dd>
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-              <dt className="shrink-0 text-ink-soft">Từ điển / Cách đọc riêng:</dt>
-              <dd className="flex items-center gap-2 font-semibold text-ink">
-                <span>
-                  {glossaryPairs.length} thuật ngữ · {pronPairs.length} cách đọc
-                </span>
-                {(glossaryPairs.length > 0 || pronPairs.length > 0) && (
-                  <button
-                    type="button"
-                    onClick={() => setShowGlossary((v) => !v)}
-                    className="shrink-0 text-[11px] font-semibold text-primary hover:underline"
-                  >
-                    {showGlossary ? "Ẩn" : "Xem"}
-                  </button>
-                )}
-              </dd>
-            </div>
-            {showGlossary && (glossaryPairs.length > 0 || pronPairs.length > 0) && (
-              <div className="max-h-32 space-y-1 overflow-y-auto rounded-lg border border-line bg-surface p-2 font-mono text-[11px] text-ink">
-                {glossaryPairs.map((p, idx) => (
-                  <div key={`g-${idx}`} className="break-words">
-                    <span className="text-slate-400">[Dịch]</span> {p.left} ={" "}
-                    <strong>{p.right}</strong>
-                  </div>
-                ))}
-                {pronPairs.map((p, idx) => (
-                  <div key={`p-${idx}`} className="break-words">
-                    <span className="text-slate-400">[Đọc]</span> {p.left} ={" "}
-                    <strong>{p.right}</strong>
-                  </div>
-                ))}
-              </div>
-            )}
-          </dl>
-        </div>
-
-        {/* 4. Subtitle & Animation */}
-        <div className="min-w-0 rounded-xl border border-line bg-cream-soft/60 p-3 sm:p-4">
-          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-ink-soft">
-              4. Phụ đề & Hiệu ứng động
+              3. Phụ đề & Khung dọc TikTok
             </span>
             <Link
               to={`${editUrl}&step=subtitle`}
@@ -414,72 +309,39 @@ export default function JobConfigHistoryCard({
           </div>
           <dl className="space-y-1.5 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-              <dt className="shrink-0 text-ink-soft">Gắn phụ đề cứng (Hardsub):</dt>
+              <dt className="shrink-0 text-ink-soft">Gắn phụ đề vào video:</dt>
               <dd className="font-semibold text-ink">
                 {opts.subtitle?.burn_in ? (
                   <span className="inline-block whitespace-nowrap rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300">
-                    Bật · gắn vào video
+                    Có · Cổ điển
                   </span>
                 ) : (
                   <span className="inline-block whitespace-nowrap rounded-full bg-cream-dark px-2.5 py-0.5 text-[11px] text-ink-soft">
-                    Tắt · phụ đề rời
+                    Không · Phụ đề rời
                   </span>
                 )}
               </dd>
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-              <dt className="shrink-0 text-ink-soft">Hiệu ứng & Màu nhấn:</dt>
-              <dd className="inline-flex flex-wrap items-center justify-end gap-1.5 font-semibold text-ink">
-                <span>{animationDisplayName(style?.animation)}</span>
-                <span
-                  className="inline-block h-3.5 w-3.5 shrink-0 rounded-full border border-slate-300"
-                  style={{ backgroundColor: style?.highlight_color || "#FACC15" }}
-                  title={style?.highlight_color || "#FACC15"}
-                />
-                <span className="font-mono text-[11px] text-ink-soft">
-                  {style?.highlight_color || "#FACC15"}
-                </span>
-              </dd>
-            </div>
             <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-              <dt className="shrink-0 text-ink-soft">Phông chữ & Cỡ chữ:</dt>
-              <dd className="text-right font-semibold text-ink">
-                {style?.font || "Arial"} · {style?.font_size ?? 48}px
-              </dd>
+              <dt className="shrink-0 text-ink-soft">Khung hình xuất:</dt>
+              <dd className="text-right font-semibold text-ink">Khổ dọc 9:16 TikTok (1080×1920)</dd>
             </div>
-            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-              <dt className="shrink-0 text-ink-soft">Kiểu chữ:</dt>
-              <dd className="text-right font-semibold text-ink">{fontStyles.join(" · ")}</dd>
-            </div>
-            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-              <dt className="shrink-0 text-ink-soft">Chiều ngang & Vị trí:</dt>
-              <dd className="text-right font-mono font-semibold text-ink">
-                Ngang {Math.round(style?.box_width_pct ?? 84)}% · X{" "}
-                {Math.round(style?.position_x ?? 50)}% · Y {Math.round(style?.position_y ?? 90)}%
-              </dd>
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-              <dt className="shrink-0 text-ink-soft">Màu chữ / Hộp nền:</dt>
-              <dd className="inline-flex flex-wrap items-center justify-end gap-1.5 font-mono text-[11px] text-ink">
-                <span className="inline-flex items-center gap-1">
-                  <span
-                    className="h-3 w-3 shrink-0 rounded border border-slate-300"
-                    style={{ backgroundColor: style?.text_color || "#FFFFFF" }}
-                  />
-                  {style?.text_color || "#FFFFFF"}
-                </span>
-                <span>·</span>
-                <span>{style?.opaque_box ? "Có hộp nền đặc" : "Không hộp nền"}</span>
-              </dd>
-            </div>
+            {opts.subtitle?.burn_in && (
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+                <dt className="shrink-0 text-ink-soft">Bố cục chữ:</dt>
+                <dd className="text-right font-semibold text-ink">
+                  Cổ điển · Trải rộng 94% · Sát dưới video
+                </dd>
+              </div>
+            )}
           </dl>
         </div>
 
-        {/* 5. Audio, Output & TikTok (Full width) */}
+        {/* 4. Audio, Output & TikTok (Full width) */}
         <div className="min-w-0 rounded-xl border border-line bg-cream-soft/60 p-3 sm:p-4 md:col-span-2">
           <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
             <span className="text-[11px] font-bold uppercase tracking-wider text-ink-soft">
-              5. Phối âm, Chất lượng xuất & TikTok
+              4. Phối âm, Chất lượng xuất & TikTok
             </span>
             <Link
               to={`${editUrl}&step=audio`}
@@ -603,9 +465,7 @@ export default function JobConfigHistoryCard({
                         <span className="text-[11px] text-ink-soft">
                           {voiceDisplayName(s.voice, s.custom_voice_id)} (
                           {pitchLabel(s.voice, s.pitch_hz)}) ·{" "}
-                          {s.burn_in
-                            ? `${animationDisplayName(s.subtitle_animation)} (${s.subtitle_font} ${s.subtitle_font_size}px)`
-                            : "Phụ đề rời"}
+                          {s.burn_in ? "Phụ đề Cổ điển (9:16)" : "Phụ đề rời (9:16)"}
                         </span>
                       )}
                       {ver.is_latest && (

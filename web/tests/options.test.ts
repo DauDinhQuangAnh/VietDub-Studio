@@ -13,8 +13,9 @@ it("keeps HTX and legacy versions safe to edit", () => {
     old.dubbing.pitch_hz = 0;
     Object.assign(old.subtitle.style, { animation: "pop_scale" });
     const edited = hydrateOptions(old);
-    expect(edited.tiktok).toMatchObject({ mode: "inbox", auto_publish: false });
-    expect(edited.subtitle.style.animation).toBe("karaoke_pop");
+    expect(edited.tiktok).toMatchObject({ mode: "inbox", auto_publish: false, convert_vertical: true });
+    expect(edited.subtitle.style.animation).toBe("classic");
+    expect(edited.subtitle.style.box_width_pct).toBe(94);
     expect(edited.dubbing.pitch_hz).toBe(0);
     expect(edited.meta?.version).toBe(version);
     const updated = buildOptions(edited, "upload", null, "", "best", null);
@@ -32,10 +33,14 @@ it("submits a stock voice even when an old config used a cloned voice", () => {
   expect(old.dubbing.custom_voice_id).toBe("clone-123");
 });
 it("uses the same voice and music defaults in batch", () => {
-  const job = buildBatch("htx_tech_review", "karaoke_pop", false);
+  const job = buildBatch("htx_tech_review", "classic", false);
   expect(job.dubbing).toEqual(defaultOptions().dubbing);
+  expect(job.subtitle.burn_in).toBe(true);
+  expect(job.subtitle.style.animation).toBe("classic");
+  expect(job.subtitle.style.box_width_pct).toBe(94);
   expect(job.audio.original_music_volume).toBe(0.95);
   expect(job.tiktok?.auto_publish).toBe(false);
+  expect(job.tiktok?.convert_vertical).toBe(true);
   expect(pollJobs([])).toBe(30000);
 });
 it("never labels an inbox draft as public", () => {

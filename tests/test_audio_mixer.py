@@ -249,6 +249,47 @@ def test_burn_command_includes_fast_preset_and_faststart():
     assert cmd[cmd.index("-movflags") + 1] == "+faststart"
 
 
+def test_burn_command_vertical_9x16_combines_blur_and_ass_in_single_pass():
+    cmd = _build_burn_command(
+        Path("in.mp4"), "subs.ass", Path("out.mp4"), crf=23, preset="veryfast", vertical_9x16=True
+    )
+    assert "-vf" not in cmd
+    graph = cmd[cmd.index("-filter_complex") + 1]
+    assert "scale=1080:1920" in graph
+    assert "scale=1080:-2:force_original_aspect_ratio=decrease" in graph
+    assert "overlay=(W-w)/2:(H-h)/2,setsar=1,ass=subs.ass[vout]" in graph
+    assert cmd[cmd.index("-map") + 1] == "[vout]"
+
+
+@needs_ffmpeg
+def test_burn_subtitles_vertical_9x16_outputs_1080x1920_mp4(tmp_path: Path):
+    from pipeline.domain.subtitle_types import SubtitleSegment
+    from pipeline.export.subtitle_export import (
+        SubtitleStyle,
+        tiktok_vertical_subtitle_style,
+        to_ass,
+    )
+    from pipeline.infrastructure.audio_mixer import burn_subtitles
+    from pipeline.infrastructure.audio_timing import probe_video_dimensions
+
+    src = tmp_path / "landscape.mp4"
+    _ffmpeg(
+        "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=24:duration=1",
+        "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
+        "-shortest", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(src),
+    )  # fmt: skip
+    style, convert = tiktok_vertical_subtitle_style(SubtitleStyle(), (640, 360))
+    assert convert is True
+    ass_file = tmp_path / "sub.ass"
+    ass_file.write_text(
+        to_ass([SubtitleSegment(0.0, 0.9, "Phụ đề Cổ điển trải rộng sát dưới video.")], style),
+        encoding="utf-8",
+    )
+    out = tmp_path / "vertical.mp4"
+    burn_subtitles(src, ass_file, out, quality="fast", vertical_9x16=True)
+    assert probe_video_dimensions(out) == (1080, 1920)
+
+
 def test_read_job_config_cache_invalidates_on_update(tmp_path: Path):
     import json
     import os

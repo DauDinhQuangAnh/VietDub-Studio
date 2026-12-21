@@ -354,3 +354,30 @@ def test_to_ass_portrait_9_16_scales_font_size_and_keeps_wide_two_line_wrap():
     dialogue_line = next(line for line in output.splitlines() if line.startswith("Dialogue:"))
     # Cau 81 ky tu voi hop rong 92% phai ngat gon dung 2 dong thoai dai (1 dau \N)
     assert dialogue_line.count(r"\N") == 1
+
+
+def test_tiktok_vertical_subtitle_style_places_classic_snug_below_16_9_video():
+    from pipeline.export.subtitle_export import tiktok_vertical_subtitle_style
+
+    raw = SubtitleStyle(font="Be Vietnam Pro", font_size=48, animation="karaoke_pop")
+    resolved, needs_convert = tiktok_vertical_subtitle_style(raw, (1920, 1080))
+    assert needs_convert is True
+    assert resolved.animation == "classic"
+    assert resolved.play_res_x == 1080 and resolved.play_res_y == 1920
+    assert resolved.box_width_pct == 94.0
+    assert resolved.vertical_anchor == "top"
+    assert resolved.opaque_box is False
+
+    # 16:9 tren 1080x1920: video cao 608px (y=656..1264) -> neo \an8 tai y=1288 (cach 24px)
+    ass = to_ass(LONG_TECH_SEGMENTS, resolved)
+    assert "PlayResX: 1080" in ass and "PlayResY: 1920" in ass
+    assert r"{\an8\pos(540,1288)}" in ass
+    assert r"{\kf" not in ass  # luon la Co dien, khong hieu ung karaoke
+
+    # Video da la doc 9:16: khong can convert lai, phu de Co dien rong 94% o vung an toan
+    native, needs_convert_native = tiktok_vertical_subtitle_style(raw, (1080, 1920))
+    assert needs_convert_native is False
+    assert native.animation == "classic"
+    assert native.box_width_pct == 94.0
+    assert native.vertical_anchor == "middle"
+    assert native.position_y == 78.0

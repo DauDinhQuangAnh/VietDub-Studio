@@ -193,10 +193,10 @@ def friendly_yt_dlp_error(message: str) -> str:
     lower = message.lower()
     if _is_youtube_cookie_error(message):
         return (
-            "Nền tảng (YouTube/TikTok/Bilibili) yêu cầu xác thực bot nên chưa đọc được video. "
-            "Hệ thống chưa thể tự làm mới cookie. Hãy mở mục Cài đặt và chọn "
-            '"Làm mới cookie", hoặc chạy lệnh khởi tạo đăng nhập theo hướng dẫn '
-            "trong tệp .env.example."
+            "Nền tảng (YouTube/TikTok/Bilibili) yêu cầu xác thực bot nên chưa đọc được video "
+            "(thường do đang bật VPN/Cloudflare WARP hoặc thiếu cookie). Hãy tắt VPN/WARP nếu "
+            'đang bật, hoặc mở mục Cài đặt chọn "Làm mới cookie" / đặt tệp cookies.txt vào '
+            "thư mục storage/ rồi thử lại."
         )
     if "tiktok" in lower and ("login" in lower or "verify" in lower or "captcha" in lower):
         return "TikTok yêu cầu đăng nhập/xác minh captcha. Hãy cập nhật cookie trong trang Admin."

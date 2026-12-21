@@ -29,8 +29,8 @@ DEFAULT_PRESETS: list[dict[str, Any]] = [
         "name": "Bộ lưu Review Công nghệ HTX",
         "description": (
             "GPU RTX, giọng HTX 250 Hz Clear, tốc độ +8%, tách lời gốc AI giữ trọn nhạc nền "
-            "& SFX gốc 95% + Auto-Ducking, "
-            "phụ đề Be Vietnam Pro 46px Karaoke Pop, chuẩn phát sóng -14 LUFS."
+            "& SFX gốc 95% + Auto-Ducking, khổ dọc 9:16 TikTok, "
+            "phụ đề Cổ điển trải rộng sát dưới video, chuẩn phát sóng -14 LUFS."
         ),
         "badge": "Khuyên dùng",
         "builtin": True,
@@ -107,17 +107,17 @@ DEFAULT_PRESETS: list[dict[str, Any]] = [
                 "burn_in": True,
                 "style": {
                     "font": "Be Vietnam Pro",
-                    "font_size": 46,
+                    "font_size": 48,
                     "font_weight": "bold",
                     "text_color": "#FFFFFF",
-                    "highlight_color": "#FACC15",
+                    "highlight_color": "#FFFFFF",
                     "background_color": "#000000",
-                    "outline_width": 3,
+                    "outline_width": 3.5,
                     "position_x": 50,
-                    "position_y": 86,
-                    "box_width_pct": 84,
+                    "position_y": 70,
+                    "box_width_pct": 94,
                     "opaque_box": False,
-                    "animation": "pop_scale",
+                    "animation": "classic",
                 },
             },
             "output": {
@@ -191,17 +191,17 @@ DEFAULT_PRESETS: list[dict[str, Any]] = [
                 "burn_in": True,
                 "style": {
                     "font": "Be Vietnam Pro",
-                    "font_size": 46,
+                    "font_size": 48,
                     "font_weight": "bold",
                     "text_color": "#FFFFFF",
-                    "highlight_color": "#FACC15",
+                    "highlight_color": "#FFFFFF",
                     "background_color": "#000000",
-                    "outline_width": 3,
+                    "outline_width": 3.5,
                     "position_x": 50,
-                    "position_y": 86,
-                    "box_width_pct": 84,
+                    "position_y": 70,
+                    "box_width_pct": 94,
                     "opaque_box": False,
-                    "animation": "karaoke_pop",
+                    "animation": "classic",
                 },
             },
             "output": {

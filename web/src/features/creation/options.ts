@@ -8,8 +8,7 @@ export function downloadQuality(value?: string): Download["quality"] {
 export const STEPS = [
   { key: "source", title: "Nguồn", desc: "Video và ngôn ngữ" },
   { key: "voice", title: "Giọng đọc", desc: "Âm thanh và người nói" },
-  { key: "translate", title: "Dịch", desc: "Giọng điệu và ngữ cảnh" },
-  { key: "subtitle", title: "Phụ đề", desc: "Kiểu dáng và cách hiển thị" },
+  { key: "subtitle", title: "Phụ đề", desc: "Gắn phụ đề Cổ điển (khổ dọc 9:16)" },
   { key: "audio", title: "Âm thanh và tệp xuất", desc: "Phối âm và định dạng" },
   { key: "review", title: "Xem lại", desc: "Kiểm tra cấu hình" },
 ];
@@ -39,11 +38,22 @@ export function buildOptions(
     bgmCfg.enabled = false;
   }
 
+  const classicStyle = defaultOptions().subtitle.style;
   const optionsToSubmit: JobOptions = {
     ...options,
     background_music: bgmCfg,
     // Giao dien chi con giong co san: cau hinh cu co giong nhan ban cung doc bang giong dang chon.
     dubbing: { ...options.dubbing, custom_voice_id: null },
+    subtitle: {
+      burn_in: Boolean(options.subtitle.burn_in),
+      style: { ...classicStyle },
+    },
+    tiktok: {
+      ...(options.tiktok ?? defaultOptions().tiktok!),
+      mode: "inbox",
+      privacy_level: "SELF_ONLY",
+      convert_vertical: true,
+    },
     source: {
       ...options.source,
       input_mode: sourceMode,
@@ -80,12 +90,8 @@ export function hydrateOptions(loaded: JobOptions) {
       ...(loaded.translation ?? {}),
     },
     subtitle: {
-      ...defaults.subtitle,
-      ...(loaded.subtitle ?? {}),
-      style: {
-        ...defaults.subtitle.style,
-        ...(loaded.subtitle?.style ?? {}),
-      },
+      burn_in: loaded.subtitle?.burn_in ?? defaults.subtitle.burn_in,
+      style: { ...defaults.subtitle.style },
     },
     audio: {
       ...defaults.audio,
@@ -104,10 +110,9 @@ export function hydrateOptions(loaded: JobOptions) {
       ...(loaded.tiktok ?? {}),
       mode: "inbox",
       privacy_level: "SELF_ONLY",
+      convert_vertical: true,
       auto_publish: false,
     },
   };
-  if (String(merged.subtitle.style.animation) === "pop_scale")
-    merged.subtitle.style.animation = "karaoke_pop";
   return merged;
 }

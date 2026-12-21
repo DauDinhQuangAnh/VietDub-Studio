@@ -3,8 +3,6 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { api } from "../../lib/api_client";
-import { useSubtitleAnimations } from "../../lib/subtitle_presets";
-import { TRANSLATE_PRESETS } from "../../lib/job_options";
 import {
   defaultOptions,
   type JobConfigOut,
@@ -30,7 +28,6 @@ export function useCreation() {
   const [videoUrl, setVideoUrl] = useState("");
   const [videoMetadata, setVideoMetadata] = useState<VideoMetadata | null>(null);
   const [selectedQuality, setSelectedQuality] = useState("best");
-  const [presetIndex, setPresetIndex] = useState(0);
   const [sampleUrl, setSampleUrl] = useState<string | null>(null);
   const [reusedUploadSource, setReusedUploadSource] = useState<{
     jobId: string;
@@ -38,7 +35,6 @@ export function useCreation() {
   } | null>(null);
   const [hydratedFromJobId, setHydratedFromJobId] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
-  const { presets: animationPresets } = useSubtitleAnimations();
 
   const fromJobId = searchParams.get("fromJob");
   const fromVersionParam = searchParams.get("version");
@@ -230,13 +226,6 @@ export function useCreation() {
     merged.meta = { ...merged.meta, version: sourceJobConfig.current_version ?? 1 };
     setOptions(merged);
 
-    const matchedPreset = TRANSLATE_PRESETS.findIndex(
-      (p) =>
-        p.maxChars === merged.translation.max_chars_per_line &&
-        p.maxLines === merged.translation.max_lines,
-    );
-    if (matchedPreset >= 0) setPresetIndex(matchedPreset);
-
     if (sourceJobConfig.source_mode === "download" && sourceJobConfig.source_url) {
       const q = loaded.source?.download?.quality || "best";
       setSourceMode("download");
@@ -297,15 +286,8 @@ export function useCreation() {
         ...(p.translation ?? {}),
       },
       subtitle: {
-        ...defaults.subtitle,
-        ...(p.subtitle ?? {}),
-        style: {
-          ...defaults.subtitle.style,
-          ...(p.subtitle?.style ?? {}),
-          ...(String(p.subtitle?.style?.animation) === "pop_scale"
-            ? { animation: "karaoke_pop" as const }
-            : {}),
-        },
+        burn_in: p.subtitle?.burn_in ?? defaults.subtitle.burn_in,
+        style: { ...defaults.subtitle.style },
       },
       audio: {
         ...defaults.audio,
@@ -324,6 +306,7 @@ export function useCreation() {
         ...(p.tiktok ?? {}),
         mode: "inbox",
         privacy_level: "SELF_ONLY",
+        convert_vertical: true,
         auto_publish: o.tiktok?.auto_publish ?? false,
       },
     }));
@@ -373,11 +356,6 @@ export function useCreation() {
       setSampleUrl(null);
       return;
     }
-    if (key === "translate") {
-      patch({ translation: defaults.translation });
-      setPresetIndex(0);
-      return;
-    }
     if (key === "subtitle") {
       patch({ subtitle: defaults.subtitle });
       return;
@@ -399,7 +377,6 @@ export function useCreation() {
     setVideoUrl("");
     setVideoMetadata(null);
     setSelectedQuality("best");
-    setPresetIndex(0);
     setSampleUrl(null);
     setMaxStepReached(0);
     setStep(0);
@@ -408,7 +385,6 @@ export function useCreation() {
   return {
     activePresetId,
     analyzeSource,
-    animationPresets,
     applySavedPreset,
     audioRef,
     bgmFile,
@@ -424,7 +400,6 @@ export function useCreation() {
     nextVersionNumber,
     options,
     patch,
-    presetIndex,
     previewVoice,
     resetCurrentStep,
     reusedUploadSource,
@@ -441,7 +416,6 @@ export function useCreation() {
     setNewPresetDesc,
     setNewPresetName,
     setOptions,
-    setPresetIndex,
     setReusedUploadSource,
     setSavePresetNotice,
     setSavePresetOpen,

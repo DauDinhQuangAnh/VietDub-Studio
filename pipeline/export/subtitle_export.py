@@ -207,8 +207,75 @@ class SubtitleStyle:
     font_weight: str = "auto"  # "auto" | "normal" | "bold"
     italic: bool = False
     uppercase: bool = False
+    vertical_anchor: str = "middle"  # "middle" (\an5) | "top" (\an8, neo sat duoi video 16:9)
     play_res_x: int = 1920
     play_res_y: int = 1080
+
+
+TIKTOK_VERTICAL_WIDTH = 1080
+TIKTOK_VERTICAL_HEIGHT = 1920
+TIKTOK_SUBTITLE_GAP_PX = 24
+TIKTOK_MAX_TOP_ANCHOR_Y = 1420
+TIKTOK_VERTICAL_NATIVE_Y_PCT = 78.0
+TIKTOK_CLASSIC_BOX_WIDTH_PCT = 94.0
+
+
+def tiktok_vertical_subtitle_style(
+    style: SubtitleStyle,
+    source_dims: tuple[int, int] | None,
+) -> tuple[SubtitleStyle, bool]:
+    """Chuan hoa phu de Co dien cho khung doc 9:16 TikTok.
+
+    Tra ve `(resolved_style, needs_vertical_convert)`:
+    - Video ngang (`w > h`): chuyen sang khung doc 1080x1920 (nen mo + video o giua),
+      neo phu de Co dien (`\\an8`) ngay ben duoi sat mep duoi video (cach 24px), rong 94%.
+    - Video da doc (`h >= w`): giu nguyen khung doc, gan phu de Co dien rong 94% o vung an toan.
+    """
+    from dataclasses import replace
+
+    width_pct = max(float(style.box_width_pct), TIKTOK_CLASSIC_BOX_WIDTH_PCT)
+    weight = "bold" if style.font_weight == "auto" else style.font_weight
+    outline = max(float(style.outline_width), 3.5)
+    base = replace(
+        style,
+        animation="classic",
+        font_weight=weight,
+        outline_width=outline,
+        opaque_box=False,
+        box_width_pct=width_pct,
+        position_x=50.0,
+    )
+    if source_dims is None:
+        return base, False
+    src_w, src_h = source_dims
+    if src_w > src_h and src_w > 0 and src_h > 0:
+        fg_h = min(
+            TIKTOK_VERTICAL_HEIGHT,
+            max(2, (round(TIKTOK_VERTICAL_WIDTH * src_h / src_w) // 2) * 2),
+        )
+        video_bottom_y = (TIKTOK_VERTICAL_HEIGHT + fg_h) // 2
+        anchor_y = min(video_bottom_y + TIKTOK_SUBTITLE_GAP_PX, TIKTOK_MAX_TOP_ANCHOR_Y)
+        pos_y_pct = round((anchor_y / TIKTOK_VERTICAL_HEIGHT) * 100.0, 2)
+        return (
+            replace(
+                base,
+                play_res_x=TIKTOK_VERTICAL_WIDTH,
+                play_res_y=TIKTOK_VERTICAL_HEIGHT,
+                position_y=pos_y_pct,
+                vertical_anchor="top",
+            ),
+            True,
+        )
+    return (
+        replace(
+            base,
+            play_res_x=src_w,
+            play_res_y=src_h,
+            position_y=TIKTOK_VERTICAL_NATIVE_Y_PCT,
+            vertical_anchor="middle",
+        ),
+        False,
+    )
 
 
 def _normalize_hex(hex_color: str, fallback: str = "#FFFFFF") -> str:
@@ -494,7 +561,7 @@ def _build_ass_header(style: SubtitleStyle, animation: str) -> str:
     spacing: int | float = 0
     border_style = 3 if style.opaque_box else 1
     outline: float = style.outline_width
-    shadow: float = 0
+    shadow: float = 1.5 if animation == "classic" and not style.opaque_box and outline >= 3.0 else 0
     margin_l = 10
     margin_r = 10
     margin_v = 20
@@ -605,12 +672,13 @@ def _render_segment_events(
     label_text = _label(seg).upper() if style.uppercase else _label(seg)
     clean_text = _sanitize_ass_text(_single_line_text(label_text))
 
+    anchor_tag = "\\an8" if style.vertical_anchor == "top" else "\\an5"
     if animation == "classic":
         max_chars = _effective_max_chars(style, base_landscape_chars=46)
         classic_body = _wrap_ass_lines(clean_text, max_line_chars=max_chars)
         return [
             f"Dialogue: 0,{start_ts},{end_ts},Default,,0,0,0,,"
-            f"{{\\an5\\pos({pos_x},{pos_y})}}{classic_body}"
+            f"{{{anchor_tag}\\pos({pos_x},{pos_y})}}{classic_body}"
         ]
 
     duration_cs = max(1, int(round((seg.end - seg.start) * 100)))

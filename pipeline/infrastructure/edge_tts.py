@@ -36,7 +36,6 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from urllib.parse import urlsplit, urlunsplit
 
 from pipeline.domain.voice_profiles import HTX_CLEAR_SOURCE_PITCH, HTX_CLEAR_VOICE
 from pipeline.infrastructure.audio_mixer import FINAL_LIMITER, preset_voice_filter
@@ -407,33 +406,6 @@ def edge_concurrency() -> int:
     return max(1, min(2, value))
 
 
-def edge_proxy() -> str | None:
-    """Proxy rieng cho Edge TTS (env EDGE_TTS_PROXY, vd. http://host.docker.internal:7890).
-
-    Chi ap dung cho ket noi WebSocket cua Edge TTS, khong anh huong yt-dlp, Gemini hay TikTok.
-    """
-    raw = os.environ.get("EDGE_TTS_PROXY", "").strip()
-    if not raw:
-        return None
-    if "://" not in raw:
-        return f"http://{raw}"
-    return raw
-
-
-def mask_proxy_url(proxy: str) -> str:
-    """An user/password trong URL proxy truoc khi ghi log."""
-    parsed = urlsplit(proxy)
-    if parsed.username is None and parsed.password is None:
-        return proxy
-    host = parsed.hostname or ""
-    if ":" in host and not host.startswith("["):
-        host = f"[{host}]"
-    netloc = f"***@{host}"
-    if parsed.port is not None:
-        netloc = f"{netloc}:{parsed.port}"
-    return urlunsplit((parsed.scheme, netloc, parsed.path, parsed.query, parsed.fragment))
-
-
 class _EdgeGate:
     """Gioi han so ket noi Edge dong thoi (worker + nghe thu o API) va ha ve 1 khi Edge loi."""
 
@@ -471,26 +443,11 @@ def _edge_communicate(edge_tts_mod, text: str, voice: str, *, rate: str, pitch: 
     """Tao edge_tts.Communicate voi timeout gon va max_retries=0 (tuong thich ca 7.3 lan 7.4+).
 
     Thu vien 7.4 tu thu lai 1006 voi delay co dinh 1s/2s; adapter tat no di va tu thu lai bang
-    ket noi moi + backoff co jitter, de kiem soat tong thoi gian cho (`deadline`). Neu co bien
-    EDGE_TTS_PROXY, chi rieng ket noi Edge di qua proxy nay."""
+    ket noi moi + backoff co jitter, de kiem soat tong thoi gian cho (`deadline`)."""
     import inspect
 
     params = inspect.signature(edge_tts_mod.Communicate.__init__).parameters
     kwargs = {"rate": rate, "pitch": pitch, **extra}
-    proxy = edge_proxy()
-    if proxy is not None:
-        if proxy.lower().startswith(("socks4://", "socks5://", "socks5h://")):
-            if "connector" in params:
-                try:
-                    from aiohttp_socks import ProxyConnector
-                except ImportError as exc:
-                    raise ValueError(
-                        "EDGE_TTS_PROXY dùng giao thức SOCKS cần cài aiohttp-socks, "
-                        "hoặc đổi sang cổng HTTP proxy (http://host:port)."
-                    ) from exc
-                kwargs["connector"] = ProxyConnector.from_url(proxy)
-        elif "proxy" in params:
-            kwargs["proxy"] = proxy
     if "connect_timeout" in params:
         kwargs["connect_timeout"] = 5
     if "receive_timeout" in params:
@@ -629,8 +586,6 @@ class EdgeTTSSynthesizer:
             except Exception as exc:
                 last_exc = exc
                 mp3_path.unlink(missing_ok=True)
-                if isinstance(exc, ValueError):
-                    break
                 if final or not self._wait_before_retry(EDGE_RETRY_DELAYS[attempt - 1]):
                     break
 

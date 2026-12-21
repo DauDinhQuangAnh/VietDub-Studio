@@ -4,9 +4,9 @@ import pytest
 
 from pipeline.infrastructure.gemini_translator import reset_quota_cooldowns
 
-# `api/main.py` goi load_dotenv() khi import, nen khoa/proxy that trong .env lot vao os.environ
-# cho cac test chay sau. Test nao can thi tu monkeypatch.setenv gia tri gia.
-_REAL_KEY_ENV = ("GEMINI_API_KEY", "GEMINI_BACKUP_API_KEY", "GEMINI_API_KEYS", "EDGE_TTS_PROXY")
+# `api/main.py` goi load_dotenv() khi import, nen khoa that trong .env lot vao os.environ cho
+# cac test chay sau. Test nao can khoa thi tu monkeypatch.setenv khoa gia.
+_REAL_KEY_ENV = ("GEMINI_API_KEY", "GEMINI_BACKUP_API_KEY", "GEMINI_API_KEYS")
 
 
 @pytest.fixture(autouse=True)

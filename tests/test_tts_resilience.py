@@ -76,15 +76,11 @@ def _fake_edge(monkeypatch, clock, succeed, seconds_per_call=3.0):
             rate="+0%",
             pitch="+0Hz",
             boundary="SentenceBoundary",
-            connector=None,
-            proxy=None,
             connect_timeout=10,
             receive_timeout=60,
             max_retries=2,
         ):
             self.text, self.voice, self.rate, self.pitch = text, voice, rate, pitch
-            self.connector = connector
-            self.proxy = proxy
             self.max_retries = max_retries
             connections.append(self)
 
@@ -565,75 +561,3 @@ def test_gtts_clip_cache_and_primary_gtts_track_are_versioned_by_tone(monkeypatc
 
     gtts_clip_keys = [k for k in clip_keys if k.startswith("gtts|")]
     assert gtts_clip_keys and all(f"{GTTS_TONE_PROFILE}|0.870|1.123" in k for k in gtts_clip_keys)
-
-
-def test_edge_proxy_env_forwarded_and_normalized(monkeypatch, clock, tmp_path):
-    connections = _fake_edge(monkeypatch, clock, succeed=lambda n: True)
-    tts = EdgeTTSSynthesizer("vi")
-
-    monkeypatch.delenv("EDGE_TTS_PROXY", raising=False)
-    tts.synthesize("Câu không proxy.", tmp_path / "a.wav")
-    assert connections[-1].proxy is None
-
-    monkeypatch.setenv("EDGE_TTS_PROXY", "  host.docker.internal:7890  ")
-    tts.synthesize("Câu qua proxy.", tmp_path / "b.wav")
-    assert connections[-1].proxy == "http://host.docker.internal:7890"
-
-    monkeypatch.setenv("EDGE_TTS_PROXY", "http://127.0.0.1:10809")
-    tts.synthesize_batch(
-        [("Câu 1.", tmp_path / "c1.wav"), ("Câu 2.", tmp_path / "c2.wav")],
-        attempts=1,
-    )
-    assert connections[-1].proxy == "http://127.0.0.1:10809"
-
-
-def test_edge_proxy_masks_credentials_in_logs(monkeypatch, clock, tmp_path, capsys):
-    _fake_edge(monkeypatch, clock, succeed=lambda n: True)
-    monkeypatch.setenv("EDGE_TTS_PROXY", "http://alice:super-secret@host.docker.internal:7890")
-    assert (
-        edge_module.mask_proxy_url("http://alice:super-secret@host.docker.internal:7890")
-        == "http://***@host.docker.internal:7890"
-    )
-    assert (
-        edge_module.mask_proxy_url("http://host.docker.internal:7890")
-        == "http://host.docker.internal:7890"
-    )
-
-    tts = EdgeTTSSynthesizer("vi")
-    group = _entries(tts, tmp_path, 1)
-    ready: set[int] = set()
-    assert synth_module._synthesize_edge_group(group, ready, 1, None, True) is True
-
-    log = capsys.readouterr().out
-    assert "Edge TTS đang dùng proxy http://***@host.docker.internal:7890." in log
-    assert "super-secret" not in log
-    assert "alice" not in log
-
-
-def test_edge_socks_proxy_fails_fast_without_aiohttp_socks_and_uses_connector_when_available(
-    monkeypatch, clock, tmp_path
-):
-    connections = _fake_edge(monkeypatch, clock, succeed=lambda n: True)
-    monkeypatch.setenv("EDGE_TTS_PROXY", "socks5://host.docker.internal:1080")
-    monkeypatch.setitem(sys.modules, "aiohttp_socks", None)
-    tts = EdgeTTSSynthesizer("vi")
-
-    with pytest.raises(ValueError, match="aiohttp-socks"):
-        tts.synthesize("Xin chào.", tmp_path / "fail.wav")
-    assert clock.sleeps == []
-    assert connections == []
-
-    fake_socks = types.ModuleType("aiohttp_socks")
-
-    class FakeProxyConnector:
-        @staticmethod
-        def from_url(url: str) -> tuple[str, str]:
-            return ("proxy_connector", url)
-
-    fake_socks.ProxyConnector = FakeProxyConnector
-    monkeypatch.setitem(sys.modules, "aiohttp_socks", fake_socks)
-
-    tts.synthesize("Xin chào.", tmp_path / "ok.wav")
-    assert len(connections) == 1
-    assert connections[0].proxy is None
-    assert connections[0].connector == ("proxy_connector", "socks5://host.docker.internal:1080")

@@ -129,21 +129,21 @@ export function defaultOptions(): JobOptions {
       "max_lines": 2
     },
     "subtitle": {
-      "burn_in": false,
+      "burn_in": true,
       "style": {
         "font": "Be Vietnam Pro",
         "font_size": 48,
         "text_color": "#FFFFFF",
         "background_color": "#000000",
-        "outline_width": 2,
+        "outline_width": 3.5,
         "position_x": 50,
-        "position_y": 90,
+        "position_y": 70,
         "opaque_box": false,
         "background_opacity": 0.5,
         "animation": "classic",
         "highlight_color": "#FACC15",
-        "box_width_pct": 84,
-        "font_weight": "auto",
+        "box_width_pct": 94,
+        "font_weight": "bold",
         "italic": false,
         "uppercase": false
       }

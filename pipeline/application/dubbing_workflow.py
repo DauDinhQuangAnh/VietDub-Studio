@@ -48,7 +48,11 @@ from pipeline.application.speech_synthesis import (
 from pipeline.application.stage_cache import StageCache, atomic_write, file_hash, key
 from pipeline.domain.subtitle_types import SubtitleSegment
 from pipeline.domain.voice_profiles import HTX_CLEAR_SOURCE_PITCH, HTX_CLEAR_VOICE
-from pipeline.export.subtitle_export import SubtitleStyle, to_ass
+from pipeline.export.subtitle_export import (
+    SubtitleStyle,
+    tiktok_vertical_subtitle_style,
+    to_ass,
+)
 from pipeline.infrastructure.audio_mixer import (
     BackgroundMusicOptions,
     build_dub_track,
@@ -549,9 +553,13 @@ def dub_and_export(
     effective_original_volume = options.original_volume
     bgm_mux_kwargs: dict = {}
 
+    dims = probe_video_dimensions(source_video)
+    needs_vertical = bool(dims and dims[0] > dims[1])
+    needs_final_video_pass = options.burn_subtitles or needs_vertical
+
     intermediate = (
         work_dir / f"dubbed_nosub.{options.output_format}"
-        if options.burn_subtitles
+        if needs_final_video_pass
         else output_path
     )
     mix_parts = [
@@ -577,7 +585,7 @@ def dub_and_export(
     media = f"clean.{options.output_format}"
     if stage_cache and stage_cache.load("mix.json", mix_key, media):
         clean = stage_cache.path(media, mix_key)
-        if options.burn_subtitles:
+        if needs_final_video_pass:
             intermediate = clean
         else:
             atomic_write(output_path, clean)
@@ -650,19 +658,24 @@ def dub_and_export(
     if options.burn_subtitles:
         ass_path = work_dir / f"burn_{target_language}.ass"
         burn_segments = _build_synced_hardsub_segments(segments, raw_clips, pacing_plan)
-        burn_style = options.subtitle_style
-        dims = probe_video_dimensions(source_video)
-        if dims is not None:
-            vw, vh = dims
-            burn_style = replace(burn_style, play_res_x=vw, play_res_y=vh)
+        burn_style, convert_vertical = tiktok_vertical_subtitle_style(options.subtitle_style, dims)
         ass_path.write_text(to_ass(burn_segments, burn_style), encoding="utf-8")
+        frame_note = "khổ dọc 9:16" if convert_vertical else "giữ khung dọc"
         print(
-            f"[render] Đang gắn phụ đề cứng ({options.subtitle_style.animation}, "
-            f"font {options.subtitle_style.font}, chất lượng {options.render_quality}) — "
-            "bước này render lại khung hình nên có thể mất vài phút..."
+            f"[render] Đang gắn phụ đề Cổ điển ({frame_note}, font {burn_style.font}, "
+            f"chất lượng {options.render_quality}) — bước này render lại khung hình..."
         )
-        burn_subtitles(intermediate, ass_path, output_path, quality=options.render_quality)
-        print("[render] Đã render xong video gắn phụ đề cứng!")
+        burn_kwargs = {"vertical_9x16": True} if convert_vertical else {}
+        burn_subtitles(
+            intermediate, ass_path, output_path, quality=options.render_quality, **burn_kwargs
+        )
+        print("[render] Đã render xong video khổ dọc 9:16 gắn phụ đề Cổ điển!")
+    elif needs_vertical:
+        from pipeline.infrastructure.tiktok_publisher import convert_to_vertical_9x16
+
+        print("[render] Đang chuyển video sang khổ dọc 9:16 chuẩn TikTok (không gắn phụ đề)...")
+        convert_to_vertical_9x16(intermediate, output_path)
+        print("[render] Đã xuất video khổ dọc 9:16!")
     try:
         eval_segments = [seg for _, seg, _ in raw_clips] if raw_clips else segments
         report = evaluate_dub_quality(

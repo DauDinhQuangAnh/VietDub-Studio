@@ -1,7 +1,6 @@
 import Spinner from "../../components/Spinner";
 
-import { findAnimationPreset } from "../../lib/subtitle_presets";
-import { HTX_CLEAR, pitchLabel, languageName, RENDER_QUALITY_CHOICES, TRANSLATE_PRESETS } from "../../lib/job_options";
+import { HTX_CLEAR, pitchLabel, languageName, RENDER_QUALITY_CHOICES } from "../../lib/job_options";
 
 import type { CreationState } from "./useCreation";
 
@@ -10,14 +9,12 @@ export default function ReviewStep({
 }: {
   state: Pick<
     CreationState,
-    | "animationPresets"
     | "bgmFile"
     | "canSubmit"
     | "createJob"
     | "newPresetDesc"
     | "newPresetName"
     | "options"
-    | "presetIndex"
     | "savePresetMutation"
     | "savePresetNotice"
     | "savePresetOpen"
@@ -33,14 +30,12 @@ export default function ReviewStep({
   >;
 }) {
   const {
-    animationPresets,
     bgmFile,
     canSubmit,
     createJob,
     newPresetDesc,
     newPresetName,
     options,
-    presetIndex,
     savePresetMutation,
     savePresetNotice,
     savePresetOpen,
@@ -95,35 +90,16 @@ export default function ReviewStep({
               " · Ưu tiên Gemini khi Edge lỗi trên video dài"}
           </p>
         </ReviewCard>
-        <ReviewCard title="DỊCH">
-          <p className="font-medium">{TRANSLATE_PRESETS[presetIndex].label}</p>
-          <p className="text-xs text-ink-soft">
-            Số thuật ngữ:{" "}
-            {options.translation.glossary.split("\n").filter((l) => l.includes("=")).length} mục ·
-            Số cách đọc tùy chỉnh:{" "}
-            {options.translation.pronunciation.split("\n").filter((l) => l.includes("=")).length}{" "}
-            mục
-          </p>
-        </ReviewCard>
-        <ReviewCard title="PHỤ ĐỀ">
-          <p className="font-medium flex flex-wrap items-center gap-2">
-            <span>
-              {options.subtitle.burn_in ? "Gắn phụ đề vào video" : "Xuất tệp phụ đề riêng"}
-            </span>
-            <span className="inline-flex items-center gap-1 rounded-full bg-surface px-2 py-0.5 text-[11px] font-semibold text-ink ring-1 ring-line">
-              <span
-                className="h-2 w-2 rounded-full"
-                style={{
-                  backgroundColor: options.subtitle.style.highlight_color || "#FACC15",
-                }}
-              />
-              {findAnimationPreset(animationPresets, options.subtitle.style.animation).name}
-            </span>
+        <ReviewCard title="PHỤ ĐỀ & KHUNG HÌNH">
+          <p className="font-medium">
+            {options.subtitle.burn_in
+              ? "Có — Gắn phụ đề Cổ điển (khổ dọc 9:16)"
+              : "Không — Chỉ xuất phụ đề rời (khổ dọc 9:16)"}
           </p>
           <p className="text-xs text-ink-soft">
-            {options.subtitle.style.font} {options.subtitle.style.font_size}px · vị trí (
-            {Math.round(options.subtitle.style.position_x)}%,{" "}
-            {Math.round(options.subtitle.style.position_y)}%)
+            {options.subtitle.burn_in
+              ? "Be Vietnam Pro đậm · trải rộng 94% · đặt ngay sát dưới video"
+              : "Video khổ dọc 9:16 sạch chữ, kèm tệp .srt/.vtt/.ass"}
           </p>
         </ReviewCard>
         <ReviewCard title="ÂM THANH VÀ TỆP XUẤT">

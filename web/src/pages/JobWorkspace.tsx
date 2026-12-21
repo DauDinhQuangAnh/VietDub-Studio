@@ -36,7 +36,6 @@ function useWorkspace() {
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [tiktokCaption, setTiktokCaption] = useState("");
-  const [tiktokVertical, setTiktokVertical] = useState(true);
   const [tiktokResult, setTiktokResult] = useState<string | null>(null);
   const [tiktokTaskId, setTiktokTaskId] = useState<string | null>(null);
   const [schedParts, setSchedParts] = useState<number>(3);
@@ -84,7 +83,7 @@ function useWorkspace() {
         filename: resultVideo?.name,
         mode: "inbox",
         privacy_level: "SELF_ONLY",
-        convert_vertical: tiktokVertical,
+        convert_vertical: true,
         content_style: schedStyle,
       }),
     onSuccess: (res) => {
@@ -144,7 +143,7 @@ function useWorkspace() {
           filename: resultVideo?.name,
           mode: "inbox",
           privacy_level: "SELF_ONLY",
-          convert_vertical: tiktokVertical,
+          convert_vertical: true,
         },
       ),
     onSuccess: (res) => {
@@ -300,12 +299,10 @@ function useWorkspace() {
     setSchedStyle,
     setSelectedVersion,
     setTiktokCaption,
-    setTiktokVertical,
     tiktokCaption,
     tiktokResult,
     tiktokStatus,
     tiktokTask,
-    tiktokVertical,
     versionConfig,
     viewingStatus,
     viewingVersion,

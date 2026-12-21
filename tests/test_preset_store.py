@@ -31,7 +31,8 @@ def test_list_presets_seeds_htx_default_and_persists(tmp_path: Path):
             == previous
         )
     assert htx["options"]["dubbing"]["rate_percent"] == 8
-    assert htx["options"]["subtitle"]["style"]["animation"] == "pop_scale"
+    assert htx["options"]["subtitle"]["style"]["animation"] == "classic"
+    assert htx["options"]["subtitle"]["style"]["box_width_pct"] == 94
     assert (tmp_path / "presets.json").is_file()
 
 

@@ -1,6 +1,4 @@
-import SubtitlePlayground from "../../components/SubtitlePlayground";
-
-import { FONT_CHOICES } from "../../lib/job_options";
+import { defaultOptions } from "../../lib/api_models";
 
 import type { CreationState } from "./useCreation";
 
@@ -10,141 +8,134 @@ export default function SubtitleStep({
   state: Pick<CreationState, "options" | "patch">;
 }) {
   const { options, patch } = state;
+  const burnIn = Boolean(options.subtitle.burn_in);
+
+  const selectBurnIn = (enabled: boolean) => {
+    patch({
+      subtitle: {
+        burn_in: enabled,
+        style: { ...defaultOptions().subtitle.style },
+      },
+      tiktok: {
+        ...(options.tiktok ?? defaultOptions().tiktok!),
+        convert_vertical: true,
+      },
+    });
+  };
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 className="text-lg font-semibold">Studio phụ đề & Hiệu ứng động</h2>
-          <p className="text-xs text-ink-soft">
-            Chọn hiệu ứng viral cho TikTok/Shorts/YouTube và căn chỉnh trực tiếp trên khung hình
-            16:9 hoặc 9:16.
-          </p>
-        </div>
-        <label className="inline-flex cursor-pointer items-center gap-2.5 rounded-xl border border-line bg-cream-soft px-3.5 py-2 text-sm font-medium text-ink">
-          <input
-            type="checkbox"
-            className="h-4 w-4 accent-primary"
-            checked={options.subtitle.burn_in}
-            onChange={(e) =>
-              patch({ subtitle: { ...options.subtitle, burn_in: e.target.checked } })
-            }
-          />
-          <span>Gắn phụ đề cứng vào video</span>
-        </label>
+    <div className="space-y-5">
+      <div>
+        <h2 className="text-lg font-semibold">Gắn phụ đề vào video</h2>
+        <p className="mt-1 text-xs text-ink-soft">
+          Mọi video luôn xuất chuẩn <strong>khổ dọc 9:16 TikTok</strong>. Chỉ cần chọn{" "}
+          <strong>Có</strong> hoặc <strong>Không</strong> gắn phụ đề Cổ điển vào hình.
+        </p>
       </div>
 
-      {/* Interactive Animated Subtitle Playground */}
-      <SubtitlePlayground
-        style={options.subtitle.style}
-        burnIn={options.subtitle.burn_in}
-        onEnableBurnIn={() => patch({ subtitle: { ...options.subtitle, burn_in: true } })}
-        onChange={(stylePatch) =>
-          patch({
-            subtitle: {
-              ...options.subtitle,
-              style: { ...options.subtitle.style, ...stylePatch },
-            },
-          })
-        }
-      />
+      <div
+        role="radiogroup"
+        aria-label="Gắn phụ đề cứng vào video"
+        className="grid gap-3 sm:grid-cols-2"
+      >
+        <button
+          type="button"
+          role="radio"
+          aria-checked={burnIn}
+          onClick={() => selectBurnIn(true)}
+          className={
+            "flex flex-col justify-between gap-3 rounded-2xl border p-4 text-left transition " +
+            (burnIn
+              ? "border-primary bg-primary-soft/70 shadow-xs ring-2 ring-primary/20"
+              : "border-line bg-surface hover:border-primary/40")
+          }
+        >
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm font-bold text-ink">Có — Gắn phụ đề Cổ điển</span>
+              <span
+                className={
+                  "rounded-full px-2 py-0.5 text-[10px] font-bold " +
+                  (burnIn ? "bg-primary text-white" : "bg-cream-soft text-ink-soft")
+                }
+              >
+                Khuyên dùng
+              </span>
+            </div>
+            <p className="text-xs leading-relaxed text-ink-soft">
+              Chữ trắng đậm viền đen sắc nét, trải rộng <strong>94% chiều ngang</strong>, tự đặt{" "}
+              <strong>ngay sát bên dưới khung video</strong> trên nền dọc 9:16 TikTok.
+            </p>
+          </div>
+          <p className="text-[11px] font-medium text-primary">
+            ✓ Tối ưu sẵn, không cần căn chỉnh thủ công
+          </p>
+        </button>
 
-      {/* Typography & Color Fine-Tuning */}
-      <div className="rounded-xl border border-line bg-cream-soft/50 p-4">
-        <p className="mb-3 text-xs font-bold uppercase tracking-wide text-ink-soft">
-          Tinh chỉnh kiểu chữ & Màu cơ bản
-        </p>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <div>
-            <label className="label">Phông chữ</label>
-            <select
-              className="input"
-              value={options.subtitle.style.font}
-              onChange={(e) =>
-                patch({
-                  subtitle: {
-                    ...options.subtitle,
-                    style: { ...options.subtitle.style, font: e.target.value },
-                  },
-                })
-              }
-            >
-              {FONT_CHOICES.map((f) => (
-                <option key={f}>{f}</option>
-              ))}
-            </select>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={!burnIn}
+          onClick={() => selectBurnIn(false)}
+          className={
+            "flex flex-col justify-between gap-3 rounded-2xl border p-4 text-left transition " +
+            (!burnIn
+              ? "border-primary bg-primary-soft/70 shadow-xs ring-2 ring-primary/20"
+              : "border-line bg-surface hover:border-primary/40")
+          }
+        >
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm font-bold text-ink">Không — Chỉ xuất phụ đề rời</span>
+              <span
+                className={
+                  "rounded-full px-2 py-0.5 text-[10px] font-bold " +
+                  (!burnIn ? "bg-primary text-white" : "bg-cream-soft text-ink-soft")
+                }
+              >
+                Video sạch
+              </span>
+            </div>
+            <p className="text-xs leading-relaxed text-ink-soft">
+              Video vẫn xuất chuẩn <strong>khổ dọc 9:16 TikTok</strong> nhưng không gắn chữ lên
+              hình. Tệp <code>.srt</code> / <code>.vtt</code> / <code>.ass</code> vẫn xuất đầy đủ.
+            </p>
           </div>
-          <div>
-            <label className="label">Cỡ chữ: {options.subtitle.style.font_size}px</label>
-            <input
-              type="range"
-              min={24}
-              max={96}
-              value={options.subtitle.style.font_size}
-              className="mt-2 w-full accent-primary"
-              onChange={(e) =>
-                patch({
-                  subtitle: {
-                    ...options.subtitle,
-                    style: {
-                      ...options.subtitle.style,
-                      font_size: Number(e.target.value),
-                    },
-                  },
-                })
-              }
-            />
+          <p className="text-[11px] font-medium text-ink-soft">
+            Phù hợp khi muốn tự thêm phụ đề trong CapCut / TikTok
+          </p>
+        </button>
+      </div>
+
+      {/* Compact 9:16 layout illustration */}
+      <div className="flex flex-col items-center gap-4 rounded-2xl border border-line bg-cream-soft/60 p-4 sm:flex-row sm:items-center">
+        <div
+          aria-hidden="true"
+          className="relative flex aspect-[9/16] w-28 shrink-0 flex-col items-center justify-center overflow-hidden rounded-xl border border-slate-700 bg-gradient-to-b from-slate-800 via-slate-900 to-slate-950 shadow-inner"
+        >
+          <div className="flex aspect-video w-full items-center justify-center bg-slate-700/80 text-[9px] font-semibold tracking-wide text-slate-200">
+            VIDEO 16:9
           </div>
-          <div>
-            <label className="label">Màu chữ chính</label>
-            <input
-              type="color"
-              className="h-10 w-full cursor-pointer rounded-lg border border-line bg-surface p-1"
-              value={options.subtitle.style.text_color}
-              onChange={(e) =>
-                patch({
-                  subtitle: {
-                    ...options.subtitle,
-                    style: { ...options.subtitle.style, text_color: e.target.value },
-                  },
-                })
-              }
-            />
-          </div>
-          <div>
-            <label className="label">Màu hộp nền</label>
-            <input
-              type="color"
-              className="h-10 w-full cursor-pointer rounded-lg border border-line bg-surface p-1"
-              value={options.subtitle.style.background_color}
-              onChange={(e) =>
-                patch({
-                  subtitle: {
-                    ...options.subtitle,
-                    style: {
-                      ...options.subtitle.style,
-                      background_color: e.target.value,
-                    },
-                  },
-                })
-              }
-            />
-          </div>
-          <label className="flex cursor-pointer items-center gap-3 self-end pb-2 sm:col-span-2">
-            <input
-              type="checkbox"
-              className="h-4 w-4 accent-primary"
-              checked={options.subtitle.style.opaque_box}
-              onChange={(e) =>
-                patch({
-                  subtitle: {
-                    ...options.subtitle,
-                    style: { ...options.subtitle.style, opaque_box: e.target.checked },
-                  },
-                })
-              }
-            />
-            <span className="text-sm text-ink">Hộp nền đặc sau chữ (chế độ Cổ điển / Cinema)</span>
-          </label>
+          {burnIn ? (
+            <div className="mt-1.5 w-[94%] text-center text-[8px] font-bold leading-tight text-white [text-shadow:0_1px_2px_#000]">
+              Phụ đề Cổ điển trải rộng ngay sát dưới video
+            </div>
+          ) : (
+            <div className="mt-2 text-[8px] text-slate-400">Không gắn chữ</div>
+          )}
+        </div>
+        <div className="min-w-0 space-y-1.5 text-xs text-ink-soft">
+          <p className="font-semibold text-ink">Bố cục tự động chuẩn TikTok 9:16 (1080×1920)</p>
+          <ul className="space-y-1">
+            <li>• Video ngang (YouTube) tự chuyển sang khung dọc 9:16 nền mờ, giữ trọn hình ảnh.</li>
+            <li>• Video dọc (Shorts/Reels) giữ nguyên khung dọc gốc, không thêm viền mờ.</li>
+            <li>
+              •{" "}
+              {burnIn
+                ? "Phụ đề Cổ điển đặt ngay sát mép dưới video (cách 24px), trải rộng 94% và nằm gọn trên thanh caption TikTok."
+                : "Đang tắt gắn phụ đề cứng — chỉ xuất tệp phụ đề rời đi kèm."}
+            </li>
+          </ul>
         </div>
       </div>
     </div>

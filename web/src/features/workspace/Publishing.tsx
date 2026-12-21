@@ -28,12 +28,10 @@ export default function Publishing({
     | "setSchedParts"
     | "setSchedStyle"
     | "setTiktokCaption"
-    | "setTiktokVertical"
     | "tiktokCaption"
     | "tiktokResult"
     | "tiktokStatus"
     | "tiktokTask"
-    | "tiktokVertical"
   >;
 }) {
   const {
@@ -53,12 +51,10 @@ export default function Publishing({
     setSchedParts,
     setSchedStyle,
     setTiktokCaption,
-    setTiktokVertical,
     tiktokCaption,
     tiktokResult,
     tiktokStatus,
     tiktokTask,
-    tiktokVertical,
   } = state;
   return (
     <div className="card min-w-0">
@@ -146,15 +142,9 @@ export default function Publishing({
           </div>
 
           {resultVideo && !resultVideo.name.endsWith(".mp4") && <p>Chỉ gửi được tệp MP4.</p>}
-          <label className="flex cursor-pointer items-center gap-2 text-xs text-ink">
-            <input
-              type="checkbox"
-              checked={tiktokVertical}
-              onChange={(e) => setTiktokVertical(e.target.checked)}
-              className="h-4 w-4 rounded border-line text-primary focus:ring-primary"
-            />
-            <span>Chuyển sang khung dọc 9:16 (nền mờ cho TikTok)</span>
-          </label>
+          <p className="text-xs text-ink-soft">
+            ✓ Video luôn xuất chuẩn <strong>khổ dọc 9:16 TikTok</strong>.
+          </p>
 
           <button
             type="button"

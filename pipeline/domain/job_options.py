@@ -59,17 +59,17 @@ class SubtitleStyleConfig(Options):
     font_size: int = Field(48, gt=0)
     text_color: str = "#FFFFFF"
     background_color: str = "#000000"
-    outline_width: float = 2
+    outline_width: float = 3.5
     position_x: float = 50
-    position_y: float = 90
+    position_y: float = 70
     opaque_box: bool = False
     background_opacity: float = 0.5
     animation: Literal[
         "classic", "karaoke_pop", "hormozi_bold", "typewriter_tech", "cinema_fade", "neon_glow"
     ] = "classic"
     highlight_color: str = "#FACC15"
-    box_width_pct: float = 84
-    font_weight: Literal["auto", "normal", "bold"] = "auto"
+    box_width_pct: float = 94
+    font_weight: Literal["auto", "normal", "bold"] = "bold"
     italic: bool = False
     uppercase: bool = False
 
@@ -80,7 +80,7 @@ class SubtitleStyleConfig(Options):
 
 
 class Subtitle(Options):
-    burn_in: bool = False
+    burn_in: bool = True
     style: SubtitleStyleConfig = SubtitleStyleConfig()
 
 

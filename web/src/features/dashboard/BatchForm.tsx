@@ -125,7 +125,7 @@ export default function BatchForm({
                 htmlFor="batch-subtitle-preset"
                 className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-300"
               >
-                Hiệu ứng phụ đề động
+                Gắn phụ đề Cổ điển (khổ dọc 9:16)
               </label>
               <select
                 id="batch-subtitle-preset"

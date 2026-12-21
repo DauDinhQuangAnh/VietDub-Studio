@@ -494,11 +494,44 @@ def _build_burn_command(
     output_path: Path,
     crf: int,
     preset: str = "veryfast",
+    vertical_9x16: bool = False,
 ):
     # Chi truyen TEN file .ass (khong phai duong dan day du) - lenh nay phai
     # chay voi cwd = thu muc chua file .ass, vi filter `ass=` cua ffmpeg parse
     # dau `:` va `\` trong duong dan Windows rat loi (C:\... bi hieu nham la
     # tham so filter). Xem burn_subtitles().
+    if vertical_9x16:
+        filter_complex = (
+            "[0:v]scale=180:320:force_original_aspect_ratio=increase,"
+            "crop=180:320,boxblur=4:2,scale=1080:1920:flags=bilinear[bg];"
+            "[0:v]scale=1080:-2:force_original_aspect_ratio=decrease[fg];"
+            f"[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1,ass={ass_filename}[vout]"
+        )
+        return [
+            "ffmpeg",
+            "-y",
+            "-i",
+            str(video_path),
+            "-filter_complex",
+            filter_complex,
+            "-map",
+            "[vout]",
+            "-map",
+            "0:a:0?",
+            "-c:v",
+            "libx264",
+            "-preset",
+            preset,
+            "-crf",
+            str(crf),
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "copy",
+            "-movflags",
+            "+faststart",
+            str(output_path),
+        ]
     return [
         "ffmpeg",
         "-y",
@@ -521,15 +554,25 @@ def _build_burn_command(
 
 
 def burn_subtitles(
-    video_path: Path, ass_path: Path, output_path: Path, quality: str = "balanced"
+    video_path: Path,
+    ass_path: Path,
+    output_path: Path,
+    quality: str = "balanced",
+    vertical_9x16: bool = False,
 ) -> None:
     """Gan cung (hardsub) phu de .ass vao video - re-encode video stream bang
     libx264 voi CRF + preset toi uu toc do va `+faststart` de phat web nhanh.
+    Khi `vertical_9x16=True`, gop chuyen khung doc 1080x1920 + gan phu de trong 1 luot encode.
     """
     crf = QUALITY_CRF.get(quality, QUALITY_CRF["balanced"])
     preset = QUALITY_PRESET.get(quality, QUALITY_PRESET["balanced"])
     output_path.parent.mkdir(parents=True, exist_ok=True)
     cmd = _build_burn_command(
-        video_path.resolve(), ass_path.name, output_path.resolve(), crf, preset=preset
+        video_path.resolve(),
+        ass_path.name,
+        output_path.resolve(),
+        crf,
+        preset=preset,
+        vertical_9x16=vertical_9x16,
     )
     subprocess.run(cmd, check=True, capture_output=True, text=True, cwd=str(ass_path.parent))
