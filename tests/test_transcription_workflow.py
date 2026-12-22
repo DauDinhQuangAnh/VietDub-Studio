@@ -86,3 +86,33 @@ def test_run_invokes_on_stage_callback_in_order(tmp_path, monkeypatch):
     pipeline.run(tmp_path / "input.mp4", on_stage=stages.append)
 
     assert stages == ["extract_audio", "denoise", "transcribe", "align", "diarize", "merge"]
+
+
+def test_skips_optional_denoise_and_align_when_packages_unavailable(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(
+        "pipeline.application.transcription_workflow.extract_audio", _fake_extract_audio
+    )
+    monkeypatch.setattr(
+        "pipeline.application.transcription_workflow.DeepFilterNetDenoiser.is_available",
+        staticmethod(lambda: False),
+    )
+    monkeypatch.setattr(
+        "pipeline.application.transcription_workflow.WhisperXAligner.is_available",
+        staticmethod(lambda: False),
+    )
+    pipeline = TranscriptionPipeline(
+        config=PipelineConfig(hf_token=None),
+        work_dir=tmp_path / "work",
+        transcriber_factory=lambda: FakeTranscriber(),
+    )
+    stages: list[str] = []
+    result, detected = pipeline.run(tmp_path / "input.mp4", on_stage=stages.append)
+
+    assert detected == "vi"
+    assert len(result) == 2
+    assert "denoise" not in stages
+    assert "align_fallback_no_model" not in stages
+    assert (tmp_path / "work" / "audio_denoised.wav").read_bytes() == b"fake-raw-audio"
+    out = capsys.readouterr().out
+    assert "thất bại" not in out
+    assert "Bỏ qua khử ồn DeepFilterNet" in out

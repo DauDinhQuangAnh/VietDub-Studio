@@ -17,14 +17,22 @@ trung tam bang FFmpeg (`stereotools`) de tac vu khong bao gio bi loi.
 from __future__ import annotations
 
 import os
-import subprocess
+import threading
 import time
 from collections.abc import Callable
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
 import requests
 import soundfile as sf
+
+from pipeline.infrastructure.gpu_guard import gpu_slot
+from pipeline.infrastructure.resource_guard import (
+    cpu_heavy_slot,
+    run_cancellable_subprocess,
+    uvr_cpu_threads,
+)
 
 MODEL_FILENAME = "UVR-MDX-NET-Inst_HQ_3.onnx"
 MODEL_URLS = (
@@ -84,9 +92,76 @@ def ensure_mdx_model(model_path: Path | None = None) -> Path:
     raise RuntimeError(f"Không thể tải mô hình AI tách nhạc nền {MODEL_FILENAME}: {last_err}")
 
 
+_SESSION_CACHE_LOCK = threading.Lock()
+_SESSION_CACHE: dict[tuple[str, int, bool], tuple[object, threading.Lock]] = {}
+
+
+def clear_mdx_session_cache() -> None:
+    """Xoa cache phien ONNX trong tien trinh (dung cho test hoac giai phong RAM)."""
+    with _SESSION_CACHE_LOCK:
+        _SESSION_CACHE.clear()
+
+
+def _get_or_create_mdx_session(
+    resolved_model: Path,
+    *,
+    threads: int,
+) -> tuple[object, bool, threading.Lock]:
+    """Tai va giu cache phien ONNX UVR MDX-Net theo tien trinh worker de tranh
+    nap lai file ~64 MB va toi uu hoa do thi o moi tac vu.
+    """
+    import onnxruntime as ort
+
+    available = set(ort.get_available_providers())
+    use_cuda = "CUDAExecutionProvider" in available
+    cache_key = (str(resolved_model), int(threads), use_cuda)
+
+    with _SESSION_CACHE_LOCK:
+        cached = _SESSION_CACHE.get(cache_key)
+        if cached is not None:
+            session, run_lock = cached
+            return session, use_cuda, run_lock
+
+    sess_opts = ort.SessionOptions()
+    sess_opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+    sess_opts.intra_op_num_threads = int(threads)
+    sess_opts.inter_op_num_threads = 1
+    sess_opts.add_session_config_entry("session.intra_op.allow_spinning", "0")
+
+    providers = (
+        ["CUDAExecutionProvider", "CPUExecutionProvider"] if use_cuda else ["CPUExecutionProvider"]
+    )
+    session = ort.InferenceSession(str(resolved_model), sess_options=sess_opts, providers=providers)
+    run_lock = threading.Lock()
+
+    with _SESSION_CACHE_LOCK:
+        cached = _SESSION_CACHE.get(cache_key)
+        if cached is not None:
+            return cached[0], use_cuda, cached[1]
+        _SESSION_CACHE[cache_key] = (session, run_lock)
+        return session, use_cuda, run_lock
+
+
+@lru_cache(maxsize=8)
 def _periodic_hann(n_fft: int) -> np.ndarray:
     """Cua so Hann tuan hoan giong het torch.hann_window(n_fft, periodic=True)."""
-    return np.hanning(n_fft + 1)[:-1].astype(np.float32)
+    win = np.hanning(n_fft + 1)[:-1].astype(np.float32)
+    win.setflags(write=False)
+    return win
+
+
+@lru_cache(maxsize=16)
+def _cola_window_sum(num_frames: int, n_fft: int, hop_length: int) -> np.ndarray:
+    """Tinh truoc tong binh phuong cua so Hann (COLA) de tai su dung giua cac chunk."""
+    win = _periodic_hann(n_fft)
+    win_sq = win * win
+    out_len = (num_frames - 1) * hop_length + n_fft
+    win_sum = np.zeros(out_len, dtype=np.float32)
+    for i in range(num_frames):
+        pos = i * hop_length
+        win_sum[pos : pos + n_fft] += win_sq
+    win_sum.setflags(write=False)
+    return win_sum
 
 
 def stft_stereo(
@@ -131,13 +206,19 @@ def istft_stereo(
 
     out_len = (num_frames - 1) * hop_length + n_fft
     output = np.zeros((2, out_len), dtype=np.float32)
-    win_sum = np.zeros(out_len, dtype=np.float32)
-    win_sq = win * win
 
     for i in range(num_frames):
         pos = i * hop_length
         output[:, pos : pos + n_fft] += frames[:, i, :]
-        win_sum[pos : pos + n_fft] += win_sq
+
+    if window is None or window is _periodic_hann(n_fft):
+        win_sum = _cola_window_sum(num_frames, n_fft, hop_length)
+    else:
+        win_sum = np.zeros(out_len, dtype=np.float32)
+        win_sq = win * win
+        for i in range(num_frames):
+            pos = i * hop_length
+            win_sum[pos : pos + n_fft] += win_sq
 
     valid = win_sum > 1e-8
     output[:, valid] /= win_sum[valid]
@@ -244,12 +325,17 @@ def _separate_array_mdx(
     return np.clip(result, -1.0, 1.0)
 
 
-def _fallback_ffmpeg_vocal_suppress(source_video: Path, output_wav: Path) -> Path:
+def _fallback_ffmpeg_vocal_suppress(
+    source_video: Path,
+    output_wav: Path,
+    *,
+    cancel_check: Callable[[], bool] | None = None,
+) -> Path:
     """Du phong nhanh bang FFmpeg neu khong the tai/chay ONNX: giam manh kenh
     giua (noi dat micro nguoi noi) va giu lai nhac nen stereo 2 ben.
     """
     output_wav.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(
+    run_cancellable_subprocess(
         [
             "ffmpeg",
             "-y",
@@ -264,9 +350,8 @@ def _fallback_ffmpeg_vocal_suppress(source_video: Path, output_wav: Path) -> Pat
             "2",
             str(output_wav),
         ],
-        check=True,
-        capture_output=True,
-        text=True,
+        cancel_check=cancel_check,
+        cancel_message="Tác vụ đã bị hủy khi đang tách nhạc nền gốc.",
     )
     return output_wav
 
@@ -287,7 +372,7 @@ def extract_original_instrumental(
 
     try:
         started = time.monotonic()
-        subprocess.run(
+        run_cancellable_subprocess(
             [
                 "ffmpeg",
                 "-y",
@@ -302,39 +387,26 @@ def extract_original_instrumental(
                 "pcm_f32le",
                 str(raw_stereo),
             ],
-            check=True,
-            capture_output=True,
-            text=True,
+            cancel_check=cancel_check,
+            cancel_message="Tác vụ đã bị hủy khi đang tách nhạc nền gốc.",
         )
-
-        import onnxruntime as ort
 
         resolved_model = ensure_mdx_model(model_path)
-        sess_opts = ort.SessionOptions()
-        sess_opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-        cpu_count = os.cpu_count() or 4
-        sess_opts.intra_op_num_threads = max(2, min(8, cpu_count))
-
-        available = set(ort.get_available_providers())
-        providers = (
-            ["CUDAExecutionProvider", "CPUExecutionProvider"]
-            if "CUDAExecutionProvider" in available
-            else ["CPUExecutionProvider"]
+        session, use_cuda, run_lock = _get_or_create_mdx_session(
+            resolved_model, threads=uvr_cpu_threads()
         )
-        session = ort.InferenceSession(
-            str(resolved_model), sess_options=sess_opts, providers=providers
-        )
+        slot_ctx = gpu_slot("cuda") if use_cuda else cpu_heavy_slot(cancel_check=cancel_check)
+        with slot_ctx, run_lock:
+            audio_t, sr = sf.read(str(raw_stereo), dtype="float32", always_2d=True)
+            if audio_t.shape[1] == 1:
+                audio_t = np.repeat(audio_t, 2, axis=1)
+            audio = audio_t[:, :2].T  # (2, samples)
 
-        audio_t, sr = sf.read(str(raw_stereo), dtype="float32", always_2d=True)
-        if audio_t.shape[1] == 1:
-            audio_t = np.repeat(audio_t, 2, axis=1)
-        audio = audio_t[:, :2].T  # (2, samples)
-
-        inst = _separate_array_mdx(audio, session, cancel_check=cancel_check)
-        sf.write(str(inst_44k), inst.T, sr, subtype="PCM_16")
+            inst = _separate_array_mdx(audio, session, cancel_check=cancel_check)
+            sf.write(str(inst_44k), inst.T, sr, subtype="PCM_16")
 
         # Chuyen ve 48kHz stereo dong bo voi chuoi mastering cua audio_mixer.py
-        subprocess.run(
+        run_cancellable_subprocess(
             [
                 "ffmpeg",
                 "-y",
@@ -346,9 +418,8 @@ def extract_original_instrumental(
                 "2",
                 str(output_wav),
             ],
-            check=True,
-            capture_output=True,
-            text=True,
+            cancel_check=cancel_check,
+            cancel_message="Tác vụ đã bị hủy khi đang tách nhạc nền gốc.",
         )
         elapsed = time.monotonic() - started
         print(
@@ -363,7 +434,7 @@ def extract_original_instrumental(
             f"[bgm] Cảnh báo: không chạy được AI tách nhạc nền ({exc}) — "
             "chuyển sang bộ lọc tách nhạc nền dự phòng FFmpeg."
         )
-        return _fallback_ffmpeg_vocal_suppress(source_video, output_wav)
+        return _fallback_ffmpeg_vocal_suppress(source_video, output_wav, cancel_check=cancel_check)
     finally:
         raw_stereo.unlink(missing_ok=True)
         inst_44k.unlink(missing_ok=True)

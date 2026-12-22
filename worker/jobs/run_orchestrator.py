@@ -1,9 +1,10 @@
 import time
-from contextlib import suppress
+from contextlib import ExitStack, suppress
 from dataclasses import fields as dataclass_fields
 from pathlib import Path
 
-from pipeline.application.cached_subtitles import SubtitleStages
+from pipeline.application import dubbing_workflow as _dubbing_workflow
+from pipeline.application.cached_subtitles import SubtitleStages, recognition_key
 from pipeline.application.dubbing_workflow import DubRenderOptions, dub_and_export
 from pipeline.application.job_logger import (
     append_job_log,
@@ -11,13 +12,13 @@ from pipeline.application.job_logger import (
     stage_label_vi,
 )
 from pipeline.application.job_versioning import finalize_active_version
+from pipeline.application.media_prep import MediaPrepHandle
 from pipeline.application.pronunciation import resolve_pronunciation_glossary
 from pipeline.application.stage_cache import StageCache, atomic_write, encode, file_hash, key
 from pipeline.application.transcription_workflow import TranscriptionPipeline
 from pipeline.application.translation_workflow import translate_and_export
 from pipeline.domain.job_options import normalize_options
 from pipeline.export.subtitle_export import FORMAT_WRITERS, SubtitleStyle
-from pipeline.infrastructure.audio_mixer import BackgroundMusicOptions
 from pipeline.infrastructure.faster_whisper_transcriber import FasterWhisperTranscriber
 from pipeline.infrastructure.groq_transcriber import CloudGroqTranscriber
 from pipeline.infrastructure.media_audio import trim_media
@@ -27,6 +28,35 @@ from worker.db.database_models import Job, JobStatus
 from worker.jobs.job_repository import JobRepository
 from worker.jobs.schedule_repository import add_item
 from worker.voices.voice_repository import CustomVoiceRepository
+
+
+def resolve_stage_cache_source_key(
+    cache_root: Path,
+    input_path: str | Path,
+    source: dict | None = None,
+    *,
+    config=None,
+    options: dict | None = None,
+) -> str:
+    """Stable StageCache source key based only on media bytes and trim length.
+
+    Excludes mutable metadata such as `source.download.title` or URL tracking parameters
+    so renaming/re-encoding a title never invalidates STT, translation, TTS, or UVR caches.
+    Falls back to legacy `source-v1` only when an existing cached transcript already lives there.
+    """
+    src = source or {}
+    digest = file_hash(input_path)
+    trim = src.get("trim_seconds")
+    stable_key = key("source-v2", digest, trim)
+    if config is not None and options is not None:
+        stable_rec = recognition_key(stable_key, config, options)
+        if (cache_root / stable_rec / "transcript.json").is_file():
+            return stable_key
+        legacy_key = key("source-v1", digest, trim, src.get("download"))
+        legacy_rec = recognition_key(legacy_key, config, options)
+        if (cache_root / legacy_rec / "transcript.json").is_file():
+            return legacy_key
+    return stable_key
 
 
 def _resolve_custom_voice_ref_audio(custom_voice_id: str | None) -> Path | None:
@@ -48,36 +78,7 @@ def _build_subtitle_style(raw_style: object) -> SubtitleStyle:
     return SubtitleStyle(**filtered)
 
 
-def _build_bgm_options(options: dict, job_dir: Path | None) -> BackgroundMusicOptions | None:
-    bgm = options.get("background_music")
-    if not isinstance(bgm, dict) or not bgm.get("enabled"):
-        return None
-    stored_name = str(bgm.get("stored_name") or "").strip()
-    if not stored_name or job_dir is None:
-        return None
-    safe_path = job_dir / Path(stored_name).name
-    if not safe_path.is_file():
-        return None
-    raw_end = bgm.get("trim_end_sec")
-    trim_end = float(raw_end) if raw_end not in (None, "") else None
-    strength = str(bgm.get("ducking_strength") or "medium").strip().lower()
-    if strength not in {"light", "medium", "strong"}:
-        strength = "medium"
-    return BackgroundMusicOptions(
-        path=safe_path,
-        volume=max(0.0, min(1.0, float(bgm.get("volume", 0.22)))),
-        ducking=bool(bgm.get("ducking", True)),
-        ducking_strength=strength,
-        trim_start_sec=max(0.0, float(bgm.get("trim_start_sec") or 0.0)),
-        trim_end_sec=trim_end,
-        loop=bool(bgm.get("loop", True)),
-        insert_at_sec=max(0.0, float(bgm.get("insert_at_sec") or 0.0)),
-        fade_in_sec=max(0.0, float(bgm.get("fade_in_sec", 1.5))),
-        fade_out_sec=max(0.0, float(bgm.get("fade_out_sec", 2.5))),
-    )
-
-
-def _build_dub_options(options: dict, job_dir: Path | None = None) -> DubRenderOptions:
+def _build_dub_options(options: dict) -> DubRenderOptions:
     options = normalize_options(options)
     dubbing = options["dubbing"]
     audio = options.get("audio") or {}
@@ -106,10 +107,9 @@ def _build_dub_options(options: dict, job_dir: Path | None = None) -> DubRenderO
         ),
         custom_voice_ref_audio=_resolve_custom_voice_ref_audio(dubbing.get("custom_voice_id")),
         broadcast_mastering=broadcast_mastering,
-        background_music=_build_bgm_options(options, job_dir),
         preserve_original_music=bool(audio.get("preserve_original_music", False)),
-        original_music_volume=max(0.0, min(1.25, float(audio.get("original_music_volume", 0.95)))),
-        original_music_ducking=bool(audio.get("original_music_ducking", True)),
+        original_music_volume=max(0.0, min(1.25, float(audio.get("original_music_volume", 1.0)))),
+        original_music_ducking=bool(audio.get("original_music_ducking", False)),
     )
 
 
@@ -264,180 +264,230 @@ def run(job_id: str, options: dict | None = None, task_id=None) -> None:
             pipeline = TranscriptionPipeline(
                 config=config, work_dir=work_dir, transcriber_factory=transcriber_factory
             )
+            cache_root = job_dir / "stage_cache"
             cache = StageCache(
-                job_dir / "stage_cache",
-                key(
-                    "source-v1",
-                    file_hash(job.input_path),
-                    source.get("trim_seconds"),
-                    source.get("download"),
+                cache_root,
+                resolve_stage_cache_source_key(
+                    cache_root, job.input_path, source, config=config, options=options
                 ),
             )
             stages = SubtitleStages(
                 cache, config, options, Path(job.output_dir), Path(job.input_path).stem
             )
-            segments, detected_language = stages.transcribe(
-                lambda: pipeline.run(input_path, on_stage=on_stage)
-            )
-            append_job_log(
-                log_dir,
-                stage_state["name"],
-                f"Đã trích xuất {len(segments)} đoạn lời thoại (ngôn ngữ: {detected_language}).",
-                level="success",
-            )
-
-            out_dir = Path(job.output_dir)
-            out_dir.mkdir(parents=True, exist_ok=True)
-            stem = Path(job.input_path).stem
-            for fmt, writer in FORMAT_WRITERS.items():
-                (out_dir / f"{stem}.{fmt}").write_text(writer(segments), encoding="utf-8")
-            (out_dir / f"{stem}.source_language.txt").write_text(
-                detected_language, encoding="utf-8"
-            )
-
             dubbing = options.get("dubbing") or {}
-            if dubbing.get("enabled"):
-                dubbing.setdefault("target_language", "vi")
-                translation = options.get("translation") or {}
-                try:
-                    on_stage("translate")
-                    append_job_log(
-                        log_dir,
-                        "translate",
-                        f"Đang dịch {len(segments)} đoạn thoại "
-                        f"({detected_language} → {dubbing['target_language']})...",
+            subtitle_cfg = options.get("subtitle") or {}
+            audio_cfg = options.get("audio") or {}
+            translate_only = bool((options.get("meta") or {}).get("translate_only"))
+
+            with ExitStack() as prep_stack:
+                media_prep: MediaPrepHandle | None = None
+                if dubbing.get("enabled") and not translate_only:
+                    from pipeline.infrastructure.audio_timing import probe_video_dimensions
+
+                    src_dims = probe_video_dimensions(input_path)
+                    prebuild_vertical = bool(
+                        src_dims
+                        and src_dims[0] > src_dims[1]
+                        and not bool(subtitle_cfg.get("burn_in", False))
+                    )
+                    media_prep = prep_stack.enter_context(
+                        MediaPrepHandle(
+                            source_video=input_path,
+                            work_dir=work_dir,
+                            stage_cache=cache,
+                            preserve_original_music=bool(
+                                audio_cfg.get("preserve_original_music", False)
+                            ),
+                            prebuild_vertical_base=prebuild_vertical,
+                            cancel_check=cancelled,
+                            log_fn=lambda stage, msg, level="info": append_job_log(
+                                log_dir, stage, msg, level=level
+                            ),
+                            extract_instrumental_fn=_dubbing_workflow.extract_original_instrumental,
+                        )
                     )
 
-                    def translation_progress(
-                        done, total, engine, completed=False, *, batch=1, batches=1
-                    ):
-                        _guard_cancelled()
-                        state = "Đã dịch" if completed else "Đang dịch"
-                        label = f"{state} đợt {batch}/{batches} · {done}/{total} câu · {engine}"
-                        atomic_write(
-                            log_dir / "translation.json",
-                            encode({"label": label, "done": done, "total": total}),
-                        )
+                segments, detected_language = stages.transcribe(
+                    lambda: pipeline.run(input_path, on_stage=on_stage)
+                )
+                append_job_log(
+                    log_dir,
+                    stage_state["name"],
+                    f"Đã trích xuất {len(segments)} đoạn lời thoại "
+                    f"(ngôn ngữ: {detected_language}).",
+                    level="success",
+                )
+
+                out_dir = Path(job.output_dir)
+                out_dir.mkdir(parents=True, exist_ok=True)
+                stem = Path(job.input_path).stem
+                export_subtitles = (
+                    bool(subtitle_cfg.get("burn_in", False))
+                    or not bool(dubbing.get("enabled", True))
+                    or translate_only
+                )
+                if export_subtitles:
+                    for fmt, writer in FORMAT_WRITERS.items():
+                        (out_dir / f"{stem}.{fmt}").write_text(writer(segments), encoding="utf-8")
+                    (out_dir / f"{stem}.source_language.txt").write_text(
+                        detected_language, encoding="utf-8"
+                    )
+
+                if dubbing.get("enabled"):
+                    dubbing.setdefault("target_language", "vi")
+                    translation = options.get("translation") or {}
+                    try:
+                        on_stage("translate")
                         append_job_log(
-                            log_dir, "translate", label, level="success" if completed else "info"
+                            log_dir,
+                            "translate",
+                            f"Đang dịch {len(segments)} đoạn thoại "
+                            f"({detected_language} → {dubbing['target_language']})...",
                         )
 
-                    translated = stages.translate(
-                        segments,
-                        detected_language,
-                        run=lambda identity: translate_and_export(
+                        def translation_progress(
+                            done, total, engine, completed=False, *, batch=1, batches=1
+                        ):
+                            _guard_cancelled()
+                            state = "Đã dịch" if completed else "Đang dịch"
+                            label = f"{state} đợt {batch}/{batches} · {done}/{total} câu · {engine}"
+                            atomic_write(
+                                log_dir / "translation.json",
+                                encode({"label": label, "done": done, "total": total}),
+                            )
+                            append_job_log(
+                                log_dir,
+                                "translate",
+                                label,
+                                level="success" if completed else "info",
+                            )
+
+                        translated = stages.translate(
                             segments,
                             detected_language,
-                            dubbing["target_language"],
-                            config.device,
-                            out_dir,
-                            stem,
-                            cache=cache,
-                            identity=identity,
-                            on_progress=translation_progress,
-                            glossary_text=translation.get("glossary", ""),
-                            max_chars_per_line=int(translation.get("max_chars_per_line", 42)),
-                            max_lines=int(translation.get("max_lines", 2)),
-                        ),
-                    )
-                    append_job_log(
-                        log_dir,
-                        "translate",
-                        f"Đã dịch và xuất phụ đề {len(translated)} đoạn thoại "
-                        f"sang '{dubbing['target_language']}'.",
-                        level="success",
-                    )
-
-                    if not options["meta"].get("translate_only"):
-                        on_stage("dub")
-                        dub_opts = _build_dub_options(options, job_dir=job_dir)
-                        hardsub_desc = (
-                            f"Bật ({dub_opts.subtitle_style.animation})"
-                            if dub_opts.burn_subtitles
-                            else "Tắt"
+                            write_files=export_subtitles,
+                            run=lambda identity: translate_and_export(
+                                segments,
+                                detected_language,
+                                dubbing["target_language"],
+                                config.device,
+                                out_dir,
+                                stem,
+                                cache=cache,
+                                identity=identity,
+                                on_progress=translation_progress,
+                                glossary_text=translation.get("glossary", ""),
+                                max_chars_per_line=int(translation.get("max_chars_per_line", 42)),
+                                max_lines=int(translation.get("max_lines", 2)),
+                                export_files=export_subtitles,
+                            ),
                         )
-                        orig_bgm_pct = int(round(dub_opts.original_music_volume * 100))
-                        bgm_desc = (
-                            f"Bật ({dub_opts.background_music.path.name})"
-                            if dub_opts.background_music is not None
-                            else (
+                        done_msg = (
+                            f"Đã dịch và xuất phụ đề {len(translated)} đoạn thoại "
+                            f"sang '{dubbing['target_language']}'."
+                            if export_subtitles
+                            else f"Đã dịch {len(translated)} đoạn thoại sang "
+                            f"'{dubbing['target_language']}' (không xuất tệp phụ đề)."
+                        )
+                        append_job_log(
+                            log_dir,
+                            "translate",
+                            done_msg,
+                            level="success",
+                        )
+
+                        if not translate_only:
+                            on_stage("dub")
+                            dub_opts = _build_dub_options(options)
+                            hardsub_desc = (
+                                f"Bật ({dub_opts.subtitle_style.animation})"
+                                if dub_opts.burn_subtitles
+                                else "Tắt"
+                            )
+                            orig_bgm_pct = int(round(dub_opts.original_music_volume * 100))
+                            bgm_desc = (
                                 f"Giữ nhạc nền gốc AI ({orig_bgm_pct}%)"
                                 if dub_opts.preserve_original_music
                                 else "Tắt"
                             )
-                        )
-                        append_job_log(
-                            log_dir,
-                            "dub",
-                            f"Cấu hình lồng tiếng: giọng={dub_opts.voice or 'mặc định'}, "
-                            f"hardsub={hardsub_desc}, nhạc nền={bgm_desc}, "
-                            f"mastering={'Bật' if dub_opts.broadcast_mastering else 'Tắt'}.",
-                        )
-                        dubbed_video = dub_and_export(
-                            segments=translated,
-                            target_language=dubbing["target_language"],
-                            source_video=input_path,
-                            work_dir=work_dir,
-                            out_dir=out_dir,
-                            stem=stem,
-                            options=dub_opts,
-                            stage_cache=cache,
-                            cancel_check=cancelled,
-                            on_bgm_stage=lambda: on_stage("bgm"),
-                        )
-                        _guard_cancelled()
-                        if dubbed_video.is_file():
-                            out_mb = dubbed_video.stat().st_size / (1024 * 1024)
                             append_job_log(
                                 log_dir,
                                 "dub",
-                                f"Đã xuất tệp kết quả: {dubbed_video.name} ({out_mb:.1f} MB).",
-                                level="success",
+                                f"Cấu hình lồng tiếng: giọng={dub_opts.voice or 'mặc định'}, "
+                                f"hardsub={hardsub_desc}, nhạc nền={bgm_desc}, "
+                                f"mastering={'Bật' if dub_opts.broadcast_mastering else 'Tắt'}.",
+                            )
+                            dubbed_video = dub_and_export(
+                                segments=translated,
+                                target_language=dubbing["target_language"],
+                                source_video=input_path,
+                                work_dir=work_dir,
+                                out_dir=out_dir,
+                                stem=stem,
+                                options=dub_opts,
+                                stage_cache=cache,
+                                cancel_check=cancelled,
+                                on_bgm_stage=lambda: on_stage("bgm"),
+                                media_prep=media_prep,
+                            )
+                            _guard_cancelled()
+                            if dubbed_video.is_file():
+                                out_mb = dubbed_video.stat().st_size / (1024 * 1024)
+                                append_job_log(
+                                    log_dir,
+                                    "dub",
+                                    f"Đã xuất tệp kết quả: {dubbed_video.name} ({out_mb:.1f} MB).",
+                                    level="success",
+                                )
+
+                            else:
+                                raise RuntimeError("Không có tệp video đầu ra.")
+                            from pipeline.infrastructure.audio_timing import probe_video_dimensions
+
+                            if not probe_video_dimensions(dubbed_video):
+                                raise RuntimeError("Tệp video không hợp lệ.")
+                    except _JobCancelledError:
+                        raise
+                    except Exception as exc:
+                        raise RuntimeError(f"Lỗi dịch hoặc lồng tiếng: {exc}") from exc
+
+                    tk = options.get("tiktok") or {}
+                    if tk.get("auto_publish") and not translate_only:
+                        _guard_cancelled()
+                        try:
+                            from datetime import UTC, datetime
+
+                            from pipeline.application.schedule_manager import create_schedule
+                            from pipeline.infrastructure.tiktok_publisher import (
+                                generate_tiktok_caption,
                             )
 
-                        else:
-                            raise RuntimeError("Không có tệp video đầu ra.")
-                        from pipeline.infrastructure.audio_timing import probe_video_dimensions
-
-                        if not probe_video_dimensions(dubbed_video):
-                            raise RuntimeError("Tệp video không hợp lệ.")
-                except _JobCancelledError:
-                    raise
-                except Exception as exc:
-                    raise RuntimeError(f"Lỗi dịch hoặc lồng tiếng: {exc}") from exc
-
-                tk = options.get("tiktok") or {}
-                if tk.get("auto_publish") and not options["meta"].get("translate_only"):
-                    _guard_cancelled()
-                    try:
-                        from datetime import UTC, datetime
-
-                        from pipeline.application.schedule_manager import create_schedule
-                        from pipeline.infrastructure.tiktok_publisher import generate_tiktok_caption
-
-                        if (
-                            tk.get("mode", "inbox") != "inbox"
-                            or tk.get("privacy_level", "SELF_ONLY") != "SELF_ONLY"
-                        ):
-                            raise ValueError("Hãy xác nhận lại chế độ hộp thư.")
-                        caption = tk.get("title") or generate_tiktok_caption(
-                            "\n".join(seg.text for seg in translated), fallback_title=stem
-                        )
-                        pending = create_schedule(
-                            dubbed_video,
-                            datetime.now(UTC),
-                            caption=caption,
-                            job_id=job_id,
-                            kind="auto",
-                            persist=False,
-                            version=(options.get("meta") or {}).get("version", 1),
-                            convert_vertical=bool(tk.get("convert_vertical")),
-                        )
-                        append_job_log(log_dir, "tiktok", "Đã xếp lịch gửi hộp thư.")
-                    except Exception as exc:
-                        append_job_log(
-                            log_dir, "tiktok", f"Chưa gửi được vào hộp thư: {exc}", level="error"
-                        )
+                            if (
+                                tk.get("mode", "inbox") != "inbox"
+                                or tk.get("privacy_level", "SELF_ONLY") != "SELF_ONLY"
+                            ):
+                                raise ValueError("Hãy xác nhận lại chế độ hộp thư.")
+                            caption = tk.get("title") or generate_tiktok_caption(
+                                "\n".join(seg.text for seg in translated), fallback_title=stem
+                            )
+                            pending = create_schedule(
+                                dubbed_video,
+                                datetime.now(UTC),
+                                caption=caption,
+                                job_id=job_id,
+                                kind="auto",
+                                persist=False,
+                                version=(options.get("meta") or {}).get("version", 1),
+                                convert_vertical=bool(tk.get("convert_vertical")),
+                            )
+                            append_job_log(log_dir, "tiktok", "Đã xếp lịch gửi hộp thư.")
+                        except Exception as exc:
+                            append_job_log(
+                                log_dir,
+                                "tiktok",
+                                f"Chưa gửi được vào hộp thư: {exc}",
+                                level="error",
+                            )
 
             _guard_cancelled()
             total_elapsed = time.monotonic() - job_started_at

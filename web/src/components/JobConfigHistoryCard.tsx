@@ -317,7 +317,7 @@ export default function JobConfigHistoryCard({
                   </span>
                 ) : (
                   <span className="inline-block whitespace-nowrap rounded-full bg-cream-dark px-2.5 py-0.5 text-[11px] text-ink-soft">
-                    Không · Phụ đề rời
+                    Không · Bỏ qua phụ đề
                   </span>
                 )}
               </dd>
@@ -363,20 +363,16 @@ export default function JobConfigHistoryCard({
               </p>
             </div>
             <div className="min-w-0 rounded-lg bg-surface p-3 ring-1 ring-line/70">
-              <p className="text-[11px] text-ink-soft">Nhạc nền (BGM)</p>
+              <p className="text-[11px] text-ink-soft">Nhạc nền gốc AI</p>
               <p className="mt-0.5 truncate font-semibold text-ink">
-                {opts.background_music?.enabled
-                  ? `🎵 ${opts.background_music.filename || "Đã chèn"} (${Math.round((opts.background_music.volume ?? 0.22) * 100)}%)`
-                  : opts.audio?.preserve_original_music
-                    ? `🎼 Giữ nhạc nền gốc AI (${Math.round((opts.audio.original_music_volume ?? 0.95) * 100)}%)`
-                    : "Tắt"}
+                {opts.audio?.preserve_original_music
+                  ? `🎼 Giữ nhạc nền gốc AI (${Math.round((opts.audio.original_music_volume ?? 1.0) * 100)}%)`
+                  : "Tắt"}
               </p>
               <p className="mt-0.5 text-[11px] text-ink-soft">
-                {opts.background_music?.enabled
-                  ? `${opts.background_music.ducking ? `✓ Tự giảm khi nói (${opts.background_music.ducking_strength})` : "Không ducking"} · Cắt ${opts.background_music.trim_start_sec ?? 0}s→${opts.background_music.trim_end_sec != null ? `${opts.background_music.trim_end_sec}s` : "hết"}`
-                  : opts.audio?.preserve_original_music
-                    ? `✓ Tách lời gốc UVR MDX-Net · ${(opts.audio.original_music_ducking ?? true) ? "Auto-Ducking" : "Không ducking"}`
-                    : "Có thể bật ở bước Âm thanh khi tạo v2"}
+                {opts.audio?.preserve_original_music
+                  ? `✓ Tách lời gốc UVR MDX-Net · ${(opts.audio.original_music_ducking ?? false) ? "Auto-Ducking" : "Đồng điệu đều với giọng"}`
+                  : "Có thể bật ở bước Âm thanh khi tạo v2"}
               </p>
             </div>
             <div className="rounded-lg bg-surface p-3 ring-1 ring-line/70">
@@ -465,7 +461,7 @@ export default function JobConfigHistoryCard({
                         <span className="text-[11px] text-ink-soft">
                           {voiceDisplayName(s.voice, s.custom_voice_id)} (
                           {pitchLabel(s.voice, s.pitch_hz)}) ·{" "}
-                          {s.burn_in ? "Phụ đề Cổ điển (9:16)" : "Phụ đề rời (9:16)"}
+                          {s.burn_in ? "Phụ đề Cổ điển (9:16)" : "Không phụ đề (9:16)"}
                         </span>
                       )}
                       {ver.is_latest && (

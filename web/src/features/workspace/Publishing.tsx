@@ -11,6 +11,7 @@ export default function Publishing({
   state: Pick<
     WorkspaceState,
     | "cancelSchedule"
+    | "captionSafety"
     | "viewingVersion"
     | "createSchedule"
     | "generateCaption"
@@ -35,6 +36,7 @@ export default function Publishing({
   >;
 }) {
   const {
+    captionSafety,
     createSchedule,
     generateCaption,
     isPublishingTikTok,
@@ -121,8 +123,26 @@ export default function Publishing({
       ) : (
         <div className="mt-3 space-y-3">
           <div>
-            <div className="mb-1 flex items-center justify-between">
-              <label className="text-xs font-semibold text-ink-soft">Caption & Hashtag</label>
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <label className="text-xs font-semibold text-ink-soft">Caption & Hashtag</label>
+                {(() => {
+                  const tagCount = (tiktokCaption.match(/#[^\s#]+/g) ?? []).length;
+                  if (!tagCount) return null;
+                  return (
+                    <span
+                      className={
+                        "rounded-full px-1.5 py-0.5 text-[10px] font-semibold " +
+                        (tagCount > 5
+                          ? "bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300"
+                          : "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300")
+                      }
+                    >
+                      {tagCount}/5 hashtag
+                    </span>
+                  );
+                })()}
+              </div>
               <button
                 type="button"
                 disabled={generateCaption.isPending || !resultVideo}
@@ -133,12 +153,33 @@ export default function Publishing({
               </button>
             </div>
             <textarea
-              rows={3}
+              rows={4}
               value={tiktokCaption}
               onChange={(e) => setTiktokCaption(e.target.value)}
-              placeholder="Để trống AI sẽ tự tạo caption + hashtag từ phụ đề tiếng Việt..."
+              placeholder="Để trống AI sẽ tự viết hook chuẩn nội dung + đúng 5 hashtag xu hướng TikTok..."
               className="input text-base sm:text-xs"
             />
+            {captionSafety && captionSafety.warnings.length > 0 && (
+              <div
+                className={
+                  "mt-2 rounded-lg border p-2 text-[11px] leading-relaxed " +
+                  (captionSafety.level === "high_risk"
+                    ? "border-rose-300 bg-rose-50 text-rose-900 dark:border-rose-500/40 dark:bg-rose-500/15 dark:text-rose-200"
+                    : "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-200")
+                }
+              >
+                <p className="font-semibold">
+                  {captionSafety.level === "high_risk"
+                    ? "⚠️ Cảnh báo chính sách TikTok (rủi ro cao):"
+                    : "⚠️ Lưu ý an toàn TikTok:"}
+                </p>
+                <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                  {captionSafety.warnings.map((w) => (
+                    <li key={w.code}>{w.message}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </div>
 
           {resultVideo && !resultVideo.name.endsWith(".mp4") && <p>Chỉ gửi được tệp MP4.</p>}

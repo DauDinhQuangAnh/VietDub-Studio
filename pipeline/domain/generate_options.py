@@ -35,7 +35,6 @@ def render():
                 "execution_mode",
                 "prefer_quality",
                 "meta",
-                "background_music",
                 "schema_version",
                 "tiktok",
                 "pronunciation_domains",
@@ -50,8 +49,6 @@ def render():
                 "font_weight",
                 "italic",
                 "uppercase",
-                "filename",
-                "stored_name",
             }
             t = ts_type(field)
             if key in ("input_mode", "download") or name == "Meta":

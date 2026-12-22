@@ -37,6 +37,13 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from pipeline.domain.local_voices import (
+    is_local_voice,
+    local_voice_engine,
+    local_voice_options,
+    local_voice_styles,
+    normalize_local_voice_id,
+)
 from pipeline.domain.voice_profiles import HTX_CLEAR_SOURCE_PITCH, HTX_CLEAR_VOICE
 from pipeline.infrastructure.audio_mixer import FINAL_LIMITER, preset_voice_filter
 from pipeline.infrastructure.audio_timing import adjust_neutral_voice
@@ -106,6 +113,7 @@ VOICE_OPTIONS: dict[str, dict[str, str]] = {
     "vi": {
         "NamMinh (nam)": "vi-VN-NamMinhNeural",
         "HTX 250 Hz Clear": HTX_CLEAR_VOICE,
+        **local_voice_options(),
         "NamMinh — Podcast Trầm Ấm (nam)": "vi-preset:podcast",
         "NamMinh — Review Công Nghệ TikTok (nam)": "vi-preset:tiktok_review",
         "NamMinh — Kể Chuyện / Tài Liệu (nam)": "vi-preset:storyteller",
@@ -147,18 +155,19 @@ def default_voice(language: str) -> str:
 
 
 def edge_voice_for(voice: str | None, language: str) -> str:
-    """Giong Edge cho `voice`. Giong `gemini:*` chi Gemini doc duoc: khi phai roi sang Edge
-    (Gemini het quota/loi) dung giong nam mac dinh cua ngon ngu (vi -> NamMinh), khong truyen
-    nguyen ten `gemini:Fenrir` cho Edge (truoc day bao `Invalid voice` roi roi thang xuong gTTS)."""
-    if not voice or voice.startswith("gemini:"):
+    """Giong Edge cho `voice`. Giong `gemini:*` hoac `local:*` khong chay tren Edge: khi phai
+    roi sang Edge dung giong nam mac dinh cua ngon ngu (vi -> NamMinh)."""
+    normalized = normalize_local_voice_id(voice)
+    if not normalized or normalized.startswith("gemini:") or is_local_voice(normalized):
         return default_voice(language)
-    return voice
+    return normalized
 
 
 # Tag phong cach cho tung giong (hien o UI de nguoi dung chon theo muc dich).
 # Giong khong co trong dict nay hien tag chung "Đa dụng".
 VOICE_STYLES: dict[str, str] = {
     HTX_CLEAR_VOICE: "Giọng sáng, rõ chữ, giảm âm trầm. Một giọng cho cả video.",
+    **local_voice_styles(),
     "vi-VN-NamMinhNeural": "Tin tức, công nghệ, chuẩn",
     "vi-preset:podcast": "Podcast trầm ấm, trò chuyện sâu",
     "vi-preset:tiktok_review": "Review công nghệ TikTok, nhanh & cuốn",
@@ -202,6 +211,7 @@ def voice_catalog(language: str) -> list[dict]:
             (voice_id.startswith(prefix) and "Multilingual" not in voice_id)
             or voice_id.startswith("vi-preset:")
             or voice_id.startswith("gemini:")
+            or is_local_voice(voice_id)
         )
         catalog.append(
             {
@@ -328,6 +338,7 @@ def synthesize_sample_with_engine(
     """Return MP3 and actual engine. An explicit preview must never silently switch voices."""
     import tempfile
 
+    voice = normalize_local_voice_id(voice) or voice
     if voice == HTX_CLEAR_VOICE:
         if language != "vi" or engine == "gemini":
             raise ValueError("HTX Clear dùng gTTS tiếng Việt.")
@@ -336,6 +347,26 @@ def synthesize_sample_with_engine(
     text = text or SAMPLE_SENTENCES.get(language, SAMPLE_SENTENCES["en"])
     with tempfile.TemporaryDirectory() as folder:
         tmp_wav = Path(folder) / "sample.wav"
+        if is_local_voice(voice):
+            local_engine = local_voice_engine(voice)
+            if language != "vi" or engine not in {"auto", local_engine}:
+                raise ValueError("Giọng offline chỉ hỗ trợ nghe thử trực tiếp bằng tiếng Việt.")
+            from pipeline.infrastructure.local_vi_tts import LocalViTTSSynthesizer
+
+            with LocalViTTSSynthesizer(
+                voice=voice,
+                language=language,
+                rate_percent=rate_percent,
+                pitch_hz=pitch_hz,
+            ) as local_tts:
+                local_tts.synthesize(text, tmp_wav)
+            sample_filter = voice_filter
+            if rate_percent:
+                tempo = max(0.5, min(2.0, 1.0 + rate_percent * 0.01))
+                tempo_filter = f"atempo={tempo:.3f}"
+                sample_filter = f"{tempo_filter},{sample_filter}" if sample_filter else tempo_filter
+            return _wav_to_mp3_bytes(tmp_wav, sample_filter), local_engine or "local"
+
         if engine == "gemini" or (engine == "auto" and voice.startswith("gemini:")):
             try:
                 from pipeline.infrastructure.gemini_tts import (

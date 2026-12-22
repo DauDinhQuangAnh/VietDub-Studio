@@ -1,6 +1,14 @@
 import Spinner from "../../components/Spinner";
 
-import { HTX_CLEAR, pitchLabel, languageName, RENDER_QUALITY_CHOICES } from "../../lib/job_options";
+import {
+  formatEngineLabel,
+  HTX_CLEAR,
+  isLocalVoice,
+  languageName,
+  localVoiceEngine,
+  pitchLabel,
+  RENDER_QUALITY_CHOICES,
+} from "../../lib/job_options";
 
 import type { CreationState } from "./useCreation";
 
@@ -9,7 +17,6 @@ export default function ReviewStep({
 }: {
   state: Pick<
     CreationState,
-    | "bgmFile"
     | "canSubmit"
     | "createJob"
     | "newPresetDesc"
@@ -30,7 +37,6 @@ export default function ReviewStep({
   >;
 }) {
   const {
-    bgmFile,
     canSubmit,
     createJob,
     newPresetDesc,
@@ -59,8 +65,8 @@ export default function ReviewStep({
           </p>
           <p className="text-xs text-ink-soft">
             {options.execution_mode === "GPU_LOCAL"
-              ? "Faster-Whisper CUDA · Pyannote · Edge-TTS"
-              : "Groq Whisper Large-v3 · Gemini · Edge-TTS"}
+              ? `Faster-Whisper CUDA · Pyannote · ${isLocalVoice(options.dubbing.voice) ? formatEngineLabel(localVoiceEngine(options.dubbing.voice)) : "TTS"}`
+              : `Groq Whisper Large-v3 · Gemini · ${isLocalVoice(options.dubbing.voice) ? formatEngineLabel(localVoiceEngine(options.dubbing.voice)) : "TTS"}`}
           </p>
         </ReviewCard>
         <ReviewCard title="TỆP NGUỒN">
@@ -85,8 +91,14 @@ export default function ReviewStep({
           </p>
           <p className="text-xs text-ink-soft">
             Tốc độ {options.dubbing.rate_percent >= 0 ? "+" : ""}
-            {options.dubbing.rate_percent}% · Cao độ {pitchLabel(options.dubbing.voice, options.dubbing.pitch_hz)}
-            {options.dubbing.voice !== HTX_CLEAR && options.dubbing.prefer_quality && !options.dubbing.voice?.startsWith("gemini:") &&
+            {options.dubbing.rate_percent}%
+            {isLocalVoice(options.dubbing.voice)
+              ? ` · ${formatEngineLabel(localVoiceEngine(options.dubbing.voice))}`
+              : ` · Cao độ ${pitchLabel(options.dubbing.voice, options.dubbing.pitch_hz)}`}
+            {options.dubbing.voice !== HTX_CLEAR &&
+              !isLocalVoice(options.dubbing.voice) &&
+              options.dubbing.prefer_quality &&
+              !options.dubbing.voice?.startsWith("gemini:") &&
               " · Ưu tiên Gemini khi Edge lỗi trên video dài"}
           </p>
         </ReviewCard>
@@ -94,34 +106,24 @@ export default function ReviewStep({
           <p className="font-medium">
             {options.subtitle.burn_in
               ? "Có — Gắn phụ đề Cổ điển (khổ dọc 9:16)"
-              : "Không — Chỉ xuất phụ đề rời (khổ dọc 9:16)"}
+              : "Không — Bỏ qua phụ đề (khổ dọc 9:16)"}
           </p>
           <p className="text-xs text-ink-soft">
             {options.subtitle.burn_in
               ? "Be Vietnam Pro đậm · trải rộng 94% · đặt ngay sát dưới video"
-              : "Video khổ dọc 9:16 sạch chữ, kèm tệp .srt/.vtt/.ass"}
+              : "Không gắn chữ và không xuất tệp phụ đề, chỉ xuất video 9:16"}
           </p>
         </ReviewCard>
         <ReviewCard title="ÂM THANH VÀ TỆP XUẤT">
           <p className="font-medium">
             Gốc {Math.round(options.audio.original_volume * 100)}% / Giọng{" "}
             {Math.round(options.audio.dub_volume * 100)}%
-            {options.background_music?.enabled && (bgmFile || options.background_music.stored_name)
-              ? ` · 🎵 Nhạc nền ${Math.round(options.background_music.volume * 100)}%`
-              : ""}
           </p>
           <p className="text-xs text-ink-soft">
             {(options.audio.broadcast_mastering ?? true) ? "Broadcast -14 LUFS · " : ""}
             {options.audio.ducking ? "Tự giảm âm nền · " : ""}
-            {options.audio.preserve_original_music &&
-            !(
-              options.background_music?.enabled &&
-              (bgmFile || options.background_music.stored_name)
-            )
-              ? `Giữ nhạc nền gốc AI (${Math.round((options.audio.original_music_volume ?? 0.95) * 100)}%) · `
-              : ""}
-            {options.background_music?.enabled && (bgmFile || options.background_music.stored_name)
-              ? `Nhạc: ${bgmFile?.name ?? options.background_music.filename} (${options.background_music.ducking ? "Auto-Ducking" : "Không ducking"}) · `
+            {options.audio.preserve_original_music
+              ? `Giữ nhạc nền gốc AI (${Math.round((options.audio.original_music_volume ?? 1.0) * 100)}%) · `
               : ""}
             {options.output.format.toUpperCase()} ·{" "}
             {RENDER_QUALITY_CHOICES.find((quality) => quality.value === options.output.quality)

@@ -23,7 +23,6 @@ export function useCreation() {
   const [, setMaxStepReached] = useState(0);
   const [options, setOptions] = useState<JobOptions>(defaultOptions());
   const [file, setFile] = useState<File | null>(null);
-  const [bgmFile, setBgmFile] = useState<File | null>(null);
   const [sourceMode, setSourceMode] = useState<SourceMode>("upload");
   const [videoUrl, setVideoUrl] = useState("");
   const [videoMetadata, setVideoMetadata] = useState<VideoMetadata | null>(null);
@@ -116,25 +115,10 @@ export function useCreation() {
         videoMetadata,
         videoUrl,
         selectedQuality,
-        bgmFile,
       );
-      const bgmCfg = optionsToSubmit.background_music!;
       // Neu dang chinh cau hinh tu 1 tac vu cu (va khong thay bang tep local moi),
       // goi endpoint /recreate de giu nguyen chuoi lich su phien ban + dung lai tep goc.
       if (fromJobId && !(sourceMode === "upload" && file)) {
-        if (bgmCfg.enabled && bgmFile) {
-          const bgmForm = new FormData();
-          bgmForm.append("bgm_file", bgmFile);
-          const uploaded = await api.postForm<{ stored_name: string; filename: string }>(
-            `/api/jobs/${fromJobId}/bgm`,
-            bgmForm,
-          );
-          optionsToSubmit.background_music = {
-            ...bgmCfg,
-            stored_name: uploaded.stored_name,
-            filename: uploaded.filename,
-          };
-        }
         return api.post<JobOut>(`/api/jobs/${fromJobId}/recreate`, {
           options: optionsToSubmit,
         });
@@ -149,7 +133,6 @@ export function useCreation() {
       const form = new FormData();
       form.append("options", JSON.stringify(optionsToSubmit));
       if (sourceMode === "upload" && file) form.append("file", file);
-      if (bgmCfg.enabled && bgmFile) form.append("bgm_file", bgmFile);
       return api.postForm<JobOut>("/api/jobs", form);
     },
     onSuccess: (job) => {
@@ -293,10 +276,6 @@ export function useCreation() {
         ...defaults.audio,
         ...(p.audio ?? {}),
       },
-      background_music: {
-        ...defaults.background_music!,
-        ...(p.background_music ?? {}),
-      },
       output: {
         ...defaults.output,
         ...(p.output ?? {}),
@@ -363,16 +342,13 @@ export function useCreation() {
     if (key === "audio") {
       patch({
         audio: defaults.audio,
-        background_music: defaults.background_music,
         output: defaults.output,
       });
-      setBgmFile(null);
       return;
     }
 
     setOptions(defaults);
     setFile(null);
-    setBgmFile(null);
     setSourceMode("upload");
     setVideoUrl("");
     setVideoMetadata(null);
@@ -387,7 +363,6 @@ export function useCreation() {
     analyzeSource,
     applySavedPreset,
     audioRef,
-    bgmFile,
     canAdvanceFromStep,
     canSubmit,
     createJob,
@@ -410,7 +385,6 @@ export function useCreation() {
     savedPresets,
     selectedQuality,
     selectedVoice,
-    setBgmFile,
     setFile,
     setMaxStepReached,
     setNewPresetDesc,

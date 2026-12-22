@@ -27,7 +27,7 @@ export function useDashboard() {
   // Channel Batch Builder state
   const [batchText, setBatchText] = useState("");
   const [batchPresetId, setBatchPresetId] = useState<BatchChannelPresetId>("htx_tech_review");
-  const [batchSubtitle, setBatchSubtitle] = useState<BatchSubtitleOption>("classic");
+  const [batchSubtitle, setBatchSubtitle] = useState<BatchSubtitleOption>("none");
   const [batchAutoTikTok, setBatchAutoTikTok] = useState(false);
   const [batchResult, setBatchResult] = useState<BatchCreateJobsOut | null>(null);
   const [batchError, setBatchError] = useState<string | null>(null);

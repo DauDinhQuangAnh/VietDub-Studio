@@ -28,20 +28,10 @@ export function buildOptions(
   videoMetadata: VideoMetadata | null,
   videoUrl: string,
   selectedQuality: string,
-  bgmFile: File | null,
 ) {
-  const bgmCfg = options.background_music
-    ? { ...options.background_music }
-    : defaultOptions().background_music!;
-  const hasBgmSource = Boolean(bgmFile || bgmCfg.stored_name);
-  if (bgmCfg.enabled && !hasBgmSource) {
-    bgmCfg.enabled = false;
-  }
-
   const classicStyle = defaultOptions().subtitle.style;
   const optionsToSubmit: JobOptions = {
     ...options,
-    background_music: bgmCfg,
     // Giao dien chi con giong co san: cau hinh cu co giong nhan ban cung doc bang giong dang chon.
     dubbing: { ...options.dubbing, custom_voice_id: null },
     subtitle: {
@@ -96,10 +86,6 @@ export function hydrateOptions(loaded: JobOptions) {
     audio: {
       ...defaults.audio,
       ...(loaded.audio ?? {}),
-    },
-    background_music: {
-      ...defaults.background_music!,
-      ...(loaded.background_music ?? {}),
     },
     output: {
       ...defaults.output,

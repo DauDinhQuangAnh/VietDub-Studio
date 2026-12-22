@@ -6,6 +6,7 @@ __pycache__
 .ruff_cache
 web/node_modules
 storage
+TEST_ENV
 feasibility/samples
 feasibility/results
 *.mp4

@@ -404,7 +404,10 @@ def test_01_02_03_required_outputs(client, monkeypatch, enabled, fault):
 
     monkeypatch.setattr(tasks, "translate_and_export", translate)
     monkeypatch.setattr(tasks, "dub_and_export", lambda **kw: kw["out_dir"] / "missing.mp4")
-    options = {"dubbing": {"enabled": enabled, "target_language": "vi"}}
+    options = {
+        "dubbing": {"enabled": enabled, "target_language": "vi"},
+        "subtitle": {"burn_in": True},
+    }
     if fault:
         with pytest.raises(RuntimeError):
             tasks.run(jid, options)
@@ -454,7 +457,9 @@ def test_18_19_legacy_and_preview(client, monkeypatch):
 
     opts = _safe_options({"subtitle": {"style": {"animation": "pop_scale"}}})
     dub = _build_dub_options(opts)
-    assert dub.original_music_volume == 0.95
+    assert dub.original_volume == 0.1
+    assert dub.original_music_volume == 1.0
+    assert dub.burn_subtitles is False
     assert dub.subtitle_style.animation == "karaoke_pop"
     assert opts["tiktok"]["mode"] == "inbox"
     monkeypatch.setattr(
@@ -716,6 +721,68 @@ def test_21_legacy_hook_config_and_files_remain_backward_compatible(client):
     assert cfg_resp.status_code == 200, cfg_resp.text
 
 
+def test_22_no_subtitle_burn_skips_all_subtitle_file_exports(client, monkeypatch):
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from pipeline.application import dubbing_workflow as dub
+    from pipeline.domain.subtitle_types import SubtitleSegment
+    from pipeline.infrastructure import audio_timing
+    from worker.jobs import run_orchestrator as tasks
+
+    seg = [SubtitleSegment(0.0, 1.2, "Xin chào")]
+    burn_called = []
+
+    monkeypatch.setattr(tasks.PipelineConfig, "from_env", lambda: SimpleNamespace(device="cpu"))
+    monkeypatch.setattr(tasks.TranscriptionPipeline, "run", lambda *a, **kw: (seg, "en"))
+    monkeypatch.setattr(tasks, "translate_and_export", lambda *a, **kw: seg)
+    monkeypatch.setattr(dub, "extract_dynamic_pronunciations", lambda *a, **k: {})
+    monkeypatch.setattr(
+        dub,
+        "synthesize_pass",
+        lambda *a, **kw: ([(0, kw["segments"][0], Path("mock"))], True),
+    )
+    monkeypatch.setattr(dub, "_total_duration", lambda *a: 2.0)
+    monkeypatch.setattr(
+        dub,
+        "_plan_and_fit_clips_with_adaptive_pacing",
+        lambda *a, **kw: ([], dub.plan_adaptive_pacing([1], [0], 2)),
+    )
+    monkeypatch.setattr(dub, "build_dub_track", _write_test_dub_track)
+    monkeypatch.setattr(
+        dub, "mux_audio_into_video", lambda src, trk, out, **kw: out.write_bytes(b"v")
+    )
+    monkeypatch.setattr(dub, "burn_subtitles", lambda *a, **kw: burn_called.append(True))
+    monkeypatch.setattr(
+        dub,
+        "evaluate_dub_quality",
+        lambda **kw: {"overall_score": 98, "grade": "S", "passed": True},
+    )
+    for module in (dub, audio_timing):
+        monkeypatch.setattr(module, "probe_video_dimensions", lambda p: (1080, 1920))
+
+    opts = {"subtitle": {"burn_in": False}, "dubbing": {"enabled": True, "target_language": "vi"}}
+    jid = client.post(
+        "/api/jobs", data={"options": json.dumps(opts)}, files={"file": ("clip.mp4", b"video")}
+    ).json()["id"]
+    job_id, options = client.enqueued[-1]
+    tasks.run(job_id, options)
+
+    out_dir = Path(api_db.job_repo().get(jid).output_dir)
+    assert not burn_called
+    assert (out_dir / "clip.vi.dubbed.mp4").is_file()
+    sub_suffixes = {".srt", ".vtt", ".ass", ".txt", ".json"}
+    exported_subs = [
+        p.name
+        for p in out_dir.iterdir()
+        if p.is_file() and p.suffix in sub_suffixes and p.name != "quality_report.json"
+    ]
+    assert exported_subs == []
+    listed = client.get(f"/api/jobs/{jid}/files").json()
+    assert listed["subtitles"] == []
+    assert [v["name"] for v in listed["videos"]] == ["clip.vi.dubbed.mp4"]
+
+
 def test_channel_snapshot_replacement_requires_revision(client):
     url = "/api/analytics"
     snapshot = {"day": "2026-01-01", "data": {"kind": "channel", "followers": 2150}}
@@ -765,3 +832,62 @@ def test_analytics_video_by_version_and_product(client):
     history = client.get(url).json()
     assert [r["day"] for r in history] == ["2026-01-03", "2026-01-02"]
     assert all(r["title"] == job["filename"] and r["data"] == data for r in history)
+
+
+def test_stage_cache_stats_and_safe_cleanup(client):
+    done_job = _create_job(client)
+    active_job = _create_job(client)
+    out = _finish(client, done_job)
+
+    # Video thanh pham cua job done phai duoc bao ve 100%
+    final_video = out / "final.vi.dubbed.mp4"
+    final_video.write_bytes(b"final-output-video")
+
+    # Tao stage_cache cho job done (co ca media lon + JSON ban dich nho)
+    done_cache = client.storage_dir / done_job["id"] / "stage_cache" / "key1"
+    (done_cache / "tts_cache").mkdir(parents=True, exist_ok=True)
+    cached_mp4 = done_cache / "vertical_base.mp4"
+    cached_wav = done_cache / "original_instrumental.wav"
+    cached_tts = done_cache / "tts_cache" / "seg1.wav"
+    translated_json = done_cache / "translated.json"
+    cached_mp4.write_bytes(b"x" * 2048)
+    cached_wav.write_bytes(b"y" * 1024)
+    cached_tts.write_bytes(b"z" * 512)
+    translated_json.write_text('{"data": []}', encoding="utf-8")
+
+    # Tao stage_cache cho job dang cho (queued) — tuyet doi khong duoc dong vao
+    active_cache = client.storage_dir / active_job["id"] / "stage_cache" / "key2"
+    active_cache.mkdir(parents=True, exist_ok=True)
+    active_wav = active_cache / "original_instrumental.wav"
+    active_wav.write_bytes(b"w" * 4096)
+
+    stats = client.get("/api/admin/stage-cache")
+    assert stats.status_code == 200
+    assert stats.json() == {
+        "job_count": 1,
+        "file_count": 3,
+        "reclaimable_bytes": 2048 + 1024 + 512,
+    }
+
+    cleaned = client.post("/api/admin/cleanup-cache")
+    assert cleaned.status_code == 200
+    assert cleaned.json() == {
+        "cleaned_jobs": 1,
+        "removed_files": 3,
+        "freed_bytes": 2048 + 1024 + 512,
+    }
+
+    # Media cache cua job done da xoa, thu muc tts_cache rong da don
+    assert not cached_mp4.exists()
+    assert not cached_wav.exists()
+    assert not cached_tts.exists()
+    assert not (done_cache / "tts_cache").exists()
+    # Ban dich JSON va video thanh pham phai con nguyen
+    assert translated_json.is_file()
+    assert final_video.read_bytes() == b"final-output-video"
+    # Stage cache cua job dang cho (queued) con nguyen
+    assert active_wav.is_file()
+
+    # Quet lai phai ve 0
+    stats_after = client.get("/api/admin/stage-cache").json()
+    assert stats_after == {"job_count": 0, "file_count": 0, "reclaimable_bytes": 0}

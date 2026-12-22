@@ -1,6 +1,13 @@
 import Spinner from "../../components/Spinner";
 
-import { formatEngineLabel, HTX_CLEAR, languageName, pitchLabel } from "../../lib/job_options";
+import {
+  formatEngineLabel,
+  HTX_CLEAR,
+  isLocalVoice,
+  languageName,
+  localVoiceEngine,
+  pitchLabel,
+} from "../../lib/job_options";
 
 import type { CreationState } from "./useCreation";
 
@@ -31,8 +38,15 @@ export default function VoiceStep({
   } = state;
   const selected = options.dubbing.voice ?? voices[0]?.id;
   const geminiSelected = selected?.startsWith("gemini:");
+  const localSelected = isLocalVoice(selected);
   const clear = selected === HTX_CLEAR;
-  const primary = clear ? "gtts" : geminiSelected ? "gemini" : "edge";
+  const primary = clear
+    ? "gtts"
+    : geminiSelected
+      ? "gemini"
+      : localSelected
+        ? (localVoiceEngine(selected) ?? "vieneu")
+        : "edge";
   return (
     <div className="space-y-5">
       <h2 className="text-lg font-semibold">Giọng đọc và cách diễn đạt</h2>
@@ -87,7 +101,10 @@ export default function VoiceStep({
                       ...options.dubbing,
                       voice: v.id,
                       ...(v.id === HTX_CLEAR && !clear ? { pitch_hz: 0, prefer_quality: false } : {}),
-                      ...(clear && v.id !== HTX_CLEAR ? { pitch_hz: v.id === "vi-preset:tiktok_review" ? 20 : 0 } : {}),
+                      ...(isLocalVoice(v.id) ? { pitch_hz: 0, prefer_quality: false } : {}),
+                      ...(clear && v.id !== HTX_CLEAR && !isLocalVoice(v.id)
+                        ? { pitch_hz: v.id === "vi-preset:tiktok_review" ? 20 : 0 }
+                        : {}),
                     },
                   })}
                   className={
@@ -108,11 +125,13 @@ export default function VoiceStep({
             <p className="mt-1 text-xs text-ink-soft">
               {clear
                 ? "HTX Clear dùng gTTS tiếng Việt và giữ cùng một giọng cho cả video. Cao độ được cân chỉnh theo trung vị của phần lời."
-                : "★ = giọng phù hợp với ngôn ngữ. Video có nhiều người nói sẽ được tự động gán thêm các giọng khác nhau."}
+                : localSelected
+                  ? "Giọng offline chạy hoàn toàn trên máy (không cần mạng, không giới hạn quota) và giữ đồng nhất 1 giọng nam cho cả video."
+                  : "★ = giọng phù hợp với ngôn ngữ. Video có nhiều người nói sẽ được tự động gán thêm các giọng khác nhau."}
             </p>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className={localSelected ? "grid gap-4" : "grid gap-4 sm:grid-cols-2"}>
             <div>
               <label className="label">
                 Tốc độ nói: {options.dubbing.rate_percent > 0 ? "+" : ""}
@@ -134,29 +153,31 @@ export default function VoiceStep({
                 }
               />
             </div>
-            <div>
-              <label className="label">
-                {clear ? "Cao độ mục tiêu" : "Cao độ"} {pitchLabel(selected, options.dubbing.pitch_hz)}
-              </label>
-              <input
-                type="range"
-                min={-20}
-                max={20}
-                value={options.dubbing.pitch_hz}
-                className="w-full accent-primary"
-                onChange={(e) =>
-                  patch({
-                    dubbing: {
-                      ...options.dubbing,
-                      pitch_hz: Number(e.target.value),
-                    },
-                  })
-                }
-              />
-            </div>
+            {!localSelected && (
+              <div>
+                <label className="label">
+                  {clear ? "Cao độ mục tiêu" : "Cao độ"} {pitchLabel(selected, options.dubbing.pitch_hz)}
+                </label>
+                <input
+                  type="range"
+                  min={-20}
+                  max={20}
+                  value={options.dubbing.pitch_hz}
+                  className="w-full accent-primary"
+                  onChange={(e) =>
+                    patch({
+                      dubbing: {
+                        ...options.dubbing,
+                        pitch_hz: Number(e.target.value),
+                      },
+                    })
+                  }
+                />
+              </div>
+            )}
           </div>
 
-          {!clear && !geminiSelected && (
+          {!clear && !geminiSelected && !localSelected && (
             <label className="flex items-start gap-3 rounded-lg border border-line p-3">
               <input
                 type="checkbox"
@@ -183,7 +204,7 @@ export default function VoiceStep({
             >
               ▶ Nghe thử giọng này
             </button>
-            {!clear && !geminiSelected && options.dubbing.prefer_quality && (
+            {!clear && !geminiSelected && !localSelected && options.dubbing.prefer_quality && (
               <button
                 className="btn-ghost"
                 onClick={() => previewVoice.mutate("gemini")}
@@ -192,7 +213,7 @@ export default function VoiceStep({
                 ▶ Thử Gemini
               </button>
             )}
-            {!clear && <button
+            {!clear && !localSelected && <button
               className="btn-ghost"
               onClick={() => previewVoice.mutate("gtts")}
               disabled={!selected || previewVoice.isPending}

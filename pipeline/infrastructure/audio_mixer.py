@@ -9,10 +9,14 @@ khac), soundfile can khai bao trong requirements.txt.
 """
 
 import subprocess
-from dataclasses import dataclass
 from pathlib import Path
 
 from pipeline.domain.voice_profiles import HTX_CLEAR_VOICE
+from pipeline.infrastructure.resource_guard import (
+    ffmpeg_encode_threads,
+    nvenc_available,
+    video_encode_args,
+)
 
 BGM_DUCKING_PRESETS: dict[str, str] = {
     # Nhac nen goc tach tu video von da duoc master o muc nen vua tai -> chi ha
@@ -22,130 +26,6 @@ BGM_DUCKING_PRESETS: dict[str, str] = {
     "medium": "threshold=0.03:ratio=4.5:attack=45:release=420:knee=4",
     "strong": "threshold=0.018:ratio=9:attack=30:release=480:knee=3",
 }
-
-
-@dataclass(frozen=True)
-class BackgroundMusicOptions:
-    """Cau hinh chen nhac nen tuy chon: cat doan, tu dong lap, fade in/out va
-    smart sidechain ducking (nho lai khi co giong noi, noi len khi im lang).
-    """
-
-    path: Path
-    volume: float = 0.22
-    ducking: bool = True
-    ducking_strength: str = "medium"  # light | medium | strong
-    trim_start_sec: float = 0.0
-    trim_end_sec: float | None = None
-    loop: bool = True
-    insert_at_sec: float = 0.0
-    fade_in_sec: float = 1.5
-    fade_out_sec: float = 2.5
-
-
-def prepare_bgm_track(
-    bgm: BackgroundMusicOptions,
-    total_duration: float,
-    output_wav: Path,
-) -> Path:
-    """Cat doan nhac nguoi dung chon, tu dong lap cho du thoi luong video (khong
-    tieng tach o diem noi), them fade in/out va can dung vi tri `insert_at_sec`.
-    """
-    import soundfile as sf
-
-    if not bgm.path.is_file():
-        raise FileNotFoundError(f"Không tìm thấy tệp nhạc nền: {bgm.path}")
-
-    output_wav.parent.mkdir(parents=True, exist_ok=True)
-    trim_start = max(0.0, float(bgm.trim_start_sec))
-    trim_end = (
-        float(bgm.trim_end_sec)
-        if bgm.trim_end_sec is not None and float(bgm.trim_end_sec) > trim_start + 0.1
-        else None
-    )
-    insert_at = max(0.0, min(float(bgm.insert_at_sec), max(0.0, total_duration - 0.2)))
-    remaining = max(0.2, total_duration - insert_at)
-
-    clip_wav = output_wav.with_name(f"{output_wav.stem}_clip.wav")
-    try:
-        extract_cmd = ["ffmpeg", "-y"]
-        if trim_start > 0:
-            extract_cmd.extend(["-ss", f"{trim_start:.3f}"])
-        extract_cmd.extend(["-i", str(bgm.path)])
-        if trim_end is not None:
-            extract_cmd.extend(["-t", f"{trim_end - trim_start:.3f}"])
-        extract_cmd.extend(["-ar", "48000", "-ac", "2", str(clip_wav)])
-        subprocess.run(extract_cmd, check=True, capture_output=True, text=True)
-
-        info = sf.info(str(clip_wav))
-        clip_dur = info.frames / max(1, info.samplerate)
-        if clip_dur <= 0.05:
-            raise RuntimeError("Đoạn nhạc nền đã cắt quá ngắn hoặc không có âm thanh.")
-
-        # Them 40ms fade o mep doan cat neu se lap nhieu lan de khong co tieng tach (click)
-        loop_source = clip_wav
-        if bgm.loop and clip_dur < remaining and clip_dur > 0.25:
-            seam_wav = output_wav.with_name(f"{output_wav.stem}_seam.wav")
-            seam_fade = min(0.04, clip_dur * 0.1)
-            seam_af = (
-                f"afade=t=in:st=0:d={seam_fade:.3f},"
-                f"afade=t=out:st={max(0.0, clip_dur - seam_fade):.3f}:d={seam_fade:.3f}"
-            )
-            subprocess.run(
-                [
-                    "ffmpeg",
-                    "-y",
-                    "-i",
-                    str(clip_wav),
-                    "-af",
-                    seam_af,
-                    "-ar",
-                    "48000",
-                    "-ac",
-                    "2",
-                    str(seam_wav),
-                ],
-                check=True,
-                capture_output=True,
-                text=True,
-            )
-            loop_source = seam_wav
-
-        play_dur = remaining if bgm.loop else min(remaining, clip_dur)
-        filters: list[str] = []
-        fade_in = max(0.0, min(float(bgm.fade_in_sec), play_dur * 0.4))
-        fade_out = max(0.0, min(float(bgm.fade_out_sec), play_dur * 0.4))
-        if fade_in > 0.05:
-            filters.append(f"afade=t=in:st=0:d={fade_in:.3f}")
-        if fade_out > 0.05:
-            filters.append(f"afade=t=out:st={max(0.0, play_dur - fade_out):.3f}:d={fade_out:.3f}")
-        if insert_at > 0.01:
-            delay_ms = int(round(insert_at * 1000))
-            filters.append(f"adelay={delay_ms}|{delay_ms}")
-        filters.append(f"apad=whole_dur={total_duration:.3f}")
-
-        build_cmd = ["ffmpeg", "-y"]
-        if bgm.loop and clip_dur < remaining:
-            build_cmd.extend(["-stream_loop", "-1"])
-        build_cmd.extend(
-            [
-                "-i",
-                str(loop_source),
-                "-t",
-                f"{play_dur:.3f}",
-                "-af",
-                ",".join(filters),
-                "-ar",
-                "48000",
-                "-ac",
-                "2",
-                str(output_wav),
-            ]
-        )
-        subprocess.run(build_cmd, check=True, capture_output=True, text=True)
-        return output_wav
-    finally:
-        clip_wav.unlink(missing_ok=True)
-        output_wav.with_name(f"{output_wav.stem}_seam.wav").unlink(missing_ok=True)
 
 
 def _resample_linear(data, src_rate: int, dst_rate: int):
@@ -224,6 +104,13 @@ KEEP_ORIGINAL_VOLUME = 0.3
 # 1/limit), nen chi ha `limit` thi peak sau AAC van cham 0.0 dB (do that bang ffmpeg 8.1).
 FINAL_LIMITER = "alimiter=limit=0.80:attack=5:release=50:level=disabled"
 
+# Nang nhe doan nhac nen bi ep nho san duoi loi noi trong video goc (-45..-28 dB)
+# de nhac nen va giong dich hoa quyen dong dieu, giu nguyen khoang lang (< -60 dB).
+ORIGINAL_MUSIC_LEVELER = (
+    "compand=attacks=0.15:decays=0.8:soft-knee=6:"
+    "points=-80/-80|-60/-60|-45/-33|-30/-22|-16/-15|0/-6"
+)
+
 _BROADCAST_DYNAMICS = (
     "equalizer=f=3200:width_type=o:width=1.5:g=1.5,"
     "acompressor=threshold=-20dB:ratio=2.5:attack=15:release=180:makeup=2,"
@@ -262,6 +149,7 @@ def _build_mux_command(
     bgm_volume: float = 0.22,
     bgm_ducking: bool = True,
     bgm_ducking_strength: str = "medium",
+    bgm_leveling: bool = False,
     mastering_voice: str | None = None,
 ) -> list[str]:
     """Ham thuan dung lenh ffmpeg (tach rieng de test khong can ffmpeg that).
@@ -312,18 +200,20 @@ def _build_mux_command(
             filter_steps.append(f"[1:a:0]{dub_chain}[dub]")
 
         bgm_vol = max(0.0, min(1.25, float(bgm_volume)))
+        bgm_prep = (
+            f"aformat=sample_rates=48000:channel_layouts=stereo,{ORIGINAL_MUSIC_LEVELER},"
+            f"volume={bgm_vol}"
+            if bgm_leveling
+            else f"aformat=sample_rates=48000:channel_layouts=stereo,volume={bgm_vol}"
+        )
         if need_bgm_sc:
             duck_params = BGM_DUCKING_PRESETS.get(
                 bgm_ducking_strength, BGM_DUCKING_PRESETS["medium"]
             )
-            filter_steps.append(
-                f"[2:a:0]aformat=sample_rates=48000:channel_layouts=stereo,volume={bgm_vol}[bgm_raw]"
-            )
+            filter_steps.append(f"[2:a:0]{bgm_prep}[bgm_raw]")
             filter_steps.append(f"[bgm_raw][sc_bgm]sidechaincompress={duck_params}[bgm_out]")
         else:
-            filter_steps.append(
-                f"[2:a:0]aformat=sample_rates=48000:channel_layouts=stereo,volume={bgm_vol}[bgm_out]"
-            )
+            filter_steps.append(f"[2:a:0]{bgm_prep}[bgm_out]")
 
         mix_inputs = ["[dub]", "[bgm_out]"]
         if need_orig:
@@ -462,6 +352,7 @@ def mux_audio_into_video(
     bgm_volume: float = 0.22,
     bgm_ducking: bool = True,
     bgm_ducking_strength: str = "medium",
+    bgm_leveling: bool = False,
     mastering_voice: str | None = None,
 ) -> None:
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -477,6 +368,7 @@ def mux_audio_into_video(
         bgm_volume=bgm_volume,
         bgm_ducking=bgm_ducking,
         bgm_ducking_strength=bgm_ducking_strength,
+        bgm_leveling=bgm_leveling,
         mastering_voice=mastering_voice,
     )
     subprocess.run(cmd, check=True, capture_output=True, text=True)
@@ -495,7 +387,12 @@ def _build_burn_command(
     crf: int,
     preset: str = "veryfast",
     vertical_9x16: bool = False,
+    threads: int | None = None,
+    use_nvenc: bool = False,
 ):
+    encode_args = video_encode_args(
+        crf=crf, cpu_preset=preset, threads=threads, use_nvenc=use_nvenc
+    )
     # Chi truyen TEN file .ass (khong phai duong dan day du) - lenh nay phai
     # chay voi cwd = thu muc chua file .ass, vi filter `ass=` cua ffmpeg parse
     # dau `:` va `\` trong duong dan Windows rat loi (C:\... bi hieu nham la
@@ -518,14 +415,7 @@ def _build_burn_command(
             "[vout]",
             "-map",
             "0:a:0?",
-            "-c:v",
-            "libx264",
-            "-preset",
-            preset,
-            "-crf",
-            str(crf),
-            "-pix_fmt",
-            "yuv420p",
+            *encode_args,
             "-c:a",
             "copy",
             "-movflags",
@@ -539,12 +429,7 @@ def _build_burn_command(
         str(video_path),
         "-vf",
         f"ass={ass_filename}",
-        "-c:v",
-        "libx264",
-        "-preset",
-        preset,
-        "-crf",
-        str(crf),
+        *encode_args,
         "-c:a",
         "copy",
         "-movflags",
@@ -560,13 +445,31 @@ def burn_subtitles(
     quality: str = "balanced",
     vertical_9x16: bool = False,
 ) -> None:
-    """Gan cung (hardsub) phu de .ass vao video - re-encode video stream bang
-    libx264 voi CRF + preset toi uu toc do va `+faststart` de phat web nhanh.
-    Khi `vertical_9x16=True`, gop chuyen khung doc 1080x1920 + gan phu de trong 1 luot encode.
+    """Gan cung (hardsub) phu de .ass vao video - uu tien GPU h264_nvenc neu san sang
+    va tu dong fallback ve libx264 CPU voi `+faststart`. Khi `vertical_9x16=True`, gop
+    chuyen khung doc 1080x1920 + gan phu de trong 1 luot encode.
     """
     crf = QUALITY_CRF.get(quality, QUALITY_CRF["balanced"])
     preset = QUALITY_PRESET.get(quality, QUALITY_PRESET["balanced"])
     output_path.parent.mkdir(parents=True, exist_ok=True)
+    if nvenc_available():
+        nv_cmd = _build_burn_command(
+            video_path.resolve(),
+            ass_path.name,
+            output_path.resolve(),
+            crf,
+            preset=preset,
+            vertical_9x16=vertical_9x16,
+            use_nvenc=True,
+        )
+        try:
+            subprocess.run(
+                nv_cmd, check=True, capture_output=True, text=True, cwd=str(ass_path.parent)
+            )
+            return
+        except subprocess.CalledProcessError:
+            print("[render] NVENC không khả dụng cho lượt render này — tự chuyển về libx264 CPU.")
+
     cmd = _build_burn_command(
         video_path.resolve(),
         ass_path.name,
@@ -574,5 +477,7 @@ def burn_subtitles(
         crf,
         preset=preset,
         vertical_9x16=vertical_9x16,
+        threads=ffmpeg_encode_threads(),
+        use_nvenc=False,
     )
     subprocess.run(cmd, check=True, capture_output=True, text=True, cwd=str(ass_path.parent))

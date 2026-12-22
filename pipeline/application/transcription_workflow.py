@@ -49,6 +49,8 @@ class TranscriptionPipeline:
     diarizer_factory: Callable[[], Diarizer] | None = None
 
     def __post_init__(self) -> None:
+        self._uses_default_denoiser = self.denoiser_factory is None
+        self._uses_default_aligner = self.aligner_factory is None
         self.denoiser_factory = self.denoiser_factory or (lambda: DeepFilterNetDenoiser())
         self.transcriber_factory = self.transcriber_factory or (
             lambda: FasterWhisperTranscriber(
@@ -79,13 +81,20 @@ class TranscriptionPipeline:
         self._stage("extract_audio", extract_audio, input_path, raw_audio)
 
         denoised_audio = self.work_dir / "audio_denoised.wav"
-        notify("denoise")
-        try:
-            with gpu_slot(self.config.device), self.denoiser_factory() as denoiser:
-                self._stage("denoise", denoiser.denoise, raw_audio, denoised_audio)
-        except Exception as exc:
-            print(f"[denoise] Bước khử ồn DeepFilterNet thất bại ({exc}); dùng âm thanh gốc.")
+        if self._uses_default_denoiser and not DeepFilterNetDenoiser.is_available():
             shutil.copy(raw_audio, denoised_audio)
+            print(
+                "[denoise] Bỏ qua khử ồn DeepFilterNet (bản gọn không cài gói df), "
+                "dùng trực tiếp âm thanh gốc cho nhận diện lời nói."
+            )
+        else:
+            notify("denoise")
+            try:
+                with gpu_slot(self.config.device), self.denoiser_factory() as denoiser:
+                    self._stage("denoise", denoiser.denoise, raw_audio, denoised_audio)
+            except Exception as exc:
+                print(f"[denoise] Bước khử ồn DeepFilterNet thất bại ({exc}); dùng âm thanh gốc.")
+                shutil.copy(raw_audio, denoised_audio)
 
         notify("transcribe")
         with gpu_slot(self.config.device), self.transcriber_factory() as transcriber:
@@ -96,16 +105,24 @@ class TranscriptionPipeline:
 
         detected_language = normalize_language_code(detected_language)
 
-        notify("align")
-        try:
-            with gpu_slot(self.config.device), self.aligner_factory(detected_language) as aligner:
-                aligned = self._stage("align", aligner.align, denoised_audio, transcript)
-        except Exception:
-            # WhisperX khong co align model san cho moi ngon ngu Whisper co
-            # the detect - thay vi lam hong ca job, dung thang timestamp
-            # segment-level tu Whisper (khong co word-level refine).
-            notify("align_fallback_no_model")
+        if self._uses_default_aligner and not WhisperXAligner.is_available():
             aligned = [SubtitleSegment(start=t.start, end=t.end, text=t.text) for t in transcript]
+        else:
+            notify("align")
+            try:
+                with (
+                    gpu_slot(self.config.device),
+                    self.aligner_factory(detected_language) as aligner,
+                ):
+                    aligned = self._stage("align", aligner.align, denoised_audio, transcript)
+            except Exception:
+                # WhisperX khong co align model san cho moi ngon ngu Whisper co
+                # the detect - thay vi lam hong ca job, dung thang timestamp
+                # segment-level tu Whisper (khong co word-level refine).
+                notify("align_fallback_no_model")
+                aligned = [
+                    SubtitleSegment(start=t.start, end=t.end, text=t.text) for t in transcript
+                ]
 
         notify("diarize")
         speaker_turns = []

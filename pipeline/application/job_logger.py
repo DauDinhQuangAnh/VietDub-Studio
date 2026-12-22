@@ -32,7 +32,7 @@ STAGE_LABELS_VI: dict[str, str] = {
     "merge": "Ghép kết quả",
     "translate": "Dịch",
     "dub": "Lồng tiếng",
-    "bgm": "Chèn nhạc nền",
+    "bgm": "Tách nhạc nền gốc",
     "tiktok": "Đăng TikTok",
     "done": "Hoàn thành",
     "failed": "Thất bại",

@@ -8,7 +8,9 @@ from pipeline.infrastructure.vocal_separator import (
     DIM_F,
     HOP_LENGTH,
     N_FFT,
+    _get_or_create_mdx_session,
     _separate_array_mdx,
+    clear_mdx_session_cache,
     istft_stereo,
     stft_stereo,
 )
@@ -53,3 +55,55 @@ def test_separate_array_mdx_chunked_identity_preserves_length_and_signal():
     mid = slice(8000, -8000)
     err = float(np.mean(np.abs(out[:, mid] - 0.5 * audio[:, mid])))
     assert err < 0.01
+
+
+def test_mdx_session_is_cached_per_model_and_threads(monkeypatch, tmp_path):
+    import sys
+
+    created: list[tuple[str, int]] = []
+
+    class _FakeSessionOptions:
+        def __init__(self):
+            self.graph_optimization_level = None
+            self.intra_op_num_threads = 0
+            self.inter_op_num_threads = 0
+            self.entries: dict[str, str] = {}
+
+        def add_session_config_entry(self, key: str, value: str) -> None:
+            self.entries[key] = value
+
+    class _FakeGraphOpt:
+        ORT_ENABLE_ALL = "all"
+
+    class _FakeSession:
+        def __init__(self, path: str, sess_options, providers):
+            created.append((path, sess_options.intra_op_num_threads))
+            self.providers = providers
+
+    fake_ort = SimpleNamespace(
+        SessionOptions=_FakeSessionOptions,
+        GraphOptimizationLevel=_FakeGraphOpt,
+        InferenceSession=_FakeSession,
+        get_available_providers=lambda: ["CPUExecutionProvider"],
+    )
+    monkeypatch.setitem(sys.modules, "onnxruntime", fake_ort)
+
+    clear_mdx_session_cache()
+    try:
+        model_file = tmp_path / "UVR-MDX-NET-Inst_HQ_3.onnx"
+        model_file.write_bytes(b"fake")
+
+        sess1, cuda1, lock1 = _get_or_create_mdx_session(model_file, threads=4)
+        sess2, cuda2, lock2 = _get_or_create_mdx_session(model_file, threads=4)
+
+        assert sess1 is sess2
+        assert lock1 is lock2
+        assert cuda1 is False and cuda2 is False
+        assert len(created) == 1
+
+        clear_mdx_session_cache()
+        sess3, _, _ = _get_or_create_mdx_session(model_file, threads=4)
+        assert sess3 is not sess1
+        assert len(created) == 2
+    finally:
+        clear_mdx_session_cache()

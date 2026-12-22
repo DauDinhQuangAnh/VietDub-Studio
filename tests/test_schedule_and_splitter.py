@@ -147,3 +147,30 @@ def test_07_portrait_keeps_original_bytes(tmp_path, monkeypatch):
     monkeypatch.setattr(publisher, "_upload_video_chunks", lambda url, p, *a: uploads.append(p))
     result = publisher.publish_video_to_tiktok(path, "test", convert_vertical=True)
     assert not result["vertical_9x16"] and uploads == [path]
+
+
+def test_08_tiktok_upload_chunk_math_handles_10_to_20mb_files():
+    from pipeline.infrastructure.tiktok_publisher import (
+        _CHUNK_SIZE_BYTES,
+        _MAX_SINGLE_CHUNK_BYTES,
+        _compute_upload_chunks,
+    )
+
+    # Tep 13.6 MB (10-20 MB): phai gui 1 chunk voi chunk_size == video_size
+    size_13_6mb = 14_261_917
+    assert _compute_upload_chunks(size_13_6mb) == (size_13_6mb, 1)
+
+    # Tep nho < 5 MB va dung 10 MB: 1 chunk voi chunk_size == video_size
+    assert _compute_upload_chunks(1_000_000) == (1_000_000, 1)
+    assert _compute_upload_chunks(_CHUNK_SIZE_BYTES) == (_CHUNK_SIZE_BYTES, 1)
+    assert _compute_upload_chunks(2 * _CHUNK_SIZE_BYTES - 1) == (2 * _CHUNK_SIZE_BYTES - 1, 1)
+
+    # Tep >= 20 MB: chia nhieu chunk 10 MB, total_chunk_count = floor >= 2
+    assert _compute_upload_chunks(2 * _CHUNK_SIZE_BYTES) == (_CHUNK_SIZE_BYTES, 2)
+    assert _compute_upload_chunks(29_527_176) == (_CHUNK_SIZE_BYTES, 2)
+    assert _compute_upload_chunks(418_465_604) == (_CHUNK_SIZE_BYTES, 39)
+
+    # Moi truong hop total_chunk_count == 1 bat buoc chunk_size == video_size va <= 64 MB
+    for sz in (1, 4_999_999, 10_485_761, 14_367_077, 20_971_519):
+        csize, count = _compute_upload_chunks(sz)
+        assert count == 1 and csize == sz and csize <= _MAX_SINGLE_CHUNK_BYTES

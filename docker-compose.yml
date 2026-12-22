@@ -33,6 +33,8 @@ services:
       - TIKTOK_CLIENT_SECRET=${TIKTOK_CLIENT_SECRET:-}
       - TIKTOK_REDIRECT_URI=${TIKTOK_REDIRECT_URI:-http://127.0.0.1:5173/api/tiktok/callback}
       - STORAGE_DIR=/app/storage
+      - LOCAL_TTS_MODELS_DIR=/app/storage/local_tts_models
+      - LOCAL_TTS_THREADS=${LOCAL_TTS_THREADS:-4}
       - YTDLP_COOKIES_FILE=/app/storage/cookies.txt
     volumes:
       - ./storage:/app/storage
@@ -53,7 +55,10 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.api
-    command: celery -A worker.jobs.celery_app worker --loglevel=info --concurrency=2
+    command:
+      - sh
+      - -c
+      - exec celery -A worker.jobs.celery_app worker --loglevel=info --concurrency="$${CELERY_CONCURRENCY:-1}"
     deploy:
       resources:
         reservations:
@@ -74,6 +79,15 @@ services:
       - TIKTOK_CLIENT_SECRET=${TIKTOK_CLIENT_SECRET:-}
       - TIKTOK_REDIRECT_URI=${TIKTOK_REDIRECT_URI:-http://127.0.0.1:5173/api/tiktok/callback}
       - STORAGE_DIR=/app/storage
+      - LOCAL_TTS_MODELS_DIR=/app/storage/local_tts_models
+      - LOCAL_TTS_THREADS=${LOCAL_TTS_THREADS:-4}
+      - CELERY_CONCURRENCY=${CELERY_CONCURRENCY:-1}
+      - NVIDIA_DRIVER_CAPABILITIES=compute,utility,video
+      - VIETDUB_USE_NVENC=${VIETDUB_USE_NVENC:-1}
+      - VIETDUB_PARALLEL_PREP=${VIETDUB_PARALLEL_PREP:-1}
+      - VIETDUB_CPU_HEAVY_SLOTS=${VIETDUB_CPU_HEAVY_SLOTS:-2}
+      - UVR_CPU_THREADS=${UVR_CPU_THREADS:-4}
+      - FFMPEG_ENCODE_THREADS=${FFMPEG_ENCODE_THREADS:-4}
       - YTDLP_COOKIES_FILE=/app/storage/cookies.txt
     volumes:
       - ./storage:/app/storage

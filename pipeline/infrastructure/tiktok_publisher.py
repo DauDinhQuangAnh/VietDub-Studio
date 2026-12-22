@@ -13,9 +13,11 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import secrets
 import subprocess
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -23,6 +25,16 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from pipeline.infrastructure.gemini_translator import DEFAULT_GEMINI_MODEL, GEMINI_API_URL
+from pipeline.infrastructure.resource_guard import (
+    ffmpeg_encode_threads,
+    nvenc_available,
+    run_cancellable_subprocess,
+    video_encode_args,
+)
+from pipeline.infrastructure.tiktok_safety import (
+    is_policy_blocked_hashtag,
+    sanitize_caption_body,
+)
 
 TIKTOK_AUTH_URL = "https://www.tiktok.com/v2/auth/authorize/"
 TIKTOK_TOKEN_URL = "https://open.tiktokapis.com/v2/oauth/token/"
@@ -36,6 +48,31 @@ TIKTOK_STATUS_URL = "https://open.tiktokapis.com/v2/post/publish/status/fetch/"
 TIKTOK_SCOPES = "user.info.basic,video.upload,video.publish"
 _PKCE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
 _CHUNK_SIZE_BYTES = 10 * 1024 * 1024  # 10 MB/chunk
+_MAX_SINGLE_CHUNK_BYTES = 64 * 1024 * 1024  # 64 MB (gioi han chunk toi da cua TikTok)
+_MAX_CHUNK_COUNT = 1000
+
+
+def _compute_upload_chunks(video_size: int) -> tuple[int, int]:
+    """Tinh (chunk_size, total_chunk_count) dung chuan TikTok Content Posting API v2.
+
+    - Tep < 20 MB (duoi 2 chunk 10 MB): tai 1 chunk duy nhat voi `chunk_size == video_size`
+      (tranh loi 400 'The chunk size is invalid' khi tep 10-20 MB bi floor ve 1 chunk nhung
+      `chunk_size` khong bang `video_size`).
+    - Tep >= 20 MB: chia chunk 10 MB voi `total_chunk_count = video_size // chunk_size` (>= 2),
+      chunk cuoi gop luon phan du. Neu vuot 1000 chunk, tang `chunk_size` toi da 64 MB.
+    """
+    if video_size <= 0:
+        raise ValueError("Tệp video rỗng, không thể tải lên TikTok.")
+    if video_size < 2 * _CHUNK_SIZE_BYTES:
+        return video_size, 1
+    chunk_size = _CHUNK_SIZE_BYTES
+    total_chunks = video_size // chunk_size
+    if total_chunks > _MAX_CHUNK_COUNT:
+        chunk_size = min(_MAX_SINGLE_CHUNK_BYTES, (video_size // _MAX_CHUNK_COUNT) + 1)
+        total_chunks = max(1, video_size // chunk_size)
+        if total_chunks == 1:
+            return video_size, 1
+    return chunk_size, total_chunks
 
 
 @dataclass(frozen=True)
@@ -254,24 +291,127 @@ def get_valid_access_token(config: TikTokConfig | None = None) -> str:
     return str(data["access_token"])
 
 
-_STYLE_DESCRIPTIONS: dict[str, tuple[str, str]] = {
+TIKTOK_MAX_HASHTAGS = 5
+_HASHTAG_RE = re.compile(r"#([^\s#.,!?;:()\[\]{}\"'`<>]+)", re.UNICODE)
+
+_STYLE_DESCRIPTIONS: dict[str, tuple[str, tuple[str, ...]]] = {
     "general": (
-        "nội dung đa chủ đề (đời sống, kiến thức, tin tức, công nghệ) tại Việt Nam",
-        "#kienthuc #doisong #xuhuong #tiktokvn",
+        "nội dung viral đa chủ đề (khoa học, công nghệ, đời sống, khám phá) tại Việt Nam",
+        ("#BietThemMotDieu", "#KhamPha", "#KhoaHocThuVi", "#LearnOnTikTok", "#XuHuong"),
     ),
     "lifestyle": (
-        "đời sống, mẹo hay, kỹ năng sống và góc nhìn thú vị tại Việt Nam",
-        "#doisong #meohay #kynangsong #gocnhin #xuhuong",
+        "đời sống, mẹo hay, kỹ năng sống và góc nhìn thực tế tại Việt Nam",
+        ("#MeoHay", "#DoiSong", "#KyNangSong", "#BietThemMotDieu", "#XuHuong"),
     ),
     "info": (
         "kiến thức tổng hợp, khám phá, kinh tế và thông tin hữu ích tại Việt Nam",
-        "#kienthuc #thongtin #khampha #hocmoingay #xuhuong",
+        ("#KienThuc", "#BietThemMotDieu", "#KhamPha", "#LearnOnTikTok", "#XuHuong"),
     ),
     "tech": (
-        "công nghệ, AI và đánh giá sản phẩm tại Việt Nam",
-        "#congnghe #AI #reviewcongnghe #xuhuong",
+        "công nghệ, khoa học, kỹ thuật, AI và sáng chế tại Việt Nam",
+        ("#CongNghe", "#KhoaHoc", "#ReviewCongNghe", "#SangTao", "#XuHuong"),
     ),
 }
+
+_PART_TITLE_RE = re.compile(r"\(?\b(Phần\s*\d+(?:\s*/\s*\d+)?|Part\s*\d+(?:\s*/\s*\d+)?)\)?", re.I)
+
+
+def _fold_tag_key(tag: str) -> str:
+    """Normalize a hashtag to ASCII lowercase for deduplication."""
+    raw = tag.lstrip("#").strip()
+    nfkd = unicodedata.normalize("NFKD", raw)
+    stripped = "".join(ch for ch in nfkd if not unicodedata.combining(ch))
+    stripped = stripped.replace("đ", "d").replace("Đ", "D")
+    return re.sub(r"[^a-z0-9]+", "", stripped.lower())
+
+
+def _clean_hashtag(raw_word: str) -> str | None:
+    """Keep clean TikTok-safe hashtag characters (letters/digits/underscore, no punctuation)."""
+    nfkd = unicodedata.normalize("NFKD", raw_word.strip())
+    ascii_word = "".join(ch for ch in nfkd if not unicodedata.combining(ch))
+    ascii_word = ascii_word.replace("đ", "d").replace("Đ", "D")
+    cleaned = re.sub(r"[^A-Za-z0-9_]+", "", ascii_word)
+    if len(cleaned) < 2:
+        return None
+    return f"#{cleaned}"
+
+
+def _sample_transcript_for_caption(subtitle_text: str, max_chars: int = 4500) -> str:
+    """Sample opening, middle, and ending climax so Gemini sees the full arc of long videos."""
+    collapsed = " ".join(subtitle_text.split())
+    if len(collapsed) <= max_chars:
+        return collapsed
+    head_len = int(max_chars * 0.38)
+    mid_len = int(max_chars * 0.27)
+    tail_len = max_chars - head_len - mid_len
+    mid_start = max(head_len, (len(collapsed) - mid_len) // 2)
+    return (
+        f"[Mở đầu] {collapsed[:head_len]}\n"
+        f"[Giữa video] {collapsed[mid_start : mid_start + mid_len]}\n"
+        f"[Cao trào & Kết thúc] {collapsed[-tail_len:]}"
+    )
+
+
+def _detect_part_label(fallback_title: str, part_label: str) -> str:
+    if part_label.strip():
+        return part_label.strip()
+    match = _PART_TITLE_RE.search(fallback_title or "")
+    if not match:
+        return ""
+    found = re.sub(r"(?i)^part\b", "Phần", match.group(1).strip())
+    return re.sub(r"\s+", " ", found)
+
+
+def _enforce_tiktok_caption_rules(
+    raw_caption: str,
+    *,
+    fallback_title: str,
+    default_tags: tuple[str, ...],
+    part_label: str = "",
+) -> str:
+    """Clean model output and strictly enforce TikTok's 5-hashtag limit (exact 5 tags)."""
+    text = raw_caption.strip()
+    text = re.sub(r"^```[a-zA-Z]*\s*", "", text)
+    text = re.sub(r"\s*```$", "", text)
+    text = re.sub(r"^(?:caption|nội dung|tiêu đề)\s*:\s*", "", text, flags=re.IGNORECASE).strip()
+    text = text.strip("\"'“”").replace("**", "")
+
+    extracted: list[str] = []
+    seen_keys: set[str] = set()
+    for match in _HASHTAG_RE.finditer(text):
+        cleaned = _clean_hashtag(match.group(1))
+        if not cleaned:
+            continue
+        fold = _fold_tag_key(cleaned)
+        if not fold or fold in seen_keys or is_policy_blocked_hashtag(cleaned):
+            continue
+        seen_keys.add(fold)
+        extracted.append(cleaned)
+
+    # Remove inline hashtags from body, strip blocked emojis/risky phrasing, and tidy whitespace
+    body = _HASHTAG_RE.sub("", text)
+    body = sanitize_caption_body(body)
+    if not body:
+        clean_title = re.sub(r"\.vi$", "", fallback_title.strip(), flags=re.IGNORECASE)
+        body = (
+            sanitize_caption_body(clean_title) or "Video chia sẻ kiến thức thú vị đáng xem hôm nay!"
+        )
+
+    resolved_part = _detect_part_label(fallback_title, part_label)
+    if resolved_part and resolved_part.lower() not in body.lower():
+        body = f"[{resolved_part}] {body}"
+
+    # Strictly enforce EXACTLY 5 unique hashtags (TikTok limit = 5)
+    final_tags = extracted[:TIKTOK_MAX_HASHTAGS]
+    for fallback_tag in default_tags:
+        if len(final_tags) >= TIKTOK_MAX_HASHTAGS:
+            break
+        fold = _fold_tag_key(fallback_tag)
+        if fold and fold not in seen_keys:
+            seen_keys.add(fold)
+            final_tags.append(fallback_tag)
+
+    return f"{body}\n\n{' '.join(final_tags[:TIKTOK_MAX_HASHTAGS])}"[:2200]
 
 
 def generate_tiktok_caption(
@@ -280,8 +420,10 @@ def generate_tiktok_caption(
     content_style: str = "general",
     part_label: str = "",
 ) -> str:
-    """Dung Gemini viet san caption + hashtag tu nhien cho TikTok (ho tro da chu de:
-    doi song, thong tin, kien thuc, cong nghe va gan nhan Phan 1/2, Phan 2/2).
+    """Dung Gemini viet san caption bat trend + DUNG 5 hashtag xu huong cho TikTok.
+
+    Tu dong doc mo dau + giua + ket thuc ban dich tieng Viet de bam sat noi dung tung video,
+    tu nhan dien chu de/ngach va luon khoa dung gioi han 5 hashtag cua TikTok.
     """
     from pipeline.infrastructure.gemini_translator import (
         iter_gemini_key_model_pairs,
@@ -291,37 +433,54 @@ def generate_tiktok_caption(
     style_desc, default_tags = _STYLE_DESCRIPTIONS.get(
         content_style.strip().lower(), _STYLE_DESCRIPTIONS["general"]
     )
-    prefix = f"[{part_label.strip()}] " if part_label.strip() else ""
-    part_tag = ""
-    if part_label.strip():
-        digits = "".join(ch for ch in part_label.split("/")[0] if ch.isdigit())
-        if digits:
-            part_tag = f" #phan{digits}"
+    resolved_part = _detect_part_label(fallback_title, part_label)
+    clean_title = re.sub(r"\.vi$", "", fallback_title.strip(), flags=re.IGNORECASE)
 
     api_keys = resolve_gemini_api_keys()
-    if not api_keys or not subtitle_text.strip():
-        base = fallback_title.strip() or "Video chia sẻ thú vị"
-        return f"{prefix}{base} {default_tags}{part_tag}".strip()
+    if not api_keys or (not subtitle_text.strip() and not clean_title):
+        base = clean_title or "Video chia sẻ thú vị"
+        return _enforce_tiktok_caption_rules(
+            base,
+            fallback_title=clean_title,
+            default_tags=default_tags,
+            part_label=resolved_part,
+        )
 
     model = os.environ.get("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)
-    snippet = subtitle_text.strip()[:3000]
+    snippet = _sample_transcript_for_caption(subtitle_text, max_chars=4500)
+    title_hint = f"Tiêu đề gốc của video: {clean_title}\n" if clean_title else ""
     part_hint = (
-        f"Đây là {part_label.strip()} của chuỗi video nhiều phần; hãy mở đầu tự nhiên "
-        f"có nhãn [{part_label.strip()}] và nhắc người xem theo dõi các phần còn lại.\n"
-        if part_label.strip()
+        f"Đây là {resolved_part} của chuỗi video nhiều phần: hãy mở đầu tự nhiên bằng "
+        f"[{resolved_part}] và khơi gợi người xem đón xem phần tiếp theo/trước đó.\n"
+        if resolved_part
         else ""
     )
     prompt = (
-        f"Bạn là biên tập viên nội dung TikTok chuyên về {style_desc}.\n"
+        f"Bạn là chuyên gia nội dung TikTok Việt Nam am hiểu thuật toán, {style_desc}, "
+        "và TUÂN THỦ NGHIÊM NGẶT Nguyên tắc Cộng đồng TikTok.\n"
+        f"{title_hint}"
         f"{part_hint}"
-        "Dựa vào nội dung phụ đề tiếng Việt dưới đây, hãy viết 1 caption TikTok ngắn gọn "
-        "(1-2 câu hook hấp dẫn + 4-6 hashtag tiếng Việt đúng chủ đề, tổng dưới 220 ký tự).\n"
-        "Chỉ trả về nội dung caption thuần, không giải thích thêm.\n\n"
-        f"Nội dung video:\n{snippet}"
+        "Dựa vào nội dung video tiếng Việt bên dưới, hãy viết 1 caption đăng TikTok chuẩn viral "
+        "NHƯNG TUYỆT ĐỐI AN TOÀN, KHÔNG VI PHẠM CHÍNH SÁCH:\n"
+        "1. QUY TẮC AN TOÀN BẮT BUỘC: Tuyệt đối KHÔNG dùng từ ngữ, hashtag hay emoji liên quan "
+        "tới cờ bạc, casino, cờ bạc bịp, xúc xắc, gian lận, lừa đảo, trộm cắp, hack, chợ đen, "
+        "thuốc nổ, tự hủy, vũ khí, bạo lực, sinh tử, chất cấm, nước tiểu (cấm 🎰🎲🃏🔫💣🔪💉💀). "
+        "Nếu video gốc nói về các chủ đề nhạy cảm này, BẮT BUỘC chuyển hoàn toàn sang góc nhìn "
+        "KHOA HỌC – KỸ THUẬT – TÂM LÝ – CẢNH BÁO AN TOÀN – THỬ THÁCH TƯ DUY lành mạnh.\n"
+        "2. Phần nội dung (1-2 câu tiếng Việt tự nhiên, tổng 110-260 ký tự): mở đầu bằng hook "
+        "gây tò mò bám sát ĐÚNG nội dung video, dùng 1-2 emoji an toàn (🔬🚗🧠💡⚡) và kết bằng "
+        "1 câu gợi bình luận nhẹ nhàng.\n"
+        "3. Phần hashtag (xuống dòng, ĐÚNG 5 HASHTAG — tuyệt đối không nhiều hơn 5 và không ít hơn "
+        "5): gồm 2-3 hashtag ngách AN TOÀN bám sát chủ đề khoa học/công nghệ/nhân vật trong video "
+        "+ 2-3 hashtag xu hướng TikTok Việt Nam (#KhoaHocThuVi #BietThemMotDieu #LearnOnTikTok "
+        "#KhamPha #CongNghe). Tuyệt đối KHÔNG dùng hashtag vi phạm (#CoBacBip #Casino #GianLan "
+        "#TromXe #Hack...) hay hashtag rác (#fyp #viral #foryou #videohay).\n"
+        "Chỉ trả về đúng caption thuần và 5 hashtag, không lời mở đầu hay giải thích.\n\n"
+        f"Nội dung video:\n{snippet or clean_title}"
     )
     body = {
         "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {"temperature": 0.5},
+        "generationConfig": {"temperature": 0.6},
     }
     encoded = json.dumps(body).encode("utf-8")
     for key, cand_model in iter_gemini_key_model_pairs(api_keys, model):
@@ -336,59 +495,83 @@ def generate_tiktok_caption(
                 payload = json.loads(resp.read().decode("utf-8"))
             caption = payload["candidates"][0]["content"]["parts"][0]["text"].strip()
             if caption:
-                if prefix and part_label.strip().lower() not in caption.lower():
-                    caption = f"{prefix}{caption}"
-                return caption[:2200]
+                return _enforce_tiktok_caption_rules(
+                    caption,
+                    fallback_title=clean_title,
+                    default_tags=default_tags,
+                    part_label=resolved_part,
+                )
         except Exception:
             continue
-    base = fallback_title.strip() or "Video chia sẻ thú vị"
-    return f"{prefix}{base} {default_tags}{part_tag}".strip()
+
+    base = clean_title or "Video chia sẻ thú vị"
+    return _enforce_tiktok_caption_rules(
+        base,
+        fallback_title=clean_title,
+        default_tags=default_tags,
+        part_label=resolved_part,
+    )
 
 
-def convert_to_vertical_9x16(input_video: Path, output_video: Path) -> Path:
+def convert_to_vertical_9x16(
+    input_video: Path,
+    output_video: Path,
+    *,
+    threads: int | None = None,
+    cancel_check=None,
+) -> Path:
     """Chuyen video ngang 16:9 sang khung doc 1080x1920 (nen mo + video o giua).
 
-    Toi uu toc do 5-8x: giam kich thuoc nen xuong 180x320 truoc khi boxblur roi
-    phong lai 1080x1920 (cho hieu ung mo muot hon va nhe CPU hon rat nhieu),
-    dong thoi giu nguyen luong audio goc (-c:a copy) de khong encode lai am thanh.
+    Uu tien GPU `h264_nvenc` (nhanh 4-6x, giam tai CPU) va tu dong fallback ve
+    `libx264` CPU voi `-threads` gioi han; giu nguyen luong audio goc (`-c:a copy`).
     """
     output_video.parent.mkdir(parents=True, exist_ok=True)
+    encode_threads = max(1, int(threads if threads is not None else ffmpeg_encode_threads()))
     filter_complex = (
         "[0:v]scale=180:320:force_original_aspect_ratio=increase,"
         "crop=180:320,boxblur=4:2,scale=1080:1920:flags=bilinear[bg];"
         "[0:v]scale=1080:-2:force_original_aspect_ratio=decrease[fg];"
         "[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1[vout]"
     )
-    cmd = [
-        "ffmpeg",
-        "-y",
-        "-i",
-        str(input_video),
-        "-filter_complex",
-        filter_complex,
-        "-map",
-        "[vout]",
-        "-map",
-        "0:a:0?",
-        "-c:v",
-        "libx264",
-        "-preset",
-        "superfast",
-        "-crf",
-        "23",
-        "-pix_fmt",
-        "yuv420p",
-        "-c:a",
-        "copy",
-        "-movflags",
-        "+faststart",
-        str(output_video),
-    ]
-    res = subprocess.run(cmd, capture_output=True, text=True)
-    if res.returncode != 0:
-        # Fallback encode AAC neu container nguon khong tuong thich stream copy
-        cmd[cmd.index("copy")] = "aac"
-        subprocess.run(cmd, check=True, capture_output=True, text=True)
+
+    def _build_cmd(use_nvenc: bool, audio_codec: str) -> list[str]:
+        enc_args = video_encode_args(
+            crf=23, cpu_preset="superfast", threads=encode_threads, use_nvenc=use_nvenc
+        )
+        return [
+            "ffmpeg",
+            "-y",
+            "-i",
+            str(input_video),
+            "-filter_complex",
+            filter_complex,
+            "-map",
+            "[vout]",
+            "-map",
+            "0:a:0?",
+            *enc_args,
+            "-c:a",
+            audio_codec,
+            "-movflags",
+            "+faststart",
+            str(output_video),
+        ]
+
+    modes = [True, False] if nvenc_available() else [False]
+    last_err: subprocess.CalledProcessError | None = None
+    for use_nvenc in modes:
+        for audio_codec in ("copy", "aac"):
+            try:
+                run_cancellable_subprocess(
+                    _build_cmd(use_nvenc, audio_codec),
+                    cancel_check=cancel_check,
+                    cancel_message="Tác vụ đã bị hủy khi đang dựng khung dọc 9:16.",
+                )
+                return output_video
+            except subprocess.CalledProcessError as exc:
+                last_err = exc
+    if last_err is not None:
+        raise last_err
     return output_video
 
 
@@ -468,12 +651,7 @@ def publish_video_to_tiktok(
             upload_path = convert_to_vertical_9x16(video_path, temp_vertical)
         video_size = upload_path.stat().st_size
         mb = video_size / (1024 * 1024)
-        if video_size <= _CHUNK_SIZE_BYTES:
-            chunk_size = video_size
-            total_chunk_count = 1
-        else:
-            chunk_size = _CHUNK_SIZE_BYTES
-            total_chunk_count = max(1, video_size // chunk_size)
+        chunk_size, total_chunk_count = _compute_upload_chunks(video_size)
 
         source_info = {
             "source": "FILE_UPLOAD",

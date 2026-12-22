@@ -1,6 +1,7 @@
 """Adapter cho WhisperX alignment - can chinh timestamp o muc tu dua tren
 transcript tho tu Faster-Whisper."""
 
+import importlib.util
 from pathlib import Path
 
 from pipeline.domain.subtitle_types import SubtitleSegment, TranscriptSegment
@@ -8,6 +9,10 @@ from pipeline.infrastructure.gpu_memory import release_gpu_memory
 
 
 class WhisperXAligner:
+    @staticmethod
+    def is_available() -> bool:
+        return importlib.util.find_spec("whisperx") is not None
+
     def __init__(self, language: str, device: str):
         self._language = language
         self._device = device

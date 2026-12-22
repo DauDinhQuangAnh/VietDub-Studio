@@ -3,12 +3,17 @@ o top-level module - nho vay cac module khac (application/, export/, domain/) va
 test cua chung khong bi buoc phai cai deepfilternet.
 """
 
+import importlib.util
 from pathlib import Path
 
 from pipeline.infrastructure.gpu_memory import release_gpu_memory
 
 
 class DeepFilterNetDenoiser:
+    @staticmethod
+    def is_available() -> bool:
+        return importlib.util.find_spec("df") is not None
+
     def __init__(self):
         self._model = None
         self._df_state = None

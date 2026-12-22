@@ -99,8 +99,8 @@ export const BATCH_SUBTITLE_CHOICES: {
   id: BatchSubtitleOption;
   label: string;
 }[] = [
+  { id: "none", label: "Không — Không gắn & không xuất phụ đề (mặc định)" },
   { id: "classic", label: "Có — Gắn phụ đề Cổ điển (khổ dọc 9:16)" },
-  { id: "none", label: "Không — Không gắn phụ đề cứng" },
 ];
 
 export function parseBatchUrls(raw: string): string[] {
@@ -159,13 +159,13 @@ export function buildBatch(
       style: { ...base.subtitle.style },
     },
     audio: {
-      original_volume: useOrigMusic ? 0.0 : 0.12,
+      original_volume: 0.1,
       dub_volume: 1,
       ducking: !useOrigMusic,
       broadcast_mastering: true,
       preserve_original_music: useOrigMusic,
       original_music_volume: base.audio.original_music_volume,
-      original_music_ducking: true,
+      original_music_ducking: false,
     },
     tiktok: {
       auto_publish: batchAutoTikTok,

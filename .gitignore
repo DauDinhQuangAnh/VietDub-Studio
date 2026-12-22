@@ -17,3 +17,4 @@ web/*.tsbuildinfo
 *.db
 *.log
 output/
+TEST_ENV/

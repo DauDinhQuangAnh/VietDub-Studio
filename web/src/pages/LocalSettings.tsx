@@ -18,11 +18,32 @@ type TikTokStatus = {
   redirect_uri: string;
 };
 
+type StageCacheStats = {
+  job_count: number;
+  file_count: number;
+  reclaimable_bytes: number;
+};
+
+type CleanupCacheResult = {
+  cleaned_jobs: number;
+  removed_files: number;
+  freed_bytes: number;
+};
+
+function formatBytes(bytes: number): string {
+  if (bytes <= 0) return "0 MB";
+  const gb = bytes / (1024 ** 3);
+  if (gb >= 1) return `${gb.toFixed(2)} GB`;
+  const mb = bytes / (1024 ** 2);
+  return `${mb.toFixed(1)} MB`;
+}
+
 export default function Admin() {
   const { mode: themeMode, resolvedTheme, setMode: setThemeMode } = useTheme();
   const queryClient = useQueryClient();
   const [searchParams] = useSearchParams();
   const [refreshMessage, setRefreshMessage] = useState<string | null>(null);
+  const [cacheMessage, setCacheMessage] = useState<string | null>(null);
   const [tiktokError, setTiktokError] = useState<string | null>(
     searchParams.get("tiktok_error")
   );
@@ -59,6 +80,29 @@ export default function Admin() {
       ),
     onError: (err) =>
       setRefreshMessage(err instanceof ApiError ? err.message : "Làm mới cookie thất bại."),
+  });
+
+  const { data: stageCache, isLoading: cacheLoading } = useQuery({
+    queryKey: ["admin-stage-cache"],
+    queryFn: () => api.get<StageCacheStats>("/api/admin/stage-cache"),
+  });
+
+  const cleanupCache = useMutation({
+    mutationFn: () => api.post<CleanupCacheResult>("/api/admin/cleanup-cache", {}),
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ["admin-stage-cache"] });
+      if (res.freed_bytes > 0) {
+        setCacheMessage(
+          `Đã giải phóng ${formatBytes(res.freed_bytes)} (${res.removed_files} tệp trung gian từ ${res.cleaned_jobs} tác vụ đã xong). Toàn bộ video thành phẩm và bản dịch được giữ nguyên.`
+        );
+      } else {
+        setCacheMessage("Không có tệp cache trung gian nào cần dọn.");
+      }
+    },
+    onError: (err) =>
+      setCacheMessage(
+        err instanceof ApiError ? err.message : "Dọn bộ nhớ đệm trung gian thất bại."
+      ),
   });
 
   const { data: jobs = [], isLoading: jobsLoading } = useQuery({
@@ -225,6 +269,65 @@ export default function Admin() {
               : "Làm mới dữ liệu xác thực"}
           </button>
           {refreshMessage && <p className="mt-3 text-sm text-ink-soft">{refreshMessage}</p>}
+        </section>
+
+        {/* Stage Cache Cleanup */}
+        <section className="card mb-5 sm:mb-6">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-base font-bold text-ink sm:text-lg">
+                  Bộ nhớ đệm trung gian (stage_cache)
+                </h2>
+                <span className="shrink-0 whitespace-nowrap rounded-full bg-cream-soft px-2.5 py-0.5 text-xs font-semibold text-ink">
+                  {cacheLoading
+                    ? "Đang tính..."
+                    : `${formatBytes(stageCache?.reclaimable_bytes ?? 0)} có thể dọn`}
+                </span>
+              </div>
+              <p className="mt-1 text-xs leading-relaxed text-ink-soft sm:text-sm">
+                Xóa các tệp âm thanh/video trung gian (nhạc tách UVR, video khung 9:16 tạm, câu TTS
+                đệm) của các tác vụ <strong>đã hoàn thành / lỗi</strong> để tiết kiệm ổ cứng. Giữ
+                nguyên 100% video thành phẩm, lịch sử, bản dịch (AI viết caption) và các tác vụ đang
+                chạy.
+              </p>
+              {stageCache && stageCache.job_count > 0 && (
+                <p className="mt-1.5 text-xs text-ink-soft">
+                  Hiện có <strong>{stageCache.file_count}</strong> tệp media đệm thuộc{" "}
+                  <strong>{stageCache.job_count}</strong> tác vụ đã xong.
+                </p>
+              )}
+            </div>
+
+            <div className="shrink-0">
+              <button
+                type="button"
+                className="btn-ghost"
+                disabled={
+                  cleanupCache.isPending ||
+                  cacheLoading ||
+                  (stageCache?.reclaimable_bytes ?? 0) === 0
+                }
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      `Giải phóng ${formatBytes(stageCache?.reclaimable_bytes ?? 0)} tệp media trung gian của các tác vụ đã xong? (Video thành phẩm và bản dịch vẫn giữ nguyên)`
+                    )
+                  ) {
+                    cleanupCache.mutate();
+                  }
+                }}
+              >
+                {cleanupCache.isPending && <Spinner className="h-4 w-4" />}
+                {cleanupCache.isPending ? "Đang dọn cache..." : "Dọn cache trung gian"}
+              </button>
+            </div>
+          </div>
+          {cacheMessage && (
+            <p className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-medium text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-200 sm:text-sm">
+              {cacheMessage}
+            </p>
+          )}
         </section>
 
         {/* All Jobs */}

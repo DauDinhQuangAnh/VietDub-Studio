@@ -216,6 +216,7 @@ def translate_and_export(
     cache=None,
     identity=None,
     on_progress=None,
+    export_files: bool = True,
 ) -> list[SubtitleSegment]:
     # Gop manh cau (WhisperX hay chia o muc tu/cum tu) thanh cau hoan chinh
     # TRUOC khi dich - NLLB co du ngu canh nen dich tu nhien hon han so voi
@@ -250,9 +251,10 @@ def translate_and_export(
         translated, max_chars_per_line=max_chars_per_line, max_lines=max_lines
     )
 
-    out_dir.mkdir(parents=True, exist_ok=True)
-    for fmt, writer in FORMAT_WRITERS.items():
-        (out_dir / f"{stem}.{target_language}.{fmt}").write_text(
-            writer(optimized), encoding="utf-8"
-        )
+    if export_files:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        for fmt, writer in FORMAT_WRITERS.items():
+            (out_dir / f"{stem}.{target_language}.{fmt}").write_text(
+                writer(optimized), encoding="utf-8"
+            )
     return optimized

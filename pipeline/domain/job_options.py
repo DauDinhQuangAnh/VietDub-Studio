@@ -4,6 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from pipeline.domain.local_voices import is_local_voice, normalize_local_voice_id
 from pipeline.domain.voice_profiles import HTX_CLEAR_VOICE
 
 
@@ -39,9 +40,17 @@ class Dubbing(Options):
     @model_validator(mode="before")
     @classmethod
     def language_default(cls, v):
-        if isinstance(v, dict) and v.get("target_language", "vi") != "vi":
+        if not isinstance(v, dict):
+            return v
+        normalized_voice = normalize_local_voice_id(v.get("voice"))
+        if normalized_voice != v.get("voice"):
+            v = {**v, "voice": normalized_voice}
+        if v.get("target_language", "vi") != "vi":
             return {"voice": None, "rate_percent": 0, "pitch_hz": 0, **v}
-        if isinstance(v, dict) and v.get("voice", HTX_CLEAR_VOICE) != HTX_CLEAR_VOICE:
+        voice = v.get("voice", HTX_CLEAR_VOICE)
+        if is_local_voice(voice):
+            return {"pitch_hz": 0, "prefer_quality": False, **v}
+        if voice != HTX_CLEAR_VOICE:
             return {"pitch_hz": 20, **v}
         return v
 
@@ -80,33 +89,18 @@ class SubtitleStyleConfig(Options):
 
 
 class Subtitle(Options):
-    burn_in: bool = True
+    burn_in: bool = False
     style: SubtitleStyleConfig = SubtitleStyleConfig()
 
 
 class Audio(Options):
-    original_volume: float = 0.12
+    original_volume: float = 0.1
     dub_volume: float = 1
-    ducking: bool = True
+    ducking: bool = False
     broadcast_mastering: bool = True
     preserve_original_music: bool = False
-    original_music_volume: float = Field(0.95, ge=0, le=1.25)
-    original_music_ducking: bool = True
-
-
-class BackgroundMusicConfig(Options):
-    enabled: bool = False
-    filename: str | None = None
-    stored_name: str | None = None
-    volume: float = 0.22
-    ducking: bool = True
-    ducking_strength: Literal["light", "medium", "strong"] = "medium"
-    trim_start_sec: float = 0
-    trim_end_sec: float | None = None
-    loop: bool = True
-    insert_at_sec: float = 0
-    fade_in_sec: float = 1.5
-    fade_out_sec: float = 2.5
+    original_music_volume: float = Field(1.0, ge=0, le=1.25)
+    original_music_ducking: bool = False
 
 
 class Output(Options):
@@ -145,7 +139,6 @@ class JobOptions(Options):
     translation: Translation = Translation()
     subtitle: Subtitle = Subtitle()
     audio: Audio = Audio()
-    background_music: BackgroundMusicConfig = BackgroundMusicConfig()
     output: Output = Output()
     tiktok: TikTok = TikTok()
     meta: Meta = Meta()
@@ -156,6 +149,7 @@ def normalize_options(raw, *, disarm=False):
         raw = {**raw, "tiktok": {**raw["tiktok"], "auto_publish": False}}
     data = JobOptions.model_validate(raw).model_dump()
     data.pop("hook", None)
+    data.pop("background_music", None)
     data["source"].pop("trim_end_seconds", None)
     for key in ("download", "input_mode"):
         if data["source"].get(key) is None:

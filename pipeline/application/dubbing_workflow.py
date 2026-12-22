@@ -28,6 +28,13 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from pipeline.application.media_prep import (
+    INSTRUMENTAL_CACHE_NAME,
+    VERTICAL_BASE_CACHE_NAME,
+    MediaPrepHandle,
+    instrumental_cache_key,
+    vertical_base_cache_key,
+)
 from pipeline.application.pacing_engine import (
     DEFAULT_MIN_BASE_TEMPO,
     ClipPlacement,
@@ -46,6 +53,11 @@ from pipeline.application.speech_synthesis import (
     _clean_text_for_speech as _clean_text_for_speech,
 )
 from pipeline.application.stage_cache import StageCache, atomic_write, file_hash, key
+from pipeline.domain.local_voices import (
+    LOCAL_ENGINES,
+    is_local_voice,
+    normalize_local_voice_id,
+)
 from pipeline.domain.subtitle_types import SubtitleSegment
 from pipeline.domain.voice_profiles import HTX_CLEAR_SOURCE_PITCH, HTX_CLEAR_VOICE
 from pipeline.export.subtitle_export import (
@@ -54,11 +66,9 @@ from pipeline.export.subtitle_export import (
     to_ass,
 )
 from pipeline.infrastructure.audio_mixer import (
-    BackgroundMusicOptions,
     build_dub_track,
     burn_subtitles,
     mux_audio_into_video,
-    prepare_bgm_track,
     preset_voice_filter,
 )
 from pipeline.infrastructure.audio_timing import (
@@ -75,9 +85,9 @@ from pipeline.infrastructure.edge_tts import (
 )
 from pipeline.infrastructure.gemini_translator import extract_dynamic_pronunciations
 from pipeline.infrastructure.gemini_tts import GEMINI_TTS_PROFILE
-from pipeline.infrastructure.gpu_guard import gpu_slot
 from pipeline.infrastructure.gtts_tts import GTTS_TONE_PROFILE
 from pipeline.infrastructure.htx_clear import CLEAR_PROFILE, apply_clear_voice
+from pipeline.infrastructure.local_vi_tts import LOCAL_TTS_PROFILE
 from pipeline.infrastructure.vocal_separator import extract_original_instrumental
 
 MAX_SYNTHESIZE_ATTEMPTS = 2
@@ -122,10 +132,9 @@ class DubRenderOptions:
     speaker_voice_map: dict[str, str] = field(default_factory=dict)
     auto_pacing: bool = True
     broadcast_mastering: bool = True
-    background_music: BackgroundMusicOptions | None = None
     preserve_original_music: bool = False
-    original_music_volume: float = 0.95
-    original_music_ducking: bool = True
+    original_music_volume: float = 1.0
+    original_music_ducking: bool = False
     prefer_quality: bool = False
 
 
@@ -186,14 +195,20 @@ def _build_speaker_voice_map(
     """Gan 1 giong doc rieng cho tung nguoi noi (speaker) khac nhau trong
     video - uu tien dung `custom_map` neu nguoi dung da choi giong rieng.
     """
-    custom_map = custom_map or {}
-    resolved_default = voice or default_voice(language)
+    custom_map = {k: (normalize_local_voice_id(v) or v) for k, v in (custom_map or {}).items()}
+    resolved_default = normalize_local_voice_id(voice) or default_voice(language)
     if resolved_default == HTX_CLEAR_VOICE:
         if language != "vi":
             raise ValueError("HTX Clear chỉ hỗ trợ tiếng Việt.")
         return {seg.speaker: HTX_CLEAR_VOICE for seg in segments}
+    if is_local_voice(resolved_default):
+        if language != "vi":
+            raise ValueError("Giọng offline VieNeu/ZeroTTS chỉ hỗ trợ tiếng Việt.")
+        return {seg.speaker: resolved_default for seg in segments}
     other_voices = [
-        v for v in VOICE_OPTIONS[language].values() if v not in (resolved_default, HTX_CLEAR_VOICE)
+        v
+        for v in VOICE_OPTIONS[language].values()
+        if v not in (resolved_default, HTX_CLEAR_VOICE) and not is_local_voice(v)
     ]
 
     voice_by_speaker: dict[str | None, str] = {}
@@ -373,6 +388,7 @@ def dub_and_export(
     providers: Providers | None = None,
     stage_cache: StageCache | None = None,
     on_bgm_stage: Callable[[], None] | None = None,
+    media_prep: MediaPrepHandle | None = None,
 ) -> Path:
     providers = providers or Providers()
     options = options or DubRenderOptions()
@@ -416,6 +432,8 @@ def dub_and_export(
     ]
     if engine_chain[0] == "edge":
         speech_parts.append(EDGE_VOICE_PROFILE)
+    if engine_chain[0] in LOCAL_ENGINES:
+        speech_parts.append(LOCAL_TTS_PROFILE)
     if "gemini" in engine_chain:
         speech_parts.append(GEMINI_TTS_PROFILE)
     if engine_chain[0] == "gtts":
@@ -549,13 +567,31 @@ def dub_and_export(
     mastering_voice = None if use_cloned_voice else options.voice
 
     prepared_bgm: Path | None = None
-    bgm_opts = options.background_music
     effective_original_volume = options.original_volume
     bgm_mux_kwargs: dict = {}
 
     dims = probe_video_dimensions(source_video)
     needs_vertical = bool(dims and dims[0] > dims[1])
-    needs_final_video_pass = options.burn_subtitles or needs_vertical
+
+    vertical_base: Path | None = None
+    if needs_vertical and not options.burn_subtitles:
+        if media_prep is not None:
+            vertical_base = media_prep.wait_vertical_base()
+        if vertical_base is None and stage_cache is not None:
+            vert_key = vertical_base_cache_key(stage_cache.source)
+            if stage_cache.load("vertical_base.json", vert_key, VERTICAL_BASE_CACHE_NAME):
+                vertical_base = stage_cache.path(VERTICAL_BASE_CACHE_NAME, vert_key)
+
+    use_prebaked_vertical = bool(
+        needs_vertical
+        and not options.burn_subtitles
+        and vertical_base is not None
+        and vertical_base.is_file()
+    )
+    mux_video_source = vertical_base if use_prebaked_vertical and vertical_base else source_video
+    needs_final_video_pass = options.burn_subtitles or (
+        needs_vertical and not use_prebaked_vertical
+    )
 
     intermediate = (
         work_dir / f"dubbed_nosub.{options.output_format}"
@@ -563,7 +599,8 @@ def dub_and_export(
         else output_path
     )
     mix_parts = [
-        "clean-mix-v2-aac192",
+        "clean-mix-v4-aac192" if options.preserve_original_music else "clean-mix-v2-aac192",
+        "vertical-prebaked-v1" if use_prebaked_vertical else "source-frame",
         speech_key,
         file_hash(dub_track_path) if stage_cache else None,
         options.original_volume,
@@ -573,8 +610,6 @@ def dub_and_export(
         options.preserve_original_music,
         options.original_music_volume,
         options.original_music_ducking,
-        bgm_opts,
-        file_hash(bgm_opts.path) if bgm_opts else None,
         options.output_format,
     ]
     # Reuse dry speech, but never reuse a mix mastered with an older preset EQ.
@@ -590,59 +625,54 @@ def dub_and_export(
         else:
             atomic_write(output_path, clean)
     else:
-        if bgm_opts is not None:
-            if on_bgm_stage is not None:
-                on_bgm_stage()
-            end_desc = f"{bgm_opts.trim_end_sec:.1f}s" if bgm_opts.trim_end_sec else "hết bài"
-            duck_desc = f"Bật ({bgm_opts.ducking_strength})" if bgm_opts.ducking else "Tắt"
-            print(
-                f"[bgm] Đang chuẩn bị nhạc nền '{bgm_opts.path.name}' "
-                f"(cắt {bgm_opts.trim_start_sec:.1f}s → {end_desc}, "
-                f"âm lượng {int(round(bgm_opts.volume * 100))}%, "
-                f"lặp={'Bật' if bgm_opts.loop else 'Tắt'}, ducking={duck_desc})..."
-            )
-            prepared_bgm = prepare_bgm_track(
-                bgm_opts, total_duration, work_dir / "bgm_prepared.wav"
-            )
-            print("[bgm] Đã cắt ghép và căn mượt track nhạc nền sẵn sàng trộn thông minh.")
-            bgm_mux_kwargs = {
-                "bgm_path": prepared_bgm,
-                "bgm_volume": bgm_opts.volume,
-                "bgm_ducking": bgm_opts.ducking,
-                "bgm_ducking_strength": bgm_opts.ducking_strength,
-            }
-        elif options.preserve_original_music:
-            if on_bgm_stage is not None:
-                on_bgm_stage()
-            print(
-                "[bgm] Đang tách lời gốc bằng AI (UVR MDX-Net) để giữ nguyên nhạc nền & "
-                f"hiệu ứng gốc (âm lượng {int(round(options.original_music_volume * 100))}%, "
-                f"auto-ducking={'Bật' if options.original_music_ducking else 'Tắt'})..."
-            )
-            instrumental_key = key("mdx-v1", stage_cache.source if stage_cache else None)
-            name = "original_instrumental.wav"
-            if stage_cache and stage_cache.load("instrumental.json", instrumental_key, name):
-                prepared_bgm = stage_cache.path(name, instrumental_key)
-            else:
-                with gpu_slot():
+        if options.preserve_original_music:
+            instrumental_key = instrumental_cache_key(stage_cache.source if stage_cache else None)
+            name = INSTRUMENTAL_CACHE_NAME
+            if media_prep is not None:
+                prepared_bgm = media_prep.wait_instrumental()
+                if prepared_bgm is not None and prepared_bgm.is_file():
+                    print(
+                        "[bgm] Dùng nhạc nền gốc AI (UVR MDX-Net) đã tách xong trên luồng nền "
+                        f"(âm lượng {int(round(options.original_music_volume * 100))}%, "
+                        f"auto-ducking={'Bật' if options.original_music_ducking else 'Tắt'})."
+                    )
+            if prepared_bgm is None or not prepared_bgm.is_file():
+                if on_bgm_stage is not None:
+                    on_bgm_stage()
+                print(
+                    "[bgm] Đang tách lời gốc bằng AI (UVR MDX-Net) để giữ nguyên nhạc nền & "
+                    f"hiệu ứng gốc (âm lượng {int(round(options.original_music_volume * 100))}%, "
+                    f"auto-ducking={'Bật' if options.original_music_ducking else 'Tắt'})..."
+                )
+                if stage_cache and stage_cache.load("instrumental.json", instrumental_key, name):
+                    prepared_bgm = stage_cache.path(name, instrumental_key)
+                else:
                     prepared_bgm = extract_original_instrumental(
                         source_video, work_dir / name, cancel_check=cancel_check
                     )
-                if stage_cache:
-                    stage_cache.save(
-                        "instrumental.json", instrumental_key, True, name, prepared_bgm
-                    )
-            # Da tach rieng track nhac nen goc sach loi noi -> tat tieng goc tho
-            effective_original_volume = 0.0
+                    if stage_cache:
+                        stage_cache.save(
+                            "instrumental.json", instrumental_key, True, name, prepared_bgm
+                        )
+            # Giu dung % giong goc nguoi dung chon (0% = xoa sach giong goc; >0% = hoa
+            # thoang thoang giong goc cung nhac nen da tach). Vi track goc = giong goc +
+            # nhac nen (dong pha 0 ms voi track UVR), tru phan nhac da co trong track goc
+            # de tong nhac nen giu dung muc `original_music_volume`.
+            effective_original_volume = max(0.0, min(1.0, float(options.original_volume)))
+            effective_music_volume = max(
+                0.0,
+                min(1.25, float(options.original_music_volume)) - effective_original_volume,
+            )
             bgm_mux_kwargs = {
                 "bgm_path": prepared_bgm,
-                "bgm_volume": max(0.0, min(1.25, float(options.original_music_volume))),
+                "bgm_volume": effective_music_volume,
                 "bgm_ducking": bool(options.original_music_ducking),
                 "bgm_ducking_strength": "subtle",
+                "bgm_leveling": True,
             }
 
         mux_audio_into_video(
-            source_video,
+            mux_video_source,
             dub_track_path,
             intermediate,
             original_volume=effective_original_volume,
@@ -670,12 +700,16 @@ def dub_and_export(
             intermediate, ass_path, output_path, quality=options.render_quality, **burn_kwargs
         )
         print("[render] Đã render xong video khổ dọc 9:16 gắn phụ đề Cổ điển!")
-    elif needs_vertical:
+    elif needs_vertical and not use_prebaked_vertical:
+        from pipeline.infrastructure.resource_guard import cpu_heavy_slot
         from pipeline.infrastructure.tiktok_publisher import convert_to_vertical_9x16
 
         print("[render] Đang chuyển video sang khổ dọc 9:16 chuẩn TikTok (không gắn phụ đề)...")
-        convert_to_vertical_9x16(intermediate, output_path)
+        with cpu_heavy_slot(cancel_check=cancel_check):
+            convert_to_vertical_9x16(intermediate, output_path, cancel_check=cancel_check)
         print("[render] Đã xuất video khổ dọc 9:16!")
+    elif use_prebaked_vertical:
+        print("[render] Đã ghép âm thanh vào khung dọc 9:16 dựng sẵn (không cần render lại video)!")
     try:
         eval_segments = [seg for _, seg, _ in raw_clips] if raw_clips else segments
         report = evaluate_dub_quality(

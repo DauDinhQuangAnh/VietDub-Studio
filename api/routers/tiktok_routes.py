@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import urllib.parse
 from datetime import UTC, datetime
 from pathlib import Path
@@ -22,6 +23,7 @@ from pipeline.infrastructure.tiktok_publisher import (
     generate_tiktok_caption,
     get_connection_status,
 )
+from pipeline.infrastructure.tiktok_safety import assess_tiktok_safety
 
 router = APIRouter(prefix="/tiktok", tags=["tiktok"])
 
@@ -95,15 +97,63 @@ def tiktok_disconnect() -> dict:
     return {"connected": False}
 
 
-def caption_text(prefix):
-    path = Path(f"{prefix}.txt")
-    return path.read_text(encoding="utf-8") if path.is_file() else ""
+def _extract_segments_text(rows: object) -> str:
+    if not isinstance(rows, list):
+        return ""
+    lines = [
+        str(row.get("text") or "").strip()
+        for row in rows
+        if isinstance(row, dict) and str(row.get("text") or "").strip()
+    ]
+    return "\n".join(lines)
+
+
+def caption_text(prefix: Path, job_dir: Path | None = None) -> str:
+    """Doc noi dung ban dich tieng Viet cho AI viet caption TikTok.
+
+    Uu tien `{prefix}.txt`, sau do `{prefix}.json`, va cuoi cung lay `translated.json`
+    moi nhat trong `stage_cache/` (van hoat dong ngay ca khi `burn_in=False` khong xuat
+    tep phu de ra thu muc output).
+    """
+    txt_path = Path(f"{prefix}.txt")
+    if txt_path.is_file():
+        return txt_path.read_text(encoding="utf-8", errors="ignore")
+
+    json_path = Path(f"{prefix}.json")
+    if json_path.is_file():
+        try:
+            text = _extract_segments_text(json.loads(json_path.read_text(encoding="utf-8")))
+            if text:
+                return text
+        except (OSError, ValueError):
+            pass
+
+    resolved_job_dir = job_dir or Path(prefix).parent.parent
+    cache_root = resolved_job_dir / "stage_cache"
+    if cache_root.is_dir():
+        candidates = sorted(
+            cache_root.glob("*/translated.json"),
+            key=lambda p: p.stat().st_mtime_ns,
+            reverse=True,
+        )
+        for cand in candidates:
+            try:
+                doc = json.loads(cand.read_text(encoding="utf-8"))
+                text = _extract_segments_text(doc.get("data") if isinstance(doc, dict) else doc)
+                if text:
+                    return text
+            except (OSError, ValueError):
+                continue
+    return ""
 
 
 @router.post("/jobs/{job_id}/caption")
 def tiktok_generate_caption(job_id: str, body: VideoSelection):
-    _, prefix = selected_video(job_id, body)
-    return {"caption": generate_tiktok_caption(caption_text(prefix), fallback_title=prefix.stem)}
+    video, prefix = selected_video(job_id, body)
+    text = caption_text(prefix, job_dir=video.parent.parent)
+    caption = generate_tiktok_caption(text, fallback_title=prefix.stem)
+    safety = assess_tiktok_safety(caption=caption, title=prefix.stem, transcript=text)
+    return {"caption": caption, "safety": safety}
 
 
 def task_view(row):
@@ -137,7 +187,7 @@ def tiktok_publish_job(
 ):
     video, prefix = selected_video(job_id, body)
     title = body.title.strip() or generate_tiktok_caption(
-        caption_text(prefix), fallback_title=prefix.stem
+        caption_text(prefix, job_dir=video.parent.parent), fallback_title=prefix.stem
     )
     row = create_schedule(
         video,

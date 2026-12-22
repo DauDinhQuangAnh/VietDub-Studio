@@ -376,30 +376,72 @@ def test_mux_command_subtle_ducking_allows_original_music_boost():
     assert "[bgm_raw][sc_bgm]sidechaincompress=threshold=0.06:ratio=1.8" in filter_arg
 
 
-def test_bgm_config_summary_and_version_diff():
-    from pipeline.application.job_helpers import summarize_job_config
-    from pipeline.application.job_versioning import compute_config_changes
+def test_mux_command_harmonious_original_music_leveling_without_ducking():
+    from pipeline.infrastructure.audio_mixer import ORIGINAL_MUSIC_LEVELER
 
-    raw_v1 = {"background_music": {"enabled": False}}
-    raw_v2 = {
+    cmd = _build_mux_command(
+        Path("in.mp4"),
+        Path("dub.wav"),
+        Path("out.mp4"),
+        original_volume=0.0,
+        dub_volume=1.0,
+        ducking=False,
+        broadcast_mastering=True,
+        bgm_path=Path("orig_inst.wav"),
+        bgm_volume=1.0,
+        bgm_ducking=False,
+        bgm_leveling=True,
+    )
+    filter_arg = cmd[cmd.index("-filter_complex") + 1]
+    assert ORIGINAL_MUSIC_LEVELER in filter_arg
+    assert "sidechaincompress" not in filter_arg
+    assert "volume=1.0[bgm_out]" in filter_arg
+
+
+def test_mux_command_blends_original_voice_percent_with_leveled_instrumental():
+    from pipeline.infrastructure.audio_mixer import ORIGINAL_MUSIC_LEVELER
+
+    cmd = _build_mux_command(
+        Path("in.mp4"),
+        Path("dub.wav"),
+        Path("out.mp4"),
+        original_volume=0.1,
+        dub_volume=1.0,
+        ducking=False,
+        broadcast_mastering=True,
+        bgm_path=Path("orig_inst.wav"),
+        bgm_volume=0.9,
+        bgm_ducking=False,
+        bgm_leveling=True,
+    )
+    filter_arg = cmd[cmd.index("-filter_complex") + 1]
+    assert ORIGINAL_MUSIC_LEVELER in filter_arg
+    assert "volume=0.9[bgm_out]" in filter_arg
+    assert "volume=0.1[bg_out]" in filter_arg
+    assert "sidechaincompress" not in filter_arg
+    assert "[dub][bgm_out][bg_out]amix=inputs=3:duration=first:normalize=0" in filter_arg
+
+
+def test_legacy_background_music_config_is_stripped_safely():
+    from pipeline.application.job_helpers import summarize_job_config
+    from pipeline.domain.job_options import normalize_options
+
+    legacy = {
+        "audio": {"preserve_original_music": True, "original_music_volume": 0.95},
         "background_music": {
             "enabled": True,
             "filename": "lofi.mp3",
+            "stored_name": "bgm_1234_lofi.mp3",
             "volume": 0.25,
-            "ducking": True,
-            "ducking_strength": "medium",
-            "trim_start_sec": 10.0,
-            "trim_end_sec": 45.0,
-        }
+        },
     }
-    v1 = summarize_job_config(raw_v1)
-    v2 = summarize_job_config(raw_v2)
-    assert v1 is not None and v2 is not None
-    assert v1["bgm_enabled"] is False
-    assert v2["bgm_enabled"] is True
-    assert v2["bgm_filename"] == "lofi.mp3"
-    diffs = compute_config_changes(raw_v1, raw_v2)
-    assert any("Nhạc nền: Tắt → Bật" in d for d in diffs)
+    normalized = normalize_options(legacy)
+    assert "background_music" not in normalized
+    assert normalized["audio"]["preserve_original_music"] is True
+    summary = summarize_job_config(legacy)
+    assert summary is not None
+    assert "bgm_enabled" not in summary
+    assert summary["preserve_original_music"] is True
 
 
 def _ffmpeg(*args: str) -> subprocess.CompletedProcess:

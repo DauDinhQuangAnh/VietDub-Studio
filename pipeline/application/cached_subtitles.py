@@ -22,6 +22,19 @@ def translation_inputs(options):
     return {k: options["translation"][k] for k in ("glossary", "max_chars_per_line", "max_lines")}
 
 
+def recognition_key(source_key, config, options):
+    return key(
+        "stt-v1",
+        source_key,
+        options["source"].get("source_language"),
+        options["execution_mode"],
+        getattr(config, "whisper_model", None),
+        getattr(config, "whisper_compute_type", None),
+        DEFAULT_GROQ_MODEL,
+        bool(getattr(config, "hf_token", None)),
+    )
+
+
 class SubtitleStages:
     def __init__(self, cache, config, options, out_dir, stem):
         self.cache = cache
@@ -29,16 +42,7 @@ class SubtitleStages:
         self.stem = stem
         self.options = options
         self.language = options["dubbing"]["target_language"]
-        self.recognition = key(
-            "stt-v1",
-            cache.source,
-            options["source"].get("source_language"),
-            options["execution_mode"],
-            getattr(config, "whisper_model", None),
-            getattr(config, "whisper_compute_type", None),
-            DEFAULT_GROQ_MODEL,
-            bool(getattr(config, "hf_token", None)),
-        )
+        self.recognition = recognition_key(cache.source, config, options)
         self.prior = None
         self.approved_source = False
         self.inherited = None
@@ -108,7 +112,7 @@ class SubtitleStages:
         )
         return segments, language
 
-    def translate(self, segments, detected, run):
+    def translate(self, segments, detected, run, *, write_files=True):
         """`run(identity)` dich lai tu dau; dung lai ban nhap hoac cache neu con hop le."""
         identity = key(
             "translation-v1",
@@ -142,8 +146,9 @@ class SubtitleStages:
             atomic_write(self.out / "_logs" / "approved" / f"{self.language}.json", encode(rows))
         elif rows != cached:
             self.cache.save("translated.json", identity, rows)
-        for fmt, writer in FORMAT_WRITERS.items():
-            (self.out / f"{self.stem}.{self.language}.{fmt}").write_text(
-                writer(translated), encoding="utf8"
-            )
+        if write_files:
+            for fmt, writer in FORMAT_WRITERS.items():
+                (self.out / f"{self.stem}.{self.language}.{fmt}").write_text(
+                    writer(translated), encoding="utf8"
+                )
         return translated

@@ -66,15 +66,7 @@ class JobConfigSummaryOut(BaseModel):
     ducking: bool = False
     broadcast_mastering: bool = True
     preserve_original_music: bool = False
-    original_music_volume: float = 0.95
-    bgm_enabled: bool = False
-    bgm_filename: str | None = None
-    bgm_volume: float = 0.22
-    bgm_ducking: bool = True
-    bgm_ducking_strength: str = "medium"
-    bgm_trim_start_sec: float = 0.0
-    bgm_trim_end_sec: float | None = None
-    bgm_loop: bool = True
+    original_music_volume: float = 1.0
     output_format: str = "mp4"
     render_quality: str = "balanced"
     tiktok_auto_publish: bool = False
@@ -250,7 +242,7 @@ class CustomVoiceOut(BaseModel):
 
 class VoiceSampleIn(BaseModel):
     broadcast_mastering: bool = True
-    engine: Literal["auto", "gemini", "gtts"] = "auto"
+    engine: Literal["auto", "gemini", "gtts", "vieneu", "zerotts"] = "auto"
     language: str
     voice: str
     rate_percent: int = 0

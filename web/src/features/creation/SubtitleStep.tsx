@@ -41,6 +41,40 @@ export default function SubtitleStep({
         <button
           type="button"
           role="radio"
+          aria-checked={!burnIn}
+          onClick={() => selectBurnIn(false)}
+          className={
+            "flex flex-col justify-between gap-3 rounded-2xl border p-4 text-left transition " +
+            (!burnIn
+              ? "border-primary bg-primary-soft/70 shadow-xs ring-2 ring-primary/20"
+              : "border-line bg-surface hover:border-primary/40")
+          }
+        >
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm font-bold text-ink">Không — Không gắn & không xuất phụ đề</span>
+              <span
+                className={
+                  "rounded-full px-2 py-0.5 text-[10px] font-bold " +
+                  (!burnIn ? "bg-primary text-white" : "bg-cream-soft text-ink-soft")
+                }
+              >
+                Mặc định
+              </span>
+            </div>
+            <p className="text-xs leading-relaxed text-ink-soft">
+              Bỏ qua hoàn toàn bước gắn và xuất tệp phụ đề để tối ưu tốc độ. Video vẫn xuất chuẩn{" "}
+              <strong>khổ dọc 9:16 TikTok</strong> sạch chữ.
+            </p>
+          </div>
+          <p className="text-[11px] font-medium text-primary">
+            ✓ Chỉ xuất video lồng tiếng khổ dọc 9:16, không tạo tệp phụ đề
+          </p>
+        </button>
+
+        <button
+          type="button"
+          role="radio"
           aria-checked={burnIn}
           onClick={() => selectBurnIn(true)}
           className={
@@ -59,7 +93,7 @@ export default function SubtitleStep({
                   (burnIn ? "bg-primary text-white" : "bg-cream-soft text-ink-soft")
                 }
               >
-                Khuyên dùng
+                Tùy chọn
               </span>
             </div>
             <p className="text-xs leading-relaxed text-ink-soft">
@@ -67,42 +101,8 @@ export default function SubtitleStep({
               <strong>ngay sát bên dưới khung video</strong> trên nền dọc 9:16 TikTok.
             </p>
           </div>
-          <p className="text-[11px] font-medium text-primary">
-            ✓ Tối ưu sẵn, không cần căn chỉnh thủ công
-          </p>
-        </button>
-
-        <button
-          type="button"
-          role="radio"
-          aria-checked={!burnIn}
-          onClick={() => selectBurnIn(false)}
-          className={
-            "flex flex-col justify-between gap-3 rounded-2xl border p-4 text-left transition " +
-            (!burnIn
-              ? "border-primary bg-primary-soft/70 shadow-xs ring-2 ring-primary/20"
-              : "border-line bg-surface hover:border-primary/40")
-          }
-        >
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-sm font-bold text-ink">Không — Chỉ xuất phụ đề rời</span>
-              <span
-                className={
-                  "rounded-full px-2 py-0.5 text-[10px] font-bold " +
-                  (!burnIn ? "bg-primary text-white" : "bg-cream-soft text-ink-soft")
-                }
-              >
-                Video sạch
-              </span>
-            </div>
-            <p className="text-xs leading-relaxed text-ink-soft">
-              Video vẫn xuất chuẩn <strong>khổ dọc 9:16 TikTok</strong> nhưng không gắn chữ lên
-              hình. Tệp <code>.srt</code> / <code>.vtt</code> / <code>.ass</code> vẫn xuất đầy đủ.
-            </p>
-          </div>
           <p className="text-[11px] font-medium text-ink-soft">
-            Phù hợp khi muốn tự thêm phụ đề trong CapCut / TikTok
+            Tối ưu sẵn, không cần căn chỉnh thủ công
           </p>
         </button>
       </div>
@@ -133,7 +133,7 @@ export default function SubtitleStep({
               •{" "}
               {burnIn
                 ? "Phụ đề Cổ điển đặt ngay sát mép dưới video (cách 24px), trải rộng 94% và nằm gọn trên thanh caption TikTok."
-                : "Đang tắt gắn phụ đề cứng — chỉ xuất tệp phụ đề rời đi kèm."}
+                : "Đang tắt phụ đề — bỏ qua cả gắn chữ và xuất tệp phụ đề để tối ưu quy trình."}
             </li>
           </ul>
         </div>

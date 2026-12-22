@@ -147,7 +147,7 @@ def check_ffmpeg() -> str | None:
     return None
 
 
-def _cookie_options() -> dict[str, str]:
+def _cookie_options() -> dict[str, Any]:
     """Doc `YTDLP_COOKIES_FILE` tu env - tra ve `{"cookiefile": ...}` neu file
     ton tai, nguoc lai `{}` (yt-dlp se chay an danh, co the bi YouTube chan).
     """
@@ -155,6 +155,11 @@ def _cookie_options() -> dict[str, str]:
     if cookies_file and Path(cookies_file).exists():
         return {"cookiefile": cookies_file}
     return {}
+
+
+def _youtube_js_options() -> dict[str, Any]:
+    """Cho phep yt-dlp tu giai ma JS challenge (EJS + Deno) de tai Full HD 1080p khong bi 403."""
+    return {"remote_components": ["ejs:github"]}
 
 
 def _is_youtube_cookie_error(message: str) -> bool:
@@ -233,6 +238,7 @@ def analyze_video(url: str) -> VideoMetadata:
         "no_warnings": True,
         "skip_download": True,
         "noplaylist": True,
+        **_youtube_js_options(),
         **_cookie_options(),
     }
     for attempt in range(2):
@@ -289,6 +295,8 @@ def download_video(url: str, quality: str, output_path: Path) -> Path:
     errors: list[str] = []
 
     refreshed_cookies = False
+    use_cookies = bool(_cookie_options())
+    tried_without_cookies = False
     index = 0
     while index < len(QUALITY_FALLBACKS[quality]):
         format_selector = QUALITY_FALLBACKS[quality][index]
@@ -306,7 +314,8 @@ def download_video(url: str, quality: str, output_path: Path) -> Path:
             "windowsfilenames": True,
             "quiet": True,
             "no_warnings": True,
-            **_cookie_options(),
+            **_youtube_js_options(),
+            **(_cookie_options() if use_cookies else {}),
         }
         try:
             with yt_dlp.YoutubeDL(opts) as ydl:
@@ -319,12 +328,33 @@ def download_video(url: str, quality: str, output_path: Path) -> Path:
             return completed.rename(output_path)
         except Exception as exc:
             message = str(exc)
+            lower = message.lower()
+            if (
+                use_cookies
+                and not tried_without_cookies
+                and not _is_youtube_cookie_error(message)
+                and any(
+                    marker in lower
+                    for marker in (
+                        "http error 403",
+                        "forbidden",
+                        "login_required",
+                        "requested format is not available",
+                    )
+                )
+            ):
+                use_cookies = False
+                tried_without_cookies = True
+                errors.clear()
+                index = 0
+                continue
             if (
                 not refreshed_cookies
                 and _is_youtube_cookie_error(message)
                 and _try_refresh_cookies()
             ):
                 refreshed_cookies = True
+                use_cookies = bool(_cookie_options())
                 errors.clear()
                 index = 0
                 continue

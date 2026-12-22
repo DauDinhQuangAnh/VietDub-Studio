@@ -16,7 +16,9 @@ def test_list_presets_seeds_htx_default_and_persists(tmp_path: Path):
     assert htx["name"] == "Bộ lưu Review Công nghệ HTX"
     assert htx["options"]["execution_mode"] == "GPU_LOCAL"
     assert htx["options"]["audio"]["preserve_original_music"] is True
-    assert htx["options"]["audio"]["original_music_volume"] == 0.95
+    assert htx["options"]["audio"]["original_volume"] == 0.1
+    assert htx["options"]["audio"]["original_music_volume"] == 1.0
+    assert htx["options"]["subtitle"]["burn_in"] is False
     defaults = normalize_options({})["dubbing"]
     assert defaults["pitch_hz"] == htx["options"]["dubbing"]["pitch_hz"] == 0
     assert "HTX 250 Hz Clear" in htx["description"]
@@ -60,3 +62,35 @@ def test_save_and_delete_custom_preset(tmp_path: Path):
 
     with pytest.raises(ValueError):
         delete_preset("htx_tech_review", storage_dir=tmp_path)
+
+
+def test_list_presets_refreshes_builtin_over_stale_presets_json(tmp_path: Path):
+    import json
+
+    stale = [
+        {
+            "id": "htx_tech_review",
+            "name": "Old HTX",
+            "builtin": True,
+            "options": {
+                "audio": {"original_volume": 0.0, "original_music_volume": 0.95},
+                "subtitle": {"burn_in": True},
+            },
+        },
+        {
+            "id": "my_custom",
+            "name": "My Custom",
+            "description": "",
+            "badge": "Tự lưu",
+            "builtin": False,
+            "created_at": "2026-12-20T00:00:00+00:00",
+            "options": {},
+        },
+    ]
+    (tmp_path / "presets.json").write_text(json.dumps(stale), encoding="utf-8")
+    presets = list_presets(storage_dir=tmp_path)
+    htx = next(p for p in presets if p["id"] == "htx_tech_review")
+    assert htx["options"]["audio"]["original_volume"] == 0.1
+    assert htx["options"]["audio"]["original_music_volume"] == 1.0
+    assert htx["options"]["subtitle"]["burn_in"] is False
+    assert any(p["id"] == "my_custom" for p in presets)

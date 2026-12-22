@@ -8,20 +8,6 @@ export interface Audio {
   original_music_volume?: number;
   original_music_ducking?: boolean;
 }
-export interface BackgroundMusicConfig {
-  enabled: boolean;
-  filename?: string | null;
-  stored_name?: string | null;
-  volume: number;
-  ducking: boolean;
-  ducking_strength: "light" | "medium" | "strong";
-  trim_start_sec: number;
-  trim_end_sec: number | null;
-  loop: boolean;
-  insert_at_sec: number;
-  fade_in_sec: number;
-  fade_out_sec: number;
-}
 export interface Download {
   url: string;
   quality: "best" | "1080p" | "720p" | "480p";
@@ -96,7 +82,6 @@ export interface JobOptions {
   translation: Translation;
   subtitle: Subtitle;
   audio: Audio;
-  background_music?: BackgroundMusicConfig;
   output: Output;
   tiktok?: TikTok;
   meta?: Meta;
@@ -129,7 +114,7 @@ export function defaultOptions(): JobOptions {
       "max_lines": 2
     },
     "subtitle": {
-      "burn_in": true,
+      "burn_in": false,
       "style": {
         "font": "Be Vietnam Pro",
         "font_size": 48,
@@ -149,27 +134,13 @@ export function defaultOptions(): JobOptions {
       }
     },
     "audio": {
-      "original_volume": 0.12,
+      "original_volume": 0.1,
       "dub_volume": 1,
-      "ducking": true,
+      "ducking": false,
       "broadcast_mastering": true,
       "preserve_original_music": false,
-      "original_music_volume": 0.95,
-      "original_music_ducking": true
-    },
-    "background_music": {
-      "enabled": false,
-      "filename": null,
-      "stored_name": null,
-      "volume": 0.22,
-      "ducking": true,
-      "ducking_strength": "medium",
-      "trim_start_sec": 0,
-      "trim_end_sec": null,
-      "loop": true,
-      "insert_at_sec": 0,
-      "fade_in_sec": 1.5,
-      "fade_out_sec": 2.5
+      "original_music_volume": 1.0,
+      "original_music_ducking": false
     },
     "output": {
       "format": "mp4",

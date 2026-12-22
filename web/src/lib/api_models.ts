@@ -26,14 +26,6 @@ export interface JobConfigSummaryOut {
   broadcast_mastering: boolean;
   preserve_original_music?: boolean;
   original_music_volume?: number;
-  bgm_enabled?: boolean;
-  bgm_filename?: string | null;
-  bgm_volume?: number;
-  bgm_ducking?: boolean;
-  bgm_ducking_strength?: string;
-  bgm_trim_start_sec?: number;
-  bgm_trim_end_sec?: number | null;
-  bgm_loop?: boolean;
   output_format: string;
   render_quality: string;
   tiktok_auto_publish: boolean;
@@ -225,5 +217,5 @@ export interface SavedPresetOut {
 }
 
 import type { JobOptions } from "./options.generated";
-export type { JobOptions, SubtitleStyleConfig, BackgroundMusicConfig } from "./options.generated";
+export type { JobOptions, SubtitleStyleConfig } from "./options.generated";
 export { defaultOptions } from "./options.generated";

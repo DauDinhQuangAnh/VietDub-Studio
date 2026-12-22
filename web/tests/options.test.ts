@@ -18,7 +18,7 @@ it("keeps HTX and legacy versions safe to edit", () => {
     expect(edited.subtitle.style.box_width_pct).toBe(94);
     expect(edited.dubbing.pitch_hz).toBe(0);
     expect(edited.meta?.version).toBe(version);
-    const updated = buildOptions(edited, "upload", null, "", "best", null);
+    const updated = buildOptions(edited, "upload", null, "", "best");
     expect(updated.audio).toEqual(old.audio);
     expect(old.tiktok!.auto_publish).toBe(true);
   }
@@ -27,18 +27,19 @@ it("submits a stock voice even when an old config used a cloned voice", () => {
   const old = defaultOptions();
   old.dubbing.voice = "vi-preset:podcast";
   old.dubbing.custom_voice_id = "clone-123";
-  const submitted = buildOptions(hydrateOptions(old), "upload", null, "", "best", null);
+  const submitted = buildOptions(hydrateOptions(old), "upload", null, "", "best");
   expect(submitted.dubbing.custom_voice_id).toBeNull();
   expect(submitted.dubbing.voice).toBe("vi-preset:podcast");
   expect(old.dubbing.custom_voice_id).toBe("clone-123");
 });
 it("uses the same voice and music defaults in batch", () => {
-  const job = buildBatch("htx_tech_review", "classic", false);
+  const job = buildBatch("htx_tech_review", "none", false);
   expect(job.dubbing).toEqual(defaultOptions().dubbing);
-  expect(job.subtitle.burn_in).toBe(true);
+  expect(job.subtitle.burn_in).toBe(false);
   expect(job.subtitle.style.animation).toBe("classic");
   expect(job.subtitle.style.box_width_pct).toBe(94);
-  expect(job.audio.original_music_volume).toBe(0.95);
+  expect(job.audio.original_volume).toBe(0.1);
+  expect(job.audio.original_music_volume).toBe(1);
   expect(job.tiktok?.auto_publish).toBe(false);
   expect(job.tiktok?.convert_vertical).toBe(true);
   expect(pollJobs([])).toBe(30000);

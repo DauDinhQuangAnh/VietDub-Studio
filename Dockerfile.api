@@ -68,6 +68,25 @@ RUN python -c "import ctranslate2, tokenizers, requests"
 RUN pip install --no-cache-dir "praat-parselmouth==0.4.7" "scipy>=1.13,<2" \
     && python -c "import parselmouth, scipy.signal"
 
+# Install Deno JS runtime + yt-dlp-ejs so yt-dlp solves YouTube 1080p JS n-challenges (avoids HTTP 403).
+RUN curl -fsSL https://github.com/denoland/deno/releases/latest/download/deno-x86_64-unknown-linux-gnu.zip -o /tmp/deno.zip \
+    && python -c "import zipfile; zipfile.ZipFile('/tmp/deno.zip').extractall('/usr/local/bin')" \
+    && chmod +x /usr/local/bin/deno \
+    && rm -f /tmp/deno.zip \
+    && pip install --no-cache-dir "yt-dlp-ejs" \
+    && deno --version
+
+# Offline Vietnamese male TTS runtimes (VieNeu v3 Turbo ONNX INT8 + ZeroTTS ONNX, torch-free CPU).
+RUN pip install --no-cache-dir \
+    "sea-g2p==0.13.0" \
+    "kaldi-native-fbank==1.24.0" \
+    "soxr==1.2.0" \
+    "pyyaml>=6.0" \
+    && pip install --no-cache-dir --no-deps \
+    "vieneu==3.8.5" \
+    "zerotts==0.1.5" \
+    && python -c "import onnxruntime, sea_g2p, soxr, kaldi_native_fbank; from vieneu._v3_turbo_engine.onnx_runtime_lite import OnnxV3LiteEngine; from vieneu_utils.phonemize_text import phonemize_text_with_emotions; from zerotts.synthesizer import ZeroTTS"
+
 COPY . .
 
 EXPOSE 8000

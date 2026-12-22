@@ -1,16 +1,13 @@
-import BackgroundMusicEditor from "../../components/BackgroundMusicEditor";
-
 import { RENDER_QUALITY_CHOICES } from "../../lib/job_options";
-import { defaultOptions } from "../../lib/api_models";
 
 import type { CreationState } from "./useCreation";
 
 export default function AudioStep({
   state,
 }: {
-  state: Pick<CreationState, "bgmFile" | "fromJobId" | "options" | "patch" | "setBgmFile">;
+  state: Pick<CreationState, "options" | "patch">;
 }) {
-  const { bgmFile, fromJobId, options, patch, setBgmFile } = state;
+  const { options, patch } = state;
   return (
     <div>
       <div className="grid gap-6 sm:grid-cols-2">
@@ -18,7 +15,10 @@ export default function AudioStep({
           <h2 className="text-lg font-semibold">Phối âm</h2>
           <div>
             <label className="label">
-              Âm lượng âm gốc: {Math.round(options.audio.original_volume * 100)}%
+              {options.audio.preserve_original_music
+                ? "Âm lượng giọng gốc giữ lại"
+                : "Âm lượng âm gốc"}
+              : {Math.round(options.audio.original_volume * 100)}%
             </label>
             <input
               type="range"
@@ -37,7 +37,9 @@ export default function AudioStep({
               }
             />
             <p className="text-xs text-ink-soft">
-              0% = xóa hẳn tiếng gốc · &gt;0% = giữ nhạc nền (kiểu thuyết minh)
+              {options.audio.preserve_original_music
+                ? "0% = tắt hẳn giọng gốc · 5–20% = giữ thoang thoảng giọng & cảm xúc gốc hòa cùng giọng dịch (nhạc nền vẫn giữ đủ mức bên dưới)"
+                : "0% = xóa hẳn tiếng gốc · >0% = giữ nhạc nền (kiểu thuyết minh)"}
             </p>
           </div>
           <div>
@@ -82,9 +84,8 @@ export default function AudioStep({
                     audio: {
                       ...options.audio,
                       preserve_original_music: checked,
-                      original_music_volume: options.audio.original_music_volume ?? 0.95,
-                      original_music_ducking: options.audio.original_music_ducking ?? true,
-                      original_volume: checked ? 0 : options.audio.original_volume,
+                      original_music_volume: options.audio.original_music_volume ?? 1.0,
+                      original_music_ducking: options.audio.original_music_ducking ?? false,
                       ducking: checked ? false : options.audio.ducking,
                     },
                   });
@@ -96,7 +97,7 @@ export default function AudioStep({
                 </strong>
                 <span className="mt-0.5 block text-xs text-indigo-900/80 dark:text-indigo-300/80">
                   Tự động xóa giọng nói nước ngoài gốc, giữ nguyên nhạc nền & hiệu ứng âm thanh
-                  (SFX) của video rồi hạ nhẹ (~4 dB) khi giọng lồng tiếng Việt đọc.
+                  (SFX) và cân bằng đều để hòa quyện đồng điệu với giọng lồng tiếng Việt.
                 </span>
               </span>
             </label>
@@ -105,14 +106,14 @@ export default function AudioStep({
                 <div>
                   <label className="label text-indigo-950 dark:text-indigo-200">
                     Âm lượng nhạc nền gốc:{" "}
-                    {Math.round((options.audio.original_music_volume ?? 0.95) * 100)}%
+                    {Math.round((options.audio.original_music_volume ?? 1.0) * 100)}%
                   </label>
                   <input
                     type="range"
                     min={20}
                     max={120}
                     step={5}
-                    value={Math.round((options.audio.original_music_volume ?? 0.95) * 100)}
+                    value={Math.round((options.audio.original_music_volume ?? 1.0) * 100)}
                     className="w-full accent-indigo-600"
                     onChange={(e) =>
                       patch({
@@ -124,15 +125,15 @@ export default function AudioStep({
                     }
                   />
                   <p className="text-[11px] text-indigo-900/75 dark:text-indigo-300/80">
-                    Khuyên dùng 90–100% (chỉ hạ nhẹ ~4 dB khi có giọng đọc để giữ trọn không khí &
-                    SFX gốc).
+                    Mặc định 100%, tự nâng nhẹ đoạn nhạc dưới lời nói để giữ trọn không khí & SFX
+                    đồng điệu xuyên suốt video.
                   </p>
                 </div>
                 <label className="flex cursor-pointer items-center gap-2.5 text-xs font-medium text-indigo-950 dark:text-indigo-200">
                   <input
                     type="checkbox"
                     className="h-4 w-4 accent-indigo-600"
-                    checked={options.audio.original_music_ducking ?? true}
+                    checked={options.audio.original_music_ducking ?? false}
                     onChange={(e) =>
                       patch({
                         audio: {
@@ -142,7 +143,7 @@ export default function AudioStep({
                       })
                     }
                   />
-                  <span>Tự giảm nhẹ nhạc nền gốc khi đang đọc lời Việt (Auto-Ducking)</span>
+                  <span>Tự giảm nhạc nền khi đang đọc (tắt mặc định để nhạc nền đồng điệu)</span>
                 </label>
               </div>
             )}
@@ -210,13 +211,6 @@ export default function AudioStep({
           </div>
         </div>
       </div>
-      <BackgroundMusicEditor
-        value={options.background_music ?? defaultOptions().background_music!}
-        file={bgmFile}
-        reusedJobId={fromJobId}
-        onChange={(nextBgm) => patch({ background_music: nextBgm })}
-        onFileChange={setBgmFile}
-      />
     </div>
   );
 }

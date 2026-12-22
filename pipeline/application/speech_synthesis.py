@@ -15,6 +15,13 @@ from typing import TYPE_CHECKING
 
 from pipeline.application.pronunciation import apply_pronunciation
 from pipeline.application.stage_cache import atomic_write, file_hash
+from pipeline.domain.local_voices import (
+    LOCAL_ENGINES,
+    is_local_voice,
+    local_voice_engine,
+    local_voice_spec,
+    normalize_local_voice_id,
+)
 from pipeline.domain.subtitle_types import SubtitleSegment
 from pipeline.domain.voice_profiles import HTX_CLEAR_VOICE, clear_target_hz
 from pipeline.infrastructure.edge_tts import (
@@ -34,6 +41,8 @@ from pipeline.infrastructure.gemini_tts import (
 )
 from pipeline.infrastructure.gpu_guard import gpu_slot
 from pipeline.infrastructure.gtts_tts import GTTS_TONE_PROFILE, GoogleTranslateTTSSynthesizer
+from pipeline.infrastructure.local_vi_tts import LOCAL_TTS_PROFILE, LocalViTTSSynthesizer
+from pipeline.infrastructure.resource_guard import cpu_heavy_slot
 from pipeline.infrastructure.vieneu_tts import VieNeuCloneSynthesizer
 
 if TYPE_CHECKING:
@@ -78,6 +87,7 @@ class Providers:
     clone: Callable = VieNeuCloneSynthesizer
     gtts: Callable = GoogleTranslateTTSSynthesizer
     gemini: Callable = GeminiTTSSynthesizer
+    local: Callable = LocalViTTSSynthesizer
 
 
 def rendered_voice_label(engine: str, voices, language: str, rate: int, pitch: int) -> str:
@@ -85,7 +95,14 @@ def rendered_voice_label(engine: str, voices, language: str, rate: int, pitch: i
         return "Giọng cá nhân"
     labels = set()
     for voice in set(voices):
-        if engine == "gtts" and voice == HTX_CLEAR_VOICE:
+        if engine in LOCAL_ENGINES:
+            spec = local_voice_spec(voice)
+            labels.add(
+                f"{spec.name} ({LOCAL_ENGINES[engine]})"
+                if spec is not None
+                else f"{voice} ({LOCAL_ENGINES[engine]})"
+            )
+        elif engine == "gtts" and voice == HTX_CLEAR_VOICE:
             labels.add(f"HTX Clear · {clear_target_hz(pitch)} Hz")
         elif engine == "gtts":
             scale = resolve_voice_profile(voice, rate, pitch)[3]
@@ -102,9 +119,20 @@ def engine_order(use_cloned_voice, voice_by_speaker, segments, *, prefer_quality
     has_gemini_voice = any(
         isinstance(v, str) and v.startswith("gemini:") for v in voice_by_speaker.values()
     )
+    local_engines = {
+        eng
+        for v in voice_by_speaker.values()
+        if (eng := local_voice_engine(v if isinstance(v, str) else None)) is not None
+    }
 
     if use_cloned_voice:
         engine_chain = ["clone"]
+    elif local_engines:
+        if len(local_engines) > 1 or any(
+            not is_local_voice(v if isinstance(v, str) else None) for v in voice_by_speaker.values()
+        ):
+            raise ValueError("Hãy chọn cùng một nhóm giọng offline cho toàn bộ video.")
+        engine_chain = [next(iter(local_engines))]
     elif HTX_CLEAR_VOICE in voice_by_speaker.values():
         # Named profile, not a fallback: its timbre relies on the same Vietnamese source.
         engine_chain = ["gtts"]
@@ -418,6 +446,8 @@ def synthesize_pass(
     with ExitStack() as stack:
         if use_cloned_voice:
             stack.enter_context(gpu_slot())
+        elif engine in LOCAL_ENGINES:
+            stack.enter_context(cpu_heavy_slot(cancel_check=cancel_check))
         synthesizers: dict[str, object] = {}
         clone_key = file_hash(options.custom_voice_ref_audio) if use_cloned_voice else None
         cloned_tts = (
@@ -453,6 +483,25 @@ def synthesize_pass(
                     )
                 tts = synthesizers[seg_voice]
                 cache_profile = f"{GTTS_TONE_PROFILE}|{gtts_pitch:.3f}|{gtts_speed:.3f}"
+            elif engine in LOCAL_ENGINES:
+                raw_v = (
+                    normalize_local_voice_id(voice_by_speaker[seg.speaker])
+                    or voice_by_speaker[seg.speaker]
+                )
+                seg_voice = raw_v
+                if seg_voice not in synthesizers:
+                    synthesizers[seg_voice] = stack.enter_context(
+                        providers.local(
+                            voice=raw_v,
+                            language=target_language,
+                            rate_percent=options.rate_percent,
+                            pitch_hz=options.pitch_hz,
+                        )
+                    )
+                tts = synthesizers[seg_voice]
+                # Adaptive pacing dieu chinh toc do o buoc ghep track, nen doi rate_percent
+                # van dung lai duoc clip ONNX da sinh trong tts_cache.
+                cache_profile = LOCAL_TTS_PROFILE
             elif engine == "gemini":
                 g_voice = resolve_gemini_voice(voice_by_speaker[seg.speaker])
                 seg_voice = f"gemini:{g_voice}"

@@ -104,16 +104,12 @@ export default function JobCard({
                   "Phụ đề rời"
                 )}
               </span>
-              {job.config_summary.bgm_enabled ? (
-                <span className="rounded-md bg-indigo-50 px-2 py-0.5 font-medium text-indigo-800 ring-1 ring-indigo-200/70 dark:bg-indigo-500/15 dark:text-indigo-300 dark:ring-indigo-500/30">
-                  🎵 Nhạc nền {Math.round((job.config_summary.bgm_volume ?? 0.22) * 100)}%
-                </span>
-              ) : job.config_summary.preserve_original_music ? (
+              {job.config_summary.preserve_original_music && (
                 <span className="rounded-md bg-indigo-50 px-2 py-0.5 font-medium text-indigo-800 ring-1 ring-indigo-200/70 dark:bg-indigo-500/15 dark:text-indigo-300 dark:ring-indigo-500/30">
                   🎼 Nhạc nền gốc AI{" "}
-                  {Math.round((job.config_summary.original_music_volume ?? 0.95) * 100)}%
+                  {Math.round((job.config_summary.original_music_volume ?? 1.0) * 100)}%
                 </span>
-              ) : null}
+              )}
               {job.config_summary.trim_seconds && (
                 <span className="rounded-md bg-amber-50 px-2 py-0.5 font-medium text-amber-800 ring-1 ring-amber-200/70 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30">
                   ✂️ Cắt thử {job.config_summary.trim_seconds}s

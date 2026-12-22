@@ -65,7 +65,7 @@ export const PIPELINE_STEPS = [
   { key: "merge", label: "Ghép kết quả" },
   { key: "translate", label: "Dịch" },
   { key: "dub", label: "Lồng tiếng" },
-  { key: "bgm", label: "Chèn nhạc nền" },
+  { key: "bgm", label: "Tách nhạc nền gốc" },
   { key: "done", label: "Hoàn thành" },
 ];
 
@@ -80,6 +80,33 @@ export const STT_MODEL_CHOICES: { label: string; value: string }[] = [
 
 export const HTX_CLEAR = "vi-preset:htx_clear_250";
 
+export const LOCAL_VOICE_ENGINES: Record<string, "zerotts" | "vieneu"> = {
+  "local:tien-dat": "zerotts",
+  "local:gia-huy": "zerotts",
+  "local:quang-minh": "zerotts",
+  "local:huu-duc": "zerotts",
+  "local:thai-son": "vieneu",
+  "local:thanh-binh": "vieneu",
+  "local:hai-dang": "vieneu",
+  "local:thien-minh": "vieneu",
+  "lab:tien-dat": "zerotts",
+  "lab:gia-huy": "zerotts",
+  "lab:quang-minh": "zerotts",
+  "lab:huu-duc": "zerotts",
+  "lab:thai-son": "vieneu",
+  "lab:thanh-binh": "vieneu",
+  "lab:hai-dang": "vieneu",
+  "lab:thien-minh": "vieneu",
+};
+
+export function isLocalVoice(voice?: string | null): boolean {
+  return Boolean(voice && voice in LOCAL_VOICE_ENGINES);
+}
+
+export function localVoiceEngine(voice?: string | null): "zerotts" | "vieneu" | null {
+  return voice ? (LOCAL_VOICE_ENGINES[voice] ?? null) : null;
+}
+
 export function pitchLabel(voice?: string | null, pitch = 0) {
   if (voice === HTX_CLEAR) return String(250 + pitch) + " Hz";
   return (pitch >= 0 ? "+" : "") + pitch + " Hz";
@@ -87,6 +114,14 @@ export function pitchLabel(voice?: string | null, pitch = 0) {
 
 export const VOICE_LABELS: Record<string, string> = {
   [HTX_CLEAR]: "HTX 250 Hz Clear",
+  "local:tien-dat": "Tiến Đạt · ZeroTTS Offline",
+  "local:thai-son": "Thái Sơn · VieNeu v3 Turbo Offline",
+  "local:gia-huy": "Gia Huy · ZeroTTS Offline",
+  "local:quang-minh": "Quang Minh · ZeroTTS Offline",
+  "local:huu-duc": "Hữu Đức · ZeroTTS Offline",
+  "local:thanh-binh": "Thanh Bình · VieNeu v3 Turbo Offline",
+  "local:hai-dang": "Hải Đăng · VieNeu v3 Turbo Offline",
+  "local:thien-minh": "Thiện Minh · VieNeu v3 Turbo Offline",
   "vi-preset:tiktok_review": "NamMinh · Review Công Nghệ TikTok",
   "vi-preset:podcast": "NamMinh · Podcast Trầm Ấm",
   "vi-preset:storyteller": "NamMinh · Kể Chuyện / Tài Liệu",
@@ -128,8 +163,10 @@ export function renderQualityLabel(q?: string | null): string {
 export function formatEngineLabel(engine?: string | null): string {
   if (!engine) return "Chưa xác định";
   const low = engine.toLowerCase();
+  if (low === "zerotts") return "ZeroTTS (Offline)";
+  if (low === "vieneu") return "VieNeu v3 Turbo (Offline)";
   if (low.includes("edge")) return "Edge Neural TTS";
-  if (low.includes("vieneu") || low.includes("clone")) return "VieNeu Voice Clone";
+  if (low.includes("clone")) return "VieNeu Voice Clone";
   if (low.includes("gemini")) return "Gemini TTS";
   if (low === "gtts") return "gTTS";
   return engine;

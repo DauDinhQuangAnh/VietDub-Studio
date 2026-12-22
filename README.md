@@ -12,11 +12,12 @@
 - **🌐 Dịch ngữ cảnh tự động & phát âm chuẩn (chạy ngầm, không cần cấu hình tay):**
   - Gemini dịch theo đợt lớn (tối đa 100 câu / 12.000 ký tự mỗi đợt — video ≤ 6 phút chỉ 1 request), tự chia đôi khi sai định dạng, tự trích xuất phiên âm cho tên riêng/thuật ngữ ngoại ngữ và dự phòng bằng NLLB offline khi mất mạng hoặc hết quota.
 - **🎙️ Lồng tiếng & căn nhịp tự động (Adaptive Pacing):**
-  - Job tiếng Việt mới và bộ lưu HTX mặc định dùng **HTX 250 Hz Clear** (`+8%`, giữ nhạc nền & SFX gốc 95% tách bằng UVR MDX-Net + Auto-Ducking, Broadcast Mastering `-14 LUFS`, limiter `-1.1 dBFS`).
-  - Vẫn hỗ trợ chọn **Edge NamMinh**, **Gemini Studio TTS** (khóa 1 tông giọng nam trẻ sáng `style-v3`) và dự phòng gTTS hạ tông nam.
-- **📱 Xuất khổ dọc 9:16 TikTok & Phụ đề Cổ điển (chỉ chọn Có / Không):**
+  - Hỗ trợ **8 giọng nam tiếng Việt chạy offline hoàn toàn (ONNX CPU, không cần mạng/quota)**: **ZeroTTS** (`Tiến Đạt`, `Gia Huy`, `Quang Minh`, `Hữu Đức`) và **VieNeu v3 Turbo INT8** (`Thái Sơn`, `Thanh Bình`, `Hải Đăng`, `Thiện Minh`), kèm chống lặp câu tự động và chuẩn hóa phát âm tiếng Việt/từ ngoại lai.
+  - Mặc định giữ **HTX 250 Hz Clear** (`+8%`) cùng 2 bộ lưu mới **Offline Tự Nhiên · Tiến Đạt** và **Offline Nhanh · Thái Sơn**, phối âm gốc `10%`, giữ nhạc nền & SFX gốc `100%` đồng điệu tách bằng UVR MDX-Net, Broadcast Mastering `-14 LUFS`, limiter `-1.9 dBFS`.
+  - Vẫn hỗ trợ **Edge NamMinh**, **Gemini Studio TTS** (khóa 1 tông giọng nam trẻ sáng `style-v3`) và dự phòng gTTS hạ tông nam.
+- **📱 Xuất khổ dọc 9:16 TikTok & Phụ đề Cổ điển (mặc định Không dùng):**
   - Mọi video ngang tự chuyển sang khung dọc **`1080×1920`** (nền mờ + video sắc nét ở giữa); video dọc (Shorts/Reels) giữ nguyên khung gốc.
-  - Khi bật gắn phụ đề: dùng duy nhất kiểu **Cổ điển** (`Be Vietnam Pro` đậm, viền đen + bóng nhẹ, trải rộng **94%** chiều ngang), đặt **ngay sát bên dưới mép video** (cách `24px`) trong 1 lượt encode duy nhất.
+  - Mặc định **Không** gắn chữ và không xuất tệp phụ đề để tối ưu tốc độ. Khi cần chọn **Có**: dùng duy nhất kiểu **Cổ điển** (`Be Vietnam Pro` đậm, viền đen + bóng nhẹ, trải rộng **94%** chiều ngang), đặt **ngay sát bên dưới mép video** (cách `24px`) trong 1 lượt encode duy nhất.
 - **⚡ Quy trình tạo video tinh gọn 5 bước:**
   - **Nguồn → Giọng đọc → Phụ đề (Có / Không) → Âm thanh & xuất → Xem lại** (kèm tạo hàng loạt 1–15 URL và quản lý phiên bản `v1/v2/v3` tại chỗ trên cùng `job_id`).
 - **✂️ Chia phần tròn câu & Đăng / Lên lịch TikTok:**
@@ -53,6 +54,7 @@ docker compose up -d --build
   ```
 
 ### Lồng tiếng & dự phòng giọng nam
+- **Giọng offline tiếng Việt (`local:*`):** 4 giọng **ZeroTTS ONNX** (`Tiến Đạt`, `Gia Huy`, `Quang Minh`, `Hữu Đức`) và 4 giọng **VieNeu v3 Turbo ONNX INT8** (`Thái Sơn`, `Thanh Bình`, `Hải Đăng`, `Thiện Minh`). Chạy trực tiếp trên ONNX Runtime CPU (nạp mô hình từ `LOCAL_TTS_MODELS_DIR=/app/storage/local_tts_models`, cache trong RAM theo tiến trình, không tranh VRAM GPU), chuẩn hóa đơn vị/ký hiệu tiếng Việt + phiên âm thuật ngữ, tự phát hiện lặp câu/đuôi bất thường và thử lại tối đa 2 lần.
 - **HTX 250 Hz Clear** dùng trực tiếp gTTS tiếng Việt + cân cao độ Praat (`250 Hz`) + nâng formant 7,5% + lọc bớt ồm 250/520 Hz.
 - **Edge TTS (`vi-VN-NamMinhNeural`):** thử 4 lần/câu (backoff `1 → 2,5 → 5s` có jitter, `EDGE_TTS_CONCURRENCY` 1–2); nếu quá 35 giây thăm dò không tạo được câu nào hoặc 3 câu liên tiếp lỗi thì chuyển sang Gemini TTS (mặc định clip ≤ 35 câu qua `GEMINI_TTS_MAX_SEGMENTS`, hoặc bật *Ưu tiên chất lượng giọng*) rồi gTTS hạ tông nam.
 - **Gemini TTS (`gemini:*`):** khóa 1 model sau câu đầu, chỉ dẫn giọng nam trẻ trung-sáng (`style-v3`, `temperature=0.25`, `seed=7`), gộp tối đa 5 câu trên `gemini-3.1-flash-tts-preview` và đọc từng câu trên `gemini-2.5-flash-preview-tts`.

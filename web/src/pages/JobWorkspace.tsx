@@ -36,6 +36,10 @@ function useWorkspace() {
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [tiktokCaption, setTiktokCaption] = useState("");
+  const [captionSafety, setCaptionSafety] = useState<{
+    level: "safe" | "caution" | "high_risk";
+    warnings: { code: string; severity: string; label: string; message: string }[];
+  } | null>(null);
   const [tiktokResult, setTiktokResult] = useState<string | null>(null);
   const [tiktokTaskId, setTiktokTaskId] = useState<string | null>(null);
   const [schedParts, setSchedParts] = useState<number>(3);
@@ -124,11 +128,20 @@ function useWorkspace() {
 
   const generateCaption = useMutation({
     mutationFn: () =>
-      api.post<{ caption: string }>(`/api/tiktok/jobs/${id}/caption`, {
+      api.post<{
+        caption: string;
+        safety?: {
+          level: "safe" | "caution" | "high_risk";
+          warnings: { code: string; severity: string; label: string; message: string }[];
+        };
+      }>(`/api/tiktok/jobs/${id}/caption`, {
         version: viewingVersion,
         filename: resultVideo?.name,
       }),
-    onSuccess: (res) => setTiktokCaption(res.caption),
+    onSuccess: (res) => {
+      setTiktokCaption(res.caption);
+      setCaptionSafety(res.safety ?? null);
+    },
     onError: (err) =>
       setTiktokResult(err instanceof ApiError ? err.message : "Không tạo được caption AI."),
   });
@@ -228,6 +241,7 @@ function useWorkspace() {
   function selectFile(name: string) {
     setChoice(name);
     setTiktokCaption("");
+    setCaptionSafety(null);
     setTiktokResult(null);
     setTiktokTaskId(null);
     setSchedMsg(null);
@@ -273,6 +287,7 @@ function useWorkspace() {
     cancelJobMutation,
     createSchedule,
     files,
+    captionSafety,
     generateCaption,
     id,
     isJobBusy,
