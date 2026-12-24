@@ -110,34 +110,8 @@ export default function AppNavigation() {
             </div>
           </div>
 
-          {/* Mobile compact Cloud/GPU switcher + Theme toggle */}
-          <div className="flex items-center gap-1.5 xl:hidden">
-            <div className="inline-flex rounded-xl border border-line bg-cream-soft/90 p-0.5 text-[11px] font-bold">
-              <button
-                type="button"
-                onClick={() => handleModeChange("CLOUD_FREE_API")}
-                className={
-                  "rounded-lg px-2 py-1.5 transition " +
-                  (executionMode === "CLOUD_FREE_API"
-                    ? "bg-primary text-white shadow-xs"
-                    : "text-ink-soft")
-                }
-              >
-                ⚡ Cloud
-              </button>
-              <button
-                type="button"
-                onClick={() => handleModeChange("GPU_LOCAL")}
-                className={
-                  "rounded-lg px-2 py-1.5 transition " +
-                  (executionMode === "GPU_LOCAL"
-                    ? "bg-primary text-white shadow-xs"
-                    : "text-ink-soft")
-                }
-              >
-                🖥️ GPU
-              </button>
-            </div>
+          {/* Mobile theme toggle */}
+          <div className="flex items-center xl:hidden">
             <div className="md:hidden"><ThemeToggleButton compact /></div>
           </div>
 
@@ -149,6 +123,7 @@ export default function AppNavigation() {
                 <Link
                   key={item.to}
                   to={item.to}
+                  aria-current={active ? "page" : undefined}
                   className={
                     "whitespace-nowrap rounded-xl px-1 xl:px-2 py-2 text-xs xl:text-sm font-medium transition-colors " +
                     (active
@@ -188,9 +163,10 @@ export default function AppNavigation() {
               <Link
                 key={item.to}
                 to={item.to}
+                aria-current={active ? "page" : undefined}
                 className={
-                  "flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-semibold transition active:scale-95 " +
-                  (active ? "text-primary" : "text-ink-soft")
+                  "flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-2xl px-1 py-1 text-[11px] font-semibold transition active:scale-95 " +
+                  (active ? "bg-primary-soft text-primary" : "text-ink-soft")
                 }
               >
                 <NavIcon to={item.to} active={active} />
@@ -201,12 +177,13 @@ export default function AppNavigation() {
 
           <Link
             to="/studio/new"
-            className="flex flex-col items-center justify-center active:scale-95"
+            aria-current={isCreateActive ? "page" : undefined}
+            className="flex min-h-14 flex-col items-center justify-center gap-0.5 active:scale-95"
             aria-label="Tạo video mới"
           >
             <span
               className={
-                "flex h-11 w-11 items-center justify-center rounded-2xl shadow-md transition " +
+                "flex h-10 w-10 items-center justify-center rounded-2xl shadow-md transition " +
                 (isCreateActive
                   ? "bg-orange-600 text-white ring-4 ring-orange-200 dark:ring-primary/30"
                   : "bg-gradient-to-br from-orange-500 to-orange-600 text-white")
@@ -216,6 +193,7 @@ export default function AppNavigation() {
                 <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
               </svg>
             </span>
+            <span className="text-[10px] font-semibold text-ink-soft">Tạo mới</span>
           </Link>
 
           {NAV_ITEMS.slice(2).map((item) => {
@@ -224,9 +202,10 @@ export default function AppNavigation() {
               <Link
                 key={item.to}
                 to={item.to}
+                aria-current={active ? "page" : undefined}
                 className={
-                  "flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-semibold transition active:scale-95 " +
-                  (active ? "text-primary" : "text-ink-soft")
+                  "flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-2xl px-1 py-1 text-[11px] font-semibold transition active:scale-95 " +
+                  (active ? "bg-primary-soft text-primary" : "text-ink-soft")
                 }
               >
                 <NavIcon to={item.to} active={active} />

@@ -72,7 +72,7 @@ export default function Player({
               controls
               playsInline
               preload="metadata"
-              className="aspect-video w-full rounded-xl bg-black"
+              className="mx-auto max-h-[72svh] w-full max-w-[405px] rounded-xl bg-black object-contain"
               src={fileUrl(id, resultVideo.name, viewingVersion)}
             />
           </div>

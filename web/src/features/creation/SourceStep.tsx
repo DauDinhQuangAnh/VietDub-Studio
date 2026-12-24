@@ -1,5 +1,3 @@
-import { Link } from "react-router-dom";
-
 import ExecutionEngineToggle, { type ExecutionMode } from "../../components/ExecutionModeToggle";
 
 import Spinner from "../../components/Spinner";
@@ -187,45 +185,111 @@ export default function SourceStep({
         }}
       />
 
-      <div className="flex flex-col gap-1.5 rounded-xl border border-primary/20 bg-primary-soft/40 px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between">
-        <span>💡 Chỉ muốn tải video hoặc âm thanh về máy, không cần dịch bằng AI?</span>
-        <Link
-          to="/downloader"
-          className="shrink-0 whitespace-nowrap font-semibold text-primary underline"
-        >
-          👉 Mở công cụ tải video
-        </Link>
-      </div>
-
       <h2 className="text-lg font-semibold">Chọn nguồn video</h2>
 
       <div className="grid gap-2 sm:grid-cols-2">
-        {(["upload", "download"] as SourceMode[]).map((mode) => (
-          <button
-            key={mode}
-            type="button"
-            className={
-              "rounded-lg border px-4 py-3 text-left transition " +
-              (sourceMode === mode
-                ? "border-primary bg-primary-soft"
-                : "border-line bg-surface hover:border-primary/40")
-            }
-            onClick={() => {
-              if (sourceMode === mode) return;
-              setSourceMode(mode);
-              setMaxStepReached(0);
-            }}
-          >
-            <span className="font-semibold">
-              {mode === "upload" ? "Tải tệp lên" : "Tải từ đường dẫn"}
-            </span>
-            <p className="mt-1 text-xs text-ink-soft">
-              {mode === "upload"
-                ? "Chọn video hoặc âm thanh có sẵn trên máy."
-                : "Hỗ trợ YouTube, Douyin và các nguồn tương thích với yt-dlp."}
-            </p>
-          </button>
-        ))}
+        {(["upload", "download"] as SourceMode[]).map((mode) => {
+          const selected = sourceMode === mode;
+          return (
+            <button
+              key={mode}
+              type="button"
+              aria-pressed={selected}
+              className={
+                "group flex min-h-24 w-full items-start gap-3 rounded-2xl border-2 p-4 text-left transition-all duration-200 focus-visible:ring-4 focus-visible:ring-primary/20 " +
+                (selected
+                  ? "border-primary bg-primary-soft shadow-md ring-2 ring-primary/15"
+                  : "border-line bg-surface hover:border-primary/50 hover:bg-cream-soft hover:shadow-sm")
+              }
+              onClick={() => {
+                if (selected) return;
+                setSourceMode(mode);
+                setMaxStepReached(0);
+              }}
+            >
+              <span
+                className={
+                  "flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition-colors " +
+                  (selected
+                    ? "bg-primary text-white shadow-sm"
+                    : "bg-cream-soft text-ink-soft group-hover:bg-primary-soft group-hover:text-primary")
+                }
+                aria-hidden="true"
+              >
+                {mode === "upload" ? (
+                  <svg
+                    className="h-5 w-5"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M12 16V4m0 0L7 9m5-5 5 5M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"
+                    />
+                  </svg>
+                ) : (
+                  <svg
+                    className="h-5 w-5"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="m10 13.5 4-4m-6.5 6.5-1 1a4 4 0 0 1-5.7-5.7l4-4a4 4 0 0 1 5.7 0m3 3a4 4 0 0 1 5.7 0 4 4 0 0 1 0 5.7l-4 4a4 4 0 0 1-5.7 0"
+                    />
+                  </svg>
+                )}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-ink">
+                    {mode === "upload" ? "Tải tệp lên" : "Tải từ đường dẫn"}
+                  </span>
+                  <span
+                    className={
+                      "inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border transition-colors " +
+                      (selected
+                        ? "border-primary bg-primary text-white"
+                        : "border-line bg-surface text-transparent group-hover:border-primary/50")
+                    }
+                    aria-hidden="true"
+                  >
+                    <svg
+                      className="h-3.5 w-3.5"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="3"
+                    >
+                      <path strokeLinecap="round" strokeLinejoin="round" d="m5 12 4 4L19 6" />
+                    </svg>
+                  </span>
+                </span>
+                <span className="mt-1 block text-xs leading-relaxed text-ink-soft">
+                  {mode === "upload"
+                    ? "Chọn video hoặc âm thanh có sẵn trên máy."
+                    : "Dán liên kết video cần lồng tiếng."}
+                </span>
+                <span
+                  className={
+                    "mt-2 inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide transition-colors " +
+                    (selected
+                      ? "bg-primary/10 text-primary"
+                      : "bg-cream-soft text-ink-soft group-hover:text-primary")
+                  }
+                >
+                  {selected ? "Đang chọn" : mode === "upload" ? "Từ thiết bị" : "Từ liên kết"}
+                </span>
+              </span>
+            </button>
+          );
+        })}
       </div>
 
       {sourceMode === "upload" && (

@@ -25,16 +25,22 @@ html.dark {
   --c-cream-soft: 27 36 52;
   --c-cream-dark: 36 48 68;
   --c-surface: 19 26 38;
-  --c-line: 38 50 71;
+  --c-line: 61 77 99;
   --c-ink: 241 245 249;
   --c-ink-soft: 148 163 184;
   --c-primary: 249 115 22;
   --c-primary-soft: 46 25 14;
   --c-primary-hover: 234 88 12;
 
-  --shadow-xs: 0 1px 2px 0 rgba(0, 0, 0, 0.35);
-  --shadow-card: 0 2px 10px -2px rgba(0, 0, 0, 0.42), 0 1px 2px 0 rgba(0, 0, 0, 0.28);
-  --shadow-card-hover: 0 12px 28px -8px rgba(0, 0, 0, 0.55), 0 2px 8px -2px rgba(0, 0, 0, 0.35);
+  --shadow-xs: 0 1px 2px 0 rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(148, 163, 184, 0.06);
+  --shadow-card:
+    0 2px 10px -2px rgba(0, 0, 0, 0.42),
+    0 1px 2px 0 rgba(0, 0, 0, 0.28),
+    0 0 0 1px rgba(148, 163, 184, 0.07);
+  --shadow-card-hover:
+    0 12px 28px -8px rgba(0, 0, 0, 0.55),
+    0 2px 8px -2px rgba(0, 0, 0, 0.35),
+    0 0 0 1px rgba(148, 163, 184, 0.13);
   color-scheme: dark;
 }
 
@@ -43,6 +49,9 @@ html.dark {
   body {
     overflow-x: clip;
     -webkit-tap-highlight-color: transparent;
+  }
+  :focus-visible {
+    @apply outline-none ring-2 ring-primary ring-offset-2 ring-offset-surface;
   }
   body {
     @apply bg-cream text-ink font-sans antialiased transition-colors duration-200 selection:bg-primary/20 selection:text-primary;
@@ -56,16 +65,17 @@ html.dark {
 
 @layer components {
   .btn-primary {
-    @apply inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-all duration-150 hover:bg-primary-hover hover:shadow active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 disabled:active:scale-100;
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-all duration-150 hover:bg-primary-hover hover:shadow active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 disabled:active:scale-100;
   }
   .btn-ghost {
-    @apply inline-flex min-h-[40px] items-center justify-center gap-2 rounded-xl border border-line bg-surface px-3.5 py-2 text-sm font-medium text-ink shadow-xs transition-all duration-150 hover:border-slate-300 hover:bg-cream-soft hover:text-primary active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 dark:hover:border-slate-600;
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-line bg-surface px-3.5 py-2 text-sm font-medium text-ink shadow-xs transition-all duration-150 hover:border-slate-300 hover:bg-cream-soft hover:text-primary active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 dark:hover:border-slate-600;
   }
   .card {
     @apply rounded-2xl border border-line/90 bg-surface p-4 shadow-card transition-colors duration-200 sm:p-5;
   }
   .input {
     @apply w-full rounded-xl border border-line bg-surface px-3.5 py-2.5 text-base text-ink placeholder:text-slate-400 outline-none transition focus:border-primary focus:ring-4 focus:ring-primary/15 sm:text-sm dark:placeholder:text-slate-500;
+    min-height: 44px;
   }
   .label {
     @apply mb-1.5 block text-xs font-semibold uppercase tracking-wide text-ink-soft;

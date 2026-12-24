@@ -233,7 +233,7 @@ export default function Editor() {
                 controls
                 playsInline
                 preload="metadata"
-                className="aspect-video w-full rounded-xl bg-black"
+                className="mx-auto max-h-[60svh] w-full max-w-[360px] rounded-xl bg-black object-contain"
                 src={videoSrc}
               />
               {files && files.subtitles.length > 0 && (
