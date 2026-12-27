@@ -765,6 +765,6 @@ def test_host_chrome_poll_recovers_from_transient_disconnect(
         raise AssertionError(path)
 
     monkeypatch.setattr(web.HostChromeBridgeUploader, "_request", flaky_request)
-    monkeypatch.setattr(web.time, "sleep", lambda _s: None)
+    monkeypatch.setattr("pipeline.infrastructure.tiktok_bridge_client.time.sleep", lambda _s: None)
     assert uploader.upload("default", video, "Xin chào #test", visibility="private") == "77999"
     assert polls["n"] == 3

@@ -1,25 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import Spinner from "../../components/Spinner";
-import { api } from "../../lib/api_client";
-import { useWebSession, webKey, type DirectTask } from "../../lib/tiktok_web";
+import type { DirectTask } from "../../lib/tiktok_web";
+import { isActiveTask, useDirectPublish, type DirectVideo } from "./useDirectPublish";
 
-type Props = {
-  jobId: string;
-  version: number;
-  filename?: string;
-  title: string;
-  disabled: boolean;
-};
-
-function active(row?: DirectTask) {
-  return row?.status === "pending" || row?.status === "running";
-}
-
-function saveTask(rows: DirectTask[] = [], task: DirectTask) {
-  return [task, ...rows.filter(row => row.task_id !== task.task_id)].slice(0, 50);
-}
+type Props = DirectVideo & { disabled: boolean };
 
 function FailureDetails({ row }: { row: DirectTask }) {
   if (row.status !== "failed") return null;
@@ -41,60 +26,16 @@ function FailureDetails({ row }: { row: DirectTask }) {
   );
 }
 
-export default function DirectPublish({ jobId, version, filename, title, disabled }: Props) {
-  const client = useQueryClient();
-  const { data: session, isLoading, isError } = useWebSession();
+export default function DirectPublish({ disabled, ...video }: Props) {
+  const { version, filename } = video;
   const [visibility, setVisibility] = useState<DirectTask["visibility"]>("public");
   const [ai, setAi] = useState(false);
   const [comment, setComment] = useState(true);
   const [duet, setDuet] = useState(true);
   const [stitch, setStitch] = useState(true);
-  const base = "/api/tiktok/jobs/" + jobId;
-  const key = ["direct-history", jobId];
-  const history = useQuery({
-    queryKey: key,
-    queryFn: () => api.get<DirectTask[]>(base + "/direct-tasks"),
-    enabled: !!jobId,
-  });
-  const rows = history.data ?? [];
-  const taskId = rows.find(row => active(row))?.task_id;
-  const task = useQuery({
-    queryKey: ["direct-task", taskId],
-    enabled: !!taskId,
-    queryFn: async () => {
-      const row = await api.get<DirectTask>("/api/tiktok/direct-tasks/" + taskId);
-      client.setQueryData<DirectTask[]>(key, old => saveTask(old, row));
-      if (!active(row)) void client.invalidateQueries({ queryKey: webKey });
-      return row;
-    },
-    retry: false,
-    refetchInterval: query => (!query.state.data || active(query.state.data) ? 2000 : false),
-  });
-  const publish = useMutation({
-    mutationFn: () =>
-      api.post<DirectTask>(base + "/publish-direct", {
-        version,
-        filename,
-        title,
-        visibility,
-        ai_label: ai,
-        convert_vertical: true,
-        session_updated_at: session?.updated_at,
-        allow_comment: comment,
-        allow_duet: duet,
-        allow_stitch: stitch,
-      }),
-    onSuccess: async row => {
-      await client.cancelQueries({ queryKey: key });
-      client.setQueryData<DirectTask[]>(key, old => saveTask(old, row));
-    },
-    onError: () => {
-      void history.refetch();
-      void client.invalidateQueries({ queryKey: webKey });
-    },
-  });
-  const current = rows.find(row => row.version === version && row.filename === filename);
-  const busy = !!taskId || publish.isPending;
+  const {
+    session, isLoading, isError, rows, activeTask, current, busy, publish, historyReady, statusError,
+  } = useDirectPublish(video, { visibility, ai, comment, duet, stitch });
   const ready = session?.available && session?.connected;
   const isHostChrome = session?.auth_mode === "host_chrome";
   return (
@@ -195,14 +136,14 @@ export default function DirectPublish({ jobId, version, filename, title, disable
               <button
                 type="button"
                 className="btn-primary w-full text-sm"
-                disabled={disabled || !history.isSuccess || busy}
+                disabled={disabled || !historyReady || busy}
                 onClick={() => publish.mutate()}
               >
                 {busy ? (
                   <>
                     <Spinner className="h-4 w-4" />
-                    {taskId
-                      ? "Tiến trình " + rows[0].progress + "% · " + rows[0].message
+                    {activeTask
+                      ? "Tiến trình " + activeTask.progress + "% · " + activeTask.message
                       : "Đang chuẩn bị..."}
                   </>
                 ) : visibility === "public" ? (
@@ -220,10 +161,10 @@ export default function DirectPublish({ jobId, version, filename, title, disable
           {publish.error.message}
         </p>
       )}
-      {(history.isError || task.isError) && (
+      {statusError && (
         <p role="alert">Chưa cập nhật được trạng thái. Hãy kiểm tra kênh trước khi đăng lại.</p>
       )}
-      {current && !active(current) && (
+      {current && !isActiveTask(current) && (
         <div
           role="status"
           className={
@@ -251,7 +192,7 @@ export default function DirectPublish({ jobId, version, filename, title, disable
                 {new Date(r.created_at).toLocaleString("vi-VN")}
               </span>
               <strong title={r.message}>
-                {active(r) ? r.progress + "%" : r.status === "done" ? "Đã gửi" : "Thất bại"}
+                {isActiveTask(r) ? r.progress + "%" : r.status === "done" ? "Đã gửi" : "Thất bại"}
               </strong>
               {r.status === "failed" && r.task_id !== current?.task_id && (
                 <details className="w-full">

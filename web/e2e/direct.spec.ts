@@ -68,6 +68,18 @@ test("Phiên web, chọn bản cũ và khôi phục sau khi tải lại", async 
   await page.getByLabel("Gắn nhãn nội dung do AI tạo").check();
   await page.getByRole("button",{name:"Đăng ngay lên TikTok"}).click();
   await expect(page.getByRole("button",{name:/65%/})).toBeDisabled();
+  // Khi lần đọc trạng thái bị gián đoạn, dùng đúng tác vụ đang chạy trong lịch sử.
+  const historyUrl = "**/api/tiktok/jobs/sample/direct-tasks";
+  const taskUrl = "**/api/tiktok/direct-tasks/fake";
+  await page.route(historyUrl, route => route.fulfill({json: [
+    {...task, task_id:"older", status:"done", progress:100, message:"Đã xong"},
+    task,
+  ]}));
+  await page.route(taskUrl, route => route.abort());
+  await page.reload();
+  await expect(page.getByRole("button", {name:/65% · Đang tải bản thử/})).toBeDisabled();
+  await page.unroute(historyUrl);
+  await page.unroute(taskUrl);
   await page.reload();
   await expect(page.getByRole("button",{name:/65%/})).toBeDisabled();
   finish=true;

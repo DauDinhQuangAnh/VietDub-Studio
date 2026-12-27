@@ -37,6 +37,25 @@ _ERRORS = {
 }
 
 
+class BridgeError(RuntimeError):
+    """Giữ mã lỗi của Bridge để dùng chung bộ phân loại với SDK."""
+
+    def __init__(
+        self,
+        kind: str,
+        message: str,
+        *,
+        http_status: int | None = None,
+        status_code: int | None = None,
+        status_msg: str = "",
+    ) -> None:
+        super().__init__(message)
+        self.kind = kind if kind in _ERRORS else "UploadError"
+        self.status = http_status
+        self.status_code = status_code
+        self.status_msg = status_msg
+
+
 def _number(value: object) -> int | None:
     if isinstance(value, (str, int)) and re.fullmatch(r"-?[0-9]{1,10}", str(value)):
         return int(value)
@@ -122,7 +141,7 @@ class DirectUploadError(ValueError):
     """Thông tin đã lọc để lưu vào lịch sử lượt đăng."""
 
     def __init__(self, exc: Exception) -> None:
-        kind = type(exc).__name__
+        kind = exc.kind if isinstance(exc, BridgeError) else type(exc).__name__
         text = str(exc)
         stage = _ERRORS.get(kind, "unknown")
         part = None

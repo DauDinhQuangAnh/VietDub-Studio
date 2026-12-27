@@ -1,14 +1,7 @@
-"""Host Chrome Bridge cuc bo (Windows 127.0.0.1:5175) cho VietDub Studio.
+"""Host Chrome Bridge cho VietDub Studio trên Windows.
 
-Muc dich:
-- Dung chinh Google Chrome that cai tren Windows voi ho so persistent rieng
-  (`storage/tiktok_web/chrome_profile/`).
-- Khong bao gio copy/tiem `sessionid` tu trinh duyet khac -> giu nguyen cap khoa ECDSA
-  `tt-ticket-guard` trong IndexedDB, dau van tay Windows/GPU/font that, mui gio
-  `Asia/Ho_Chi_Minh`, ngon ngu `vi-VN`, khong co `HeadlessChrome`, `webdriver = false`.
-- Nguoi dung chi quet ma QR 1 lan bang app TikTok dien thoai (dang nhap da thiet bi hop le).
-- Chi lang nghe tren `127.0.0.1` va bat buoc xac thuc bang Bearer token ngau nhien luu trong
-  `storage/tiktok_web/.bridge_token`. Khong ghi log cookie hay token.
+Dùng cùng một hồ sơ Chrome cho đăng nhập, kiểm tra phiên và đăng bài.
+Các yêu cầu tới Bridge được xác thực bằng token cục bộ.
 """
 
 import contextlib
@@ -21,13 +14,14 @@ import threading
 import time
 import traceback
 import uuid
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import FastAPI, Header, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict
 
-# Dam bao import duoc `pipeline.infrastructure.tiktok_studio_browser`
+# Cho phép chạy trực tiếp script từ thư mục scripts.
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
@@ -93,7 +87,7 @@ def _find_chrome_exe() -> Path | None:
 
 
 def _launch_chrome(pw: Any, profile_dir: Path, *, visible: bool) -> Any:
-    """Khoi chay Google Chrome that voi ho so persistent, khong co dau vet HeadlessChrome."""
+    """Khởi động Chrome với hồ sơ riêng của Studio."""
     profile_dir.mkdir(parents=True, exist_ok=True)
     args = [
         "--disable-blink-features=AutomationControlled",
@@ -105,7 +99,7 @@ def _launch_chrome(pw: Any, profile_dir: Path, *, visible: bool) -> Any:
         "--window-size=1366,900",
     ]
     if not visible:
-        # Day cua so ra ngoai man hinh thay vi headless de giu nguyen dau van tay GPU/Chrome that
+        # Đặt cửa sổ ngoài màn hình khi không cần người dùng thao tác.
         args.append("--window-position=-2400,-2400")
     launch_kwargs: dict[str, Any] = {
         "user_data_dir": str(profile_dir),
@@ -125,8 +119,22 @@ def _launch_chrome(pw: Any, profile_dir: Path, *, visible: bool) -> Any:
     return pw.chromium.launch_persistent_context(**launch_kwargs)
 
 
+@contextlib.contextmanager
+def _chrome_page(profile: Path, *, visible: bool) -> Iterator[Any]:
+    """Đóng hồ sơ trước khi nhả khóa, kể cả khi thao tác trên trang gặp lỗi."""
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as pw:
+        ctx = _launch_chrome(pw, profile, visible=visible)
+        try:
+            yield ctx.pages[0] if ctx.pages else ctx.new_page()
+        finally:
+            with contextlib.suppress(Exception):
+                ctx.close()
+
+
 def _resolve_video_path(rel_path: str) -> Path:
-    """Giai quyet duong dan video tuong doi trong STORAGE_DIR, chan tuyet doi path traversal."""
+    """Kiểm tra đường dẫn video tương đối trong thư mục dữ liệu."""
     cleaned = rel_path.strip().replace("\\", "/")
     if not cleaned or cleaned.startswith("/") or ".." in Path(cleaned).parts:
         raise HTTPException(400, "Đường dẫn tệp video không hợp lệ.")
@@ -137,12 +145,12 @@ def _resolve_video_path(rel_path: str) -> Path:
     except ValueError:
         raise HTTPException(403, "Đường dẫn video nằm ngoài thư mục lưu trữ cho phép.") from None
     if candidate.is_symlink() or not candidate.is_file() or candidate.suffix.lower() != ".mp4":
-        raise HTTPException(404, "Không tìm thấy tệp MP4 hợp lệ trong thư mục dữ liệu thử nghiệm.")
+        raise HTTPException(404, "Không tìm thấy tệp MP4 hợp lệ trong thư mục lưu trữ.")
     return candidate
 
 
 def _extract_profile_handle(page: Any) -> str | None:
-    """Thu doc ten kenh cong khai (neu hien thi tren TikTok Studio), tuyet doi khong doc cookie."""
+    """Đọc tên kênh công khai nếu TikTok Studio hiển thị."""
     try:
         val = page.evaluate(
             """() => {
@@ -252,40 +260,32 @@ def session_login(
         raise HTTPException(409, "Chrome riêng đang bận xử lý một tác vụ TikTok khác.")
     timeout_s = max(30, min(int(body.timeout_s), 300))
     try:
-        from playwright.sync_api import sync_playwright
-
-        with sync_playwright() as pw:
-            ctx = _launch_chrome(pw, _profile_dir(), visible=True)
-            try:
-                page = ctx.pages[0] if ctx.pages else ctx.new_page()
-                page.goto(STUDIO_UPLOAD_URL, wait_until="domcontentloaded", timeout=60_000)
-                deadline = time.monotonic() + timeout_s
-                logged_in = False
-                while time.monotonic() < deadline:
-                    if page.is_closed():
-                        raise HTTPException(
-                            400, "Bạn đã đóng cửa sổ Chrome trước khi hoàn tất đăng nhập TikTok."
-                        )
-                    if _is_studio_logged_in(page):
-                        logged_in = True
-                        break
-                    page.wait_for_timeout(1000)
-                if not logged_in:
+        with _chrome_page(_profile_dir(), visible=True) as page:
+            page.goto(STUDIO_UPLOAD_URL, wait_until="domcontentloaded", timeout=60_000)
+            deadline = time.monotonic() + timeout_s
+            logged_in = False
+            while time.monotonic() < deadline:
+                if page.is_closed():
                     raise HTTPException(
-                        408,
-                        "Hết thời gian chờ quét mã QR TikTok. Hãy bấm lại và quét mã trong 3 phút.",
+                        400, "Bạn đã đóng cửa sổ Chrome trước khi hoàn tất đăng nhập TikTok."
                     )
-                # Cho IndexedDB (tt-ticket-guard) & localStorage ghi on dinh truoc khi dong
-                page.wait_for_timeout(2500)
-                handle = _extract_profile_handle(page) or body.account_name.strip() or "default"
-                return {
-                    "connected": True,
-                    "account_name": handle,
-                    "auth_mode": "host_chrome",
-                }
-            finally:
-                with contextlib.suppress(Exception):
-                    ctx.close()
+                if _is_studio_logged_in(page):
+                    logged_in = True
+                    break
+                page.wait_for_timeout(1000)
+            if not logged_in:
+                raise HTTPException(
+                    408,
+                    "Hết thời gian chờ quét mã QR TikTok. Hãy bấm lại và quét mã trong 3 phút.",
+                )
+            # Chờ Chrome lưu dữ liệu phiên vào hồ sơ trước khi đóng.
+            page.wait_for_timeout(2500)
+            handle = _extract_profile_handle(page) or body.account_name.strip() or "default"
+            return {
+                "connected": True,
+                "account_name": handle,
+                "auth_mode": "host_chrome",
+            }
     except HTTPException:
         raise
     except Exception:
@@ -298,7 +298,7 @@ def session_login(
 
 @app.post("/session/check")
 def session_check(authorization: str | None = Header(default=None)) -> dict[str, Any]:
-    """Kiem tra thu dong bang cach mo thang TikTok Studio Upload (KHONG goi /passport/)."""
+    """Kiểm tra phiên trên trang tải video của TikTok Studio."""
     runtime.verify_auth(authorization)
     profile = _profile_dir()
     if not profile.is_dir():
@@ -306,35 +306,25 @@ def session_check(authorization: str | None = Header(default=None)) -> dict[str,
     if not runtime.lock.acquire(blocking=False):
         raise HTTPException(409, "Chrome riêng đang bận xử lý một tác vụ TikTok khác.")
     try:
-        from playwright.sync_api import sync_playwright
-
-        with sync_playwright() as pw:
-            ctx = _launch_chrome(pw, profile, visible=False)
-            try:
-                page = ctx.pages[0] if ctx.pages else ctx.new_page()
-                page.goto(STUDIO_UPLOAD_URL, wait_until="domcontentloaded", timeout=60_000)
-                deadline = time.monotonic() + 20.0
-                connected = False
-                while time.monotonic() < deadline:
-                    url = page.url or ""
-                    if "/login" in url:
-                        connected = False
-                        break
-                    if _is_studio_logged_in(page):
-                        connected = True
-                        break
-                    page.wait_for_timeout(800)
-                handle = _extract_profile_handle(page) if connected else None
-                return {"connected": connected, "account_name": handle}
-            finally:
-                with contextlib.suppress(Exception):
-                    ctx.close()
+        with _chrome_page(profile, visible=False) as page:
+            page.goto(STUDIO_UPLOAD_URL, wait_until="domcontentloaded", timeout=60_000)
+            deadline = time.monotonic() + 20.0
+            connected = False
+            while time.monotonic() < deadline:
+                url = page.url or ""
+                if "/login" in url:
+                    connected = False
+                    break
+                if _is_studio_logged_in(page):
+                    connected = True
+                    break
+                page.wait_for_timeout(800)
+            handle = _extract_profile_handle(page) if connected else None
+            return {"connected": connected, "account_name": handle}
     except HTTPException:
         raise
     except Exception:
-        raise HTTPException(
-            500, "Không kiểm tra được phiên trong Chrome riêng."
-        ) from None
+        raise HTTPException(500, "Không kiểm tra được phiên trong Chrome riêng.") from None
     finally:
         runtime.lock.release()
 
@@ -358,6 +348,105 @@ def session_disconnect(authorization: str | None = Header(default=None)) -> dict
         return {"connected": False}
     except Exception:
         raise HTTPException(500, "Không xóa được thư mục hồ sơ Chrome riêng.") from None
+    finally:
+        runtime.lock.release()
+
+
+def _publish_video(
+    task_id: str, body: PublishIn, profile: Path, video_path: Path
+) -> dict[str, Any]:
+    def _progress(msg: str, pct: int) -> None:
+        runtime.set_task(task_id, status="running", message=msg, progress=pct)
+
+    with _chrome_page(profile, visible=False) as page:
+        return publish_on_studio_page(
+            page,
+            video_path,
+            body.caption,
+            visibility=body.visibility,
+            ai_label=body.ai_label,
+            allow_comment=body.allow_comment,
+            allow_duet=body.allow_duet,
+            allow_stitch=body.allow_stitch,
+            on_progress=_progress,
+            upload_timeout_s=body.upload_timeout_s,
+            dry_run=body.dry_run,
+        )
+
+
+def _record_unexpected_error(task_id: str, elapsed: float, exc: Exception) -> None:
+    tb = traceback.extract_tb(exc.__traceback__)
+    loc = f"{Path(tb[-1].filename).name}:{tb[-1].lineno} ({tb[-1].name})" if tb else "unknown"
+    first_line = str(exc).splitlines()[0][:200]
+    print(
+        f"[tiktok-host-bridge] task={task_id[:8]} elapsed_s={elapsed} "
+        f"unexpected {type(exc).__name__} at {loc}: {first_line}",
+        flush=True,
+    )
+    detail = str(exc).lower()
+    kind = "UploadError" if "timeout" in detail else "SigningError"
+    msg = (
+        "upload: quá thời gian chờ TikTok Studio xử lý video."
+        if kind == "UploadError"
+        else "browser: trình duyệt Chrome riêng không hoàn tất phiên TikTok Studio."
+    )
+    runtime.set_task(
+        task_id,
+        status="failed",
+        error_kind=kind,
+        error_detail=msg,
+        message=msg,
+    )
+
+
+def _run_publish(task_id: str, body: PublishIn, profile: Path, video_path: Path) -> None:
+    started_at = time.monotonic()
+    size_mb = round(video_path.stat().st_size / 1_048_576, 1)
+    print(
+        f"[tiktok-host-bridge] task={task_id[:8]} start "
+        f"vis={body.visibility} dry_run={body.dry_run} size_mb={size_mb}",
+        flush=True,
+    )
+    try:
+        result = _publish_video(task_id, body, profile, video_path)
+        elapsed = round(time.monotonic() - started_at, 1)
+        print(
+            f"[tiktok-host-bridge] task={task_id[:8]} done "
+            f"elapsed_s={elapsed} dry_run={result.get('dry_run')} "
+            f"video_id={result.get('video_id')}",
+            flush=True,
+        )
+        runtime.set_task(
+            task_id,
+            status="done",
+            progress=100,
+            message="Hoàn tất kiểm tra Dry-Run."
+            if result.get("dry_run")
+            else "TikTok đã nhận bài đăng.",
+            video_id=result.get("video_id"),
+            dry_run_report=result.get("dry_run_report") or result.get("report"),
+        )
+    except StudioError as err:
+        elapsed = round(time.monotonic() - started_at, 1)
+        print(
+            f"[tiktok-host-bridge] task={task_id[:8]} studio_error "
+            f"elapsed_s={elapsed} kind={err.kind} "
+            f"http={err.status} code={err.status_code}",
+            flush=True,
+        )
+        runtime.set_task(
+            task_id,
+            status="failed",
+            error_kind=err.kind,
+            error_detail=str(err),
+            http_status=err.status,
+            status_code=err.status_code,
+            status_msg=err.status_msg,
+            message=str(err),
+        )
+    except Exception as exc:
+        elapsed = round(time.monotonic() - started_at, 1)
+        _record_unexpected_error(task_id, elapsed, exc)
     finally:
         runtime.lock.release()
 
@@ -393,107 +482,12 @@ def start_publish(
         status_msg="",
     )
 
-    def _worker() -> None:
-        started_at = time.monotonic()
-        size_mb = round(video_path.stat().st_size / 1_048_576, 1)
-        print(
-            f"[tiktok-host-bridge] task={task_id[:8]} start "
-            f"vis={body.visibility} dry_run={body.dry_run} size_mb={size_mb}",
-            flush=True,
-        )
-        try:
-            from playwright.sync_api import sync_playwright
-
-            def _progress(msg: str, pct: int) -> None:
-                runtime.set_task(task_id, status="running", message=msg, progress=pct)
-
-            with sync_playwright() as pw:
-                ctx = _launch_chrome(pw, profile, visible=False)
-                try:
-                    page = ctx.pages[0] if ctx.pages else ctx.new_page()
-                    result = publish_on_studio_page(
-                        page,
-                        video_path,
-                        body.caption,
-                        visibility=body.visibility,
-                        ai_label=body.ai_label,
-                        allow_comment=body.allow_comment,
-                        allow_duet=body.allow_duet,
-                        allow_stitch=body.allow_stitch,
-                        on_progress=_progress,
-                        upload_timeout_s=body.upload_timeout_s,
-                        dry_run=body.dry_run,
-                    )
-                finally:
-                    with contextlib.suppress(Exception):
-                        ctx.close()
-            elapsed = round(time.monotonic() - started_at, 1)
-            print(
-                f"[tiktok-host-bridge] task={task_id[:8]} done "
-                f"elapsed_s={elapsed} dry_run={result.get('dry_run')} "
-                f"video_id={result.get('video_id')}",
-                flush=True,
-            )
-            runtime.set_task(
-                task_id,
-                status="done",
-                progress=100,
-                message="Hoàn tất kiểm tra Dry-Run."
-                if result.get("dry_run")
-                else "TikTok đã nhận bài đăng.",
-                video_id=result.get("video_id"),
-                dry_run_report=result.get("dry_run_report") or result.get("report"),
-            )
-        except StudioError as err:
-            elapsed = round(time.monotonic() - started_at, 1)
-            print(
-                f"[tiktok-host-bridge] task={task_id[:8]} studio_error "
-                f"elapsed_s={elapsed} kind={err.kind} "
-                f"http={err.status} code={err.status_code}",
-                flush=True,
-            )
-            runtime.set_task(
-                task_id,
-                status="failed",
-                error_kind=err.kind,
-                error_detail=str(err),
-                http_status=err.status,
-                status_code=err.status_code,
-                status_msg=err.status_msg,
-                message=str(err),
-            )
-        except Exception as exc:
-            elapsed = round(time.monotonic() - started_at, 1)
-            tb = traceback.extract_tb(exc.__traceback__)
-            loc = (
-                f"{Path(tb[-1].filename).name}:{tb[-1].lineno} ({tb[-1].name})"
-                if tb
-                else "unknown"
-            )
-            first_line = str(exc).splitlines()[0][:200]
-            print(
-                f"[tiktok-host-bridge] task={task_id[:8]} elapsed_s={elapsed} "
-                f"unexpected {type(exc).__name__} at {loc}: {first_line}",
-                flush=True,
-            )
-            detail = str(exc).lower()
-            kind = "UploadError" if "timeout" in detail else "SigningError"
-            msg = (
-                "upload: quá thời gian chờ TikTok Studio xử lý video."
-                if kind == "UploadError"
-                else "browser: trình duyệt Chrome riêng không hoàn tất phiên TikTok Studio."
-            )
-            runtime.set_task(
-                task_id,
-                status="failed",
-                error_kind=kind,
-                error_detail=msg,
-                message=msg,
-            )
-        finally:
-            runtime.lock.release()
-
-    threading.Thread(target=_worker, daemon=True, name=f"tiktok-bridge-{task_id[:8]}").start()
+    threading.Thread(
+        target=_run_publish,
+        args=(task_id, body, profile, video_path),
+        daemon=True,
+        name=f"tiktok-bridge-{task_id[:8]}",
+    ).start()
     return initial
 
 
