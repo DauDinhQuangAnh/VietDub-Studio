@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
+import TikTokWebSession from "../components/TikTokWebSession";
 import NavBar from "../components/AppNavigation";
 import Spinner from "../components/Spinner";
 import { api, ApiError } from "../lib/api_client";
@@ -169,13 +170,13 @@ export default function Admin() {
           </div>
         </section>
 
-        {/* TikTok Auto-Publish Connection */}
+        <TikTokWebSession />
         <section className="card mb-5 sm:mb-6">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-base font-bold text-ink sm:text-lg">
-                  Kết nối TikTok (Đăng bài tự động)
+                  Gửi vào hộp thư TikTok (OAuth)
                 </h2>
                 <span
                   className={
@@ -189,7 +190,7 @@ export default function Admin() {
                 </span>
               </div>
               <p className="mt-1 text-sm text-ink-soft">
-                Ủy quyền qua TikTok Content Posting API (OAuth 2.0) để tự động đẩy video đã lồng tiếng vào Nháp hoặc Đăng trực tiếp lên kênh.
+                Chuyển bản nháp về điện thoại qua TikTok Content Posting API để chỉnh sửa hoặc gắn sản phẩm trước khi đăng.
               </p>
               {tiktok?.connected && tiktok.display_name && (
                 <p className="mt-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
@@ -231,7 +232,7 @@ export default function Admin() {
 
           {tiktokConnectedBanner && (
             <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-200">
-              Kết nối tài khoản TikTok thành công! Bạn đã có thể bật tự động đăng hoặc bấm Đăng lên TikTok ở trang Xem kết quả.
+              Đã kết nối OAuth. Bạn có thể gửi bản nháp từ trang kết quả.
             </div>
           )}
           {tiktokError && (

@@ -7,6 +7,7 @@ __pycache__
 web/node_modules
 storage
 TEST_ENV
+.tools
 feasibility/samples
 feasibility/results
 *.mp4

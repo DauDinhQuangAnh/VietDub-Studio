@@ -32,6 +32,7 @@ services:
       - TIKTOK_CLIENT_KEY=${TIKTOK_CLIENT_KEY:-}
       - TIKTOK_CLIENT_SECRET=${TIKTOK_CLIENT_SECRET:-}
       - TIKTOK_REDIRECT_URI=${TIKTOK_REDIRECT_URI:-http://127.0.0.1:5173/api/tiktok/callback}
+      - TIKTOK_HOST_BRIDGE_URL=${TIKTOK_HOST_BRIDGE_URL:-http://host.docker.internal:5175}
       - STORAGE_DIR=/app/storage
       - LOCAL_TTS_MODELS_DIR=/app/storage/local_tts_models
       - LOCAL_TTS_THREADS=${LOCAL_TTS_THREADS:-4}
@@ -78,6 +79,7 @@ services:
       - TIKTOK_CLIENT_KEY=${TIKTOK_CLIENT_KEY:-}
       - TIKTOK_CLIENT_SECRET=${TIKTOK_CLIENT_SECRET:-}
       - TIKTOK_REDIRECT_URI=${TIKTOK_REDIRECT_URI:-http://127.0.0.1:5173/api/tiktok/callback}
+      - TIKTOK_HOST_BRIDGE_URL=${TIKTOK_HOST_BRIDGE_URL:-http://host.docker.internal:5175}
       - STORAGE_DIR=/app/storage
       - LOCAL_TTS_MODELS_DIR=/app/storage/local_tts_models
       - LOCAL_TTS_THREADS=${LOCAL_TTS_THREADS:-4}

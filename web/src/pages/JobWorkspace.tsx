@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 
 import NavBar from "../components/AppNavigation";
@@ -126,8 +126,9 @@ function useWorkspace() {
       ),
   });
 
+  const currentVideo = useRef("");
   const generateCaption = useMutation({
-    mutationFn: () =>
+    mutationFn: (_selection: string) =>
       api.post<{
         caption: string;
         safety?: {
@@ -138,7 +139,8 @@ function useWorkspace() {
         version: viewingVersion,
         filename: resultVideo?.name,
       }),
-    onSuccess: (res) => {
+    onSuccess: (res, selection) => {
+      if (currentVideo.current !== selection) return;
       setTiktokCaption(res.caption);
       setCaptionSafety(res.safety ?? null);
     },
@@ -238,6 +240,14 @@ function useWorkspace() {
 
   const [choice, setChoice] = useState("");
   const resultVideo = files?.videos.find((v) => v.name === choice) ?? files?.videos[0] ?? null;
+  const videoKey = JSON.stringify([id, viewingVersion, resultVideo?.name]);
+  useEffect(() => {
+    currentVideo.current = videoKey;
+    setTiktokCaption("");
+    setCaptionSafety(null);
+    setTiktokResult(null);
+  }, [videoKey]);
+
   function selectFile(name: string) {
     setChoice(name);
     setTiktokCaption("");
@@ -282,6 +292,7 @@ function useWorkspace() {
 
   return {
     selectFile,
+    videoKey,
     cancelSchedule,
     activeVersion,
     cancelJobMutation,

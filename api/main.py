@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from dotenv import load_dotenv
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 
@@ -70,6 +70,16 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="AI Subtitle Studio API", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def _ensure_utf8_json(request: Request, call_next):
+    response: Response = await call_next(request)
+    ctype = response.headers.get("content-type", "")
+    if ctype.lower().startswith("application/json") and "charset=" not in ctype.lower():
+        response.headers["content-type"] = "application/json; charset=utf-8"
+    return response
+
 
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.add_middleware(

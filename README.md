@@ -87,6 +87,21 @@ pytest
 cd web && npm run build && npm test && npx playwright test
 ```
 
+## Đăng trực tiếp lên TikTok (Host Chrome Bridge)
+
+Tính năng đăng trực tiếp dùng **Google Chrome thật trên Windows** với hồ sơ riêng độc lập (`storage/tiktok_web/chrome_profile/`, đã có trong `.gitignore`) và đăng nhập 1 lần bằng mã QR để giữ nguyên cặp khóa bảo mật thiết bị (`tt-ticket-guard`), tránh làm văng phiên trên điện thoại.
+
+```powershell
+# Bật / kiểm tra / tắt cầu nối Chrome cục bộ (chỉ lắng nghe 127.0.0.1:5175)
+.\scripts\bridge.ps1
+.\scripts\bridge.ps1 -Status
+.\scripts\bridge.ps1 -Stop
+```
+
+1. Mở [Cài đặt](http://localhost:5173/admin#tiktok-web), kiểm tra nhãn **Chrome Bridge sẵn sàng** và bấm **Đăng nhập bằng Chrome riêng (Quét mã QR)** để quét mã QR 1 lần bằng app TikTok.
+2. Tại trang kết quả của video, bấm **✨ AI tự viết** (có nút **Sao chép** nhanh và thông báo cảnh báo chính sách tự ẩn sau 3 giây), kiểm tra chế độ hiển thị (**Công khai** hoặc **Chỉ mình tôi**) rồi bấm **Đăng công khai ngay lên TikTok**.
+3. Kênh **Gửi vào hộp thư TikTok (OAuth)** và **Chia phần & Hẹn giờ** vẫn hoạt động song song như trước.
+
 ## 📚 Tài liệu
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): Kiến trúc kỹ thuật, Stage Cache, cấu hình Windows/RTX 4050 và chuẩn code.
 - [CLAUDE.md](CLAUDE.md): Quy ước phát triển ngắn gọn cho lập trình viên / AI agent.

@@ -191,12 +191,57 @@ html.dark {
   animation: sub-neon-pulse 1.8s ease-in-out infinite;
 }
 
+@keyframes toast-countdown {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.safety-toast[popover] {
+  opacity: 0;
+  transform: translateY(-8px);
+  transition: opacity 200ms ease, transform 200ms ease, display 200ms, overlay 200ms;
+  transition-behavior: allow-discrete;
+}
+
+.safety-toast[popover]:is(:popover-open, .\:popover-open) {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+@starting-style {
+  .safety-toast[popover]:is(:popover-open, .\:popover-open) {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+
+.safety-toast-bar {
+  animation-name: toast-countdown;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+.safety-toast:hover .safety-toast-bar,
+.safety-toast:focus-within .safety-toast-bar {
+  animation-play-state: paused;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .anim-karaoke-word-active,
   .anim-hormozi-chunk,
   .anim-typewriter-tech,
   .anim-cinema-fade,
-  .anim-neon-glow {
+  .anim-neon-glow,
+  .safety-toast-bar {
     animation: none !important;
+  }
+  .safety-toast[popover] {
+    transform: none !important;
+    transition: opacity 150ms ease, display 150ms, overlay 150ms;
+    transition-behavior: allow-discrete;
   }
 }
