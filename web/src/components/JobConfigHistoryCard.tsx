@@ -386,18 +386,18 @@ export default function JobConfigHistoryCard({
               </p>
             </div>
             <div className="rounded-lg bg-surface p-3 ring-1 ring-line/70">
-              <p className="text-[11px] text-ink-soft">Tự động đăng TikTok</p>
+              <p className="text-[11px] text-ink-soft">TikTok trong cấu hình render</p>
               <p className="mt-0.5 font-semibold text-ink">
                 {opts.tiktok?.auto_publish
                   ? `Bật (${opts.tiktok.mode === "inbox" ? "Hộp thư / Nháp" : opts.tiktok.privacy_level})`
-                  : "Tắt (đăng thủ công hoặc hẹn giờ)"}
+                  : "Tắt"}
               </p>
               <p className="mt-0.5 text-[11px] text-ink-soft">
                 {opts.tiktok?.auto_publish
                   ? opts.tiktok.convert_vertical
                     ? "Tự chuyển khung dọc 9:16"
                     : "Giữ khung ngang gốc"
-                  : "Có thể chia phần & hẹn giờ ở cột bên phải"}
+                  : "Đăng thủ công hoặc thêm vào hàng đợi tự đăng ở mục TikTok"}
               </p>
             </div>
           </div>

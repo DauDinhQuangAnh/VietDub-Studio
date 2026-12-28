@@ -1,3 +1,4 @@
+import AutoPublishQueueCard from "../components/AutoPublishQueueCard";
 import { Link } from "react-router-dom";
 
 import NavBar from "../components/AppNavigation";
@@ -79,6 +80,8 @@ export default function Studio() {
             {heroMode === "single" ? <QuickStart state={state} /> : <BatchForm state={state} />}
           </div>
         </section>
+
+        <AutoPublishQueueCard />
 
         {/* KPI Cards */}
         <section className="mb-7 grid grid-cols-2 gap-3.5 sm:grid-cols-4">

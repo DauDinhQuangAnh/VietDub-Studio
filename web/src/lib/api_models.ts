@@ -4,6 +4,7 @@ export interface JobConfigSummaryOut {
   execution_mode: string;
   input_mode: string;
   source_url: string | null;
+  source_uploader?: string | null;
   source_quality: string | null;
   source_language: string | null;
   target_language: string;
@@ -60,6 +61,7 @@ export interface JobConfigOut {
   can_reuse_source: boolean;
   source_mode: string;
   source_url: string | null;
+  source_uploader?: string | null;
   source_file_exists: boolean;
   current_version?: number;
   active_version?: number;

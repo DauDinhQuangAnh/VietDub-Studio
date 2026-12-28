@@ -30,6 +30,7 @@ def render():
         for key, field in obj["properties"].items():
             optional = name == "Meta" or key in {
                 "title",
+                "uploader",
                 "input_mode",
                 "download",
                 "execution_mode",

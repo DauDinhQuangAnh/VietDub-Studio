@@ -59,3 +59,10 @@ it("uses ngrok headers and versioned links", async () => {
   expect(fileUrl("a", "name 1.mp4", 2)).toBe("/api/jobs/a/files/name%201.mp4?version=2");
   vi.unstubAllGlobals();
 });
+
+it("retains the analyzed channel only for a downloaded video", () => {
+  const metadata = { url: "https://youtu.be/abc123", title: "Piano", uploader: "Mark Rober", qualities: [] };
+  const options = buildOptions(defaultOptions(), "download", metadata, metadata.url, "720p");
+  expect(options.source.download?.uploader).toBe("Mark Rober");
+  expect(buildOptions(options, "upload", null, "", "best").source.download).toBeUndefined();
+});

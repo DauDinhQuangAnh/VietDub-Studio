@@ -148,6 +148,59 @@ def test_publish_sync(client: TestClient, engine: Mock, monkeypatch: pytest.Monk
     assert client.post(path, json={**body, "visibility": "friends"}).status_code == 422
 
 
+@pytest.mark.parametrize("title", ["", "Mình tự viết\n#Piano"])
+def test_publish_routes_only_add_credit_when_generating_caption(
+    client: TestClient, engine: Mock, monkeypatch: pytest.MonkeyPatch, title: str
+) -> None:
+    monkeypatch.setattr(
+        "pipeline.infrastructure.gemini_translator.resolve_gemini_api_keys", lambda: []
+    )
+    download = {"url": "https://youtu.be/abc123", "title": "Piano", "uploader": "Mark Rober"}
+    options = json.dumps({"source": {"download": download}})
+    job = client.post("/api/jobs", data={"options": options}).json()
+    filename = "Piano.vi.dubbed.mp4"
+    (_finish(client, job) / filename).write_bytes(b"video")
+    base = f"/api/tiktok/jobs/{job['id']}"
+    body = {"version": 1, "filename": filename, "title": title}
+    web.import_web_session(TOKEN)
+    schedule = Mock(
+        return_value={
+            "id": "fake",
+            "status": "pending",
+            "mode": "inbox",
+            "privacy_level": "SELF_ONLY",
+        }
+    )
+    monkeypatch.setattr(tiktok_routes, "create_schedule", schedule)
+    monkeypatch.setattr(tiktok_routes, "run_due_schedules", Mock())
+
+    assert client.post(base + "/publish", json=body).json()["status"] == "pending"
+    assert client.post(base + "/publish-direct?sync=true", json=body).json()["status"] == "done"
+    caption = schedule.call_args.kwargs["caption"]
+    assert caption == engine.upload.call_args.args[2]
+    if title:
+        assert caption == title
+    else:
+        assert "\nCre: Mark Rober\n\n#" in caption
+
+
+def test_direct_credit_only_used_for_caption(client: TestClient, monkeypatch: pytest.MonkeyPatch):
+    base, body = selection(client)
+    web.import_web_session(TOKEN)
+    generate = Mock(return_value="Mô tả\nCre: Mark Rober")
+    upload = Mock(return_value={"video_id": "12345"})
+    monkeypatch.setattr(tiktok_routes, "generate_tiktok_caption", generate)
+    monkeypatch.setattr(web, "publish_video_direct_web", upload)
+    path = base + "/publish-direct?sync=true"
+    assert client.post(path, json={**body, "credit": "x" * 256}).status_code == 422
+    res = client.post(path, json={**body, "title": "", "credit": "Mark Rober"})
+    assert res.json()["status"] == "done"
+    assert generate.call_args.kwargs["credit"] == "Mark Rober"
+    upload.assert_called_once()
+    assert upload.call_args.args[1] == generate.return_value
+    assert "credit" not in upload.call_args.kwargs
+
+
 def test_version_and_background(
     client: TestClient, engine: Mock, monkeypatch: pytest.MonkeyPatch
 ) -> None:

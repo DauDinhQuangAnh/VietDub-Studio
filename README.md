@@ -20,8 +20,8 @@
   - Mặc định **Không** gắn chữ và không xuất tệp phụ đề để tối ưu tốc độ. Khi cần chọn **Có**: dùng duy nhất kiểu **Cổ điển** (`Be Vietnam Pro` đậm, viền đen + bóng nhẹ, trải rộng **94%** chiều ngang), đặt **ngay sát bên dưới mép video** (cách `24px`) trong 1 lượt encode duy nhất.
 - **⚡ Quy trình tạo video tinh gọn 5 bước:**
   - **Nguồn → Giọng đọc → Phụ đề (Có / Không) → Âm thanh & xuất → Xem lại** (kèm tạo hàng loạt 1–15 URL và quản lý phiên bản `v1/v2/v3` tại chỗ trên cùng `job_id`).
-- **✂️ Chia phần tròn câu & Đăng / Lên lịch TikTok:**
-  - Chia video dài theo đúng ranh giới câu, AI viết caption + hashtag và gửi vào hộp thư TikTok qua Content Posting API v2.
+- **Đăng TikTok theo thứ tự**
+  - Thêm từng clip từ lúc render, tự viết caption và hashtag khi đến lượt. Có thể gửi bản nháp riêng qua OAuth.
 
 ---
 
@@ -100,7 +100,29 @@ Tính năng đăng trực tiếp dùng **Google Chrome thật trên Windows** v�
 
 1. Mở [Cài đặt](http://localhost:5173/admin#tiktok-web), kiểm tra nhãn **Chrome Bridge sẵn sàng** và bấm **Đăng nhập bằng Chrome riêng (Quét mã QR)** để quét mã QR 1 lần bằng app TikTok.
 2. Tại trang kết quả của video, bấm **✨ AI tự viết** (có nút **Sao chép** nhanh và thông báo cảnh báo chính sách tự ẩn sau 3 giây), kiểm tra chế độ hiển thị (**Công khai** hoặc **Chỉ mình tôi**) rồi bấm **Đăng công khai ngay lên TikTok**.
-3. Kênh **Gửi vào hộp thư TikTok (OAuth)** và **Chia phần & Hẹn giờ** vẫn hoạt động song song như trước.
+3. **Gửi vào hộp thư TikTok (OAuth)** vẫn gửi bản nháp thủ công. Studio đã gỡ giao diện chia phần sau render. API cũ `POST /api/schedules/job/{job_id}` vẫn tương thích và được đánh dấu deprecated. Các lịch cũ vẫn do bộ lập lịch OAuth xử lý.
+
+### Hàng đợi tự động đăng TikTok
+
+Tại từng tác vụ, chọn phiên bản, quyền xem và **Thêm vào hàng đợi tự đăng**. Mặc định là **Công khai**. Hàng đợi mới hoạt động ngay. Muốn sắp xếp trước, mở thẻ ở trang chính và bấm **Tạm dừng** trước khi thêm clip. Tạm dừng không hủy lượt đã bắt đầu. Mỗi mục là một job có sẵn, Studio không cắt tệp khi thêm.
+
+- Mỗi 15 giây API xét tối đa một mục theo thứ tự. Đệm 1 chờ clip tiếp theo render xong. Đệm 2 chờ clip thứ hai tiếp theo, không tính mục bỏ qua. Đệm 0 bỏ qua đệm và thời gian chờ cuối.
+- Khi thiếu clip đệm hoặc clip đệm lỗi, thời gian chờ cuối tính từ lúc render xong hoặc lần đăng thành công gần nhất trong hàng đợi, tùy mốc nào muộn hơn. Giãn cách tối thiểu vẫn áp dụng. Hai thời gian mặc định là 5 phút.
+- Khi có lỗi hoặc cảnh báo rủi ro cao, xử lý mục đầu trước khi tiếp tục. Mô tả sửa lại sẽ được kiểm tra lại. Khi chưa rõ kết quả sau khi khởi động lại, hãy kiểm tra kênh rồi **Đánh dấu đã xong**, **Bỏ qua** hoặc **Thử lại**. Không tự gửi lại.
+
+Agent cục bộ dùng đường dẫn gốc `http://127.0.0.1:5173/api/tiktok/auto-publish`. Đọc `GET /queue` để lấy trạng thái và `item_id`. Ví dụ nội dung `POST /queue` cho hai tác vụ đã tạo, trong đó clip thứ hai dùng phiên bản mới nhất khi đến lượt
+
+```json
+{
+  "items": [
+    {"job_id": "job-1", "version": 1, "visibility": "private"},
+    {"job_id": "job-2", "visibility": "private"}
+  ],
+  "config": {"buffer_ahead": 1, "min_gap_minutes": 5, "tail_delay_minutes": 5, "pause_on_high_risk": true}
+}
+```
+
+Dùng `PATCH /config` để sửa từng cài đặt. Các lệnh POST gồm `/pause`, `/resume`, `/clear-finished`, `/reorder` (truyền `item_ids` gồm tất cả mục có `status=pending`), `/items/{item_id}/skip`, `/items/{item_id}/mark-done` và `/items/{item_id}/retry` (có thể truyền `caption`). Dùng `DELETE /items/{item_id}` để xóa. Xử lý mục gây dừng sẽ cho hàng đợi chạy tiếp trừ khi người dùng chủ động tạm dừng.
 
 ## 📚 Tài liệu
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): Kiến trúc kỹ thuật, Stage Cache, cấu hình Windows/RTX 4050 và chuẩn code.

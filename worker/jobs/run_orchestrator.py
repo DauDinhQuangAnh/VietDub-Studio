@@ -52,7 +52,11 @@ def resolve_stage_cache_source_key(
         stable_rec = recognition_key(stable_key, config, options)
         if (cache_root / stable_rec / "transcript.json").is_file():
             return stable_key
-        legacy_key = key("source-v1", digest, trim, src.get("download"))
+        # source-v1 predates uploader. Recreate the original lookup without mutating options.
+        download = src.get("download")
+        if isinstance(download, dict):
+            download = {k: v for k, v in download.items() if k != "uploader"}
+        legacy_key = key("source-v1", digest, trim, download)
         legacy_rec = recognition_key(legacy_key, config, options)
         if (cache_root / legacy_rec / "transcript.json").is_file():
             return legacy_key

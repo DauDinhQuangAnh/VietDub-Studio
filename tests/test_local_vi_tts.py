@@ -274,3 +274,15 @@ def test_stage_cache_source_key_ignores_download_title_and_keeps_v1_compat(tmp_p
         legacy_root, video, options_a["source"], config=config, options=options_a
     )
     assert resolved_legacy == legacy_source
+    for uploader in ("Mark Rober", "HTX Studio", None):
+        source = {
+            **options_a["source"],
+            "download": {**options_a["source"]["download"], "uploader": uploader},
+        }
+        options = {**options_a, "source": source}
+        for root, expected in ((cache_root, k1), (legacy_root, legacy_source)):
+            assert (
+                resolve_stage_cache_source_key(root, video, source, config=config, options=options)
+                == expected
+            )
+        assert source["download"]["uploader"] == uploader

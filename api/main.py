@@ -39,25 +39,49 @@ def _run_database_migrations() -> None:
     command.upgrade(config, "head")
 
 
+def _auto_publish_tick() -> None:
+    from api.database import job_repo
+    from pipeline.application.tiktok_auto_publish import tick
+
+    try:
+        tick(job_repo().get)
+    except Exception:
+        print("[auto-publish] Không đọc được hàng đợi tự đăng.")
+
+
 def _scheduler_loop(stop_event: threading.Event) -> None:
     from pipeline.application.schedule_manager import run_due_schedules
     from worker.jobs.job_repository import JobRepository
 
+    publisher: threading.Thread | None = None
     while not stop_event.wait(15.0):
         try:
             JobRepository().recover()
             run_due_schedules()
         except Exception as exc:
             print(f"[scheduler] Lỗi kiểm tra lịch đăng: {exc}")
+        try:
+            if publisher is None or not publisher.is_alive():
+                publisher = threading.Thread(
+                    target=_auto_publish_tick, daemon=True, name="tiktok-auto-publish"
+                )
+                publisher.start()
+        except Exception:
+            print("[auto-publish] Không khởi chạy được lượt kiểm tra.")
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    from pipeline.application import tiktok_auto_publish
     from worker.db.database import get_session_factory
     from worker.jobs.schedule_repository import import_legacy
 
     _run_database_migrations()
     import_legacy(get_session_factory())
+    try:
+        tiktok_auto_publish.recover()
+    except Exception:
+        print("[auto-publish] Không thể khôi phục hàng đợi. Hãy kiểm tra dữ liệu.")
     stop_event = threading.Event()
     sched_thread = threading.Thread(
         target=_scheduler_loop, args=(stop_event,), daemon=True, name="vietdub-scheduler"

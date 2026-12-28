@@ -16,6 +16,12 @@ class Download(Options):
     url: str
     quality: Literal["best", "1080p", "720p", "480p"] = "best"
     title: str | None = None
+    uploader: str | None = None
+
+    @field_validator("uploader")
+    @classmethod
+    def normalize_uploader(cls, value: str | None) -> str | None:
+        return " ".join((value or "").split()) or None
 
 
 class Source(Options):
@@ -151,6 +157,9 @@ def normalize_options(raw, *, disarm=False):
     data.pop("hook", None)
     data.pop("background_music", None)
     data["source"].pop("trim_end_seconds", None)
+    download = data["source"].get("download")
+    if download is not None and download.get("uploader") is None:
+        download.pop("uploader", None)
     for key in ("download", "input_mode"):
         if data["source"].get(key) is None:
             data["source"].pop(key, None)

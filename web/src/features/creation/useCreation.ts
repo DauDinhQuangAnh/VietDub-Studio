@@ -218,6 +218,7 @@ export function useCreation() {
       setVideoMetadata({
         url: sourceJobConfig.source_url,
         title: loaded.source?.download?.title || sourceJobConfig.filename.replace(/\.mp4$/i, ""),
+        uploader: sourceJobConfig.source_uploader ?? loaded.source?.download?.uploader,
         qualities: [
           { id: "best", label: "Tốt nhất (mặc định)", format: "mp4" },
           { id: "1080p", label: "Full HD 1080p", format: "mp4" },

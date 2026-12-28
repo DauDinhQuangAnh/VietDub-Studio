@@ -12,6 +12,7 @@ export interface Download {
   url: string;
   quality: "best" | "1080p" | "720p" | "480p";
   title?: string | null;
+  uploader?: string | null;
 }
 export interface Dubbing {
   enabled: boolean;

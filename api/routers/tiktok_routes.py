@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import urllib.parse
 from collections.abc import Callable, Coroutine
 from datetime import UTC, datetime
@@ -13,12 +12,14 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, Request, R
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import RedirectResponse
 from fastapi.routing import APIRoute
-from pydantic import BaseModel, ConfigDict, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 from api.database import job_repo
+from pipeline.application import tiktok_auto_publish as auto
 from pipeline.application import tiktok_direct_tasks as direct_tasks
 from pipeline.application.job_versioning import resolve_version_paths
 from pipeline.application.schedule_manager import create_schedule, list_schedules, run_due_schedules
+from pipeline.application.tiktok_caption_text import caption_text, job_credit
 from pipeline.infrastructure import tiktok_web_uploader as web
 from pipeline.infrastructure.tiktok_publisher import (
     build_auth_url,
@@ -38,6 +39,10 @@ class VideoSelection(BaseModel):
     filename: str
 
 
+class CaptionGenerateIn(VideoSelection):
+    credit: str = Field(default="", max_length=255)
+
+
 class TikTokPublishIn(VideoSelection):
     title: str = ""
     mode: Literal["inbox"] = "inbox"
@@ -46,12 +51,17 @@ class TikTokPublishIn(VideoSelection):
 
 
 def selected_video(job_id: str, body: VideoSelection) -> tuple[Path, Path]:
+    video, prefix, _ = _video_with_config(job_id, body)
+    return video, prefix
+
+
+def _video_with_config(job_id: str, body: VideoSelection) -> tuple[Path, Path, Path]:
     job = job_repo().get(job_id)
     if not job:
         raise HTTPException(404, "Không tìm thấy tác vụ.")
     output = Path(job.output_dir)
     try:
-        _, _, folder, _ = resolve_version_paths(output.parent, output, body.version)
+        _, root, folder, _ = resolve_version_paths(output.parent, output, body.version)
     except FileNotFoundError as exc:
         raise HTTPException(404, str(exc)) from exc
     video = next(
@@ -59,7 +69,7 @@ def selected_video(job_id: str, body: VideoSelection) -> tuple[Path, Path]:
     )
     if video is None:
         raise HTTPException(404, "Không tìm thấy đúng video MP4 đã chọn.")
-    return video, folder / video.name.removesuffix(".dubbed.mp4")
+    return video, folder / video.name.removesuffix(".dubbed.mp4"), root
 
 
 @router.get("/status")
@@ -102,61 +112,13 @@ def tiktok_disconnect() -> dict:
     return {"connected": False}
 
 
-def _extract_segments_text(rows: object) -> str:
-    if not isinstance(rows, list):
-        return ""
-    lines = [
-        str(row.get("text") or "").strip()
-        for row in rows
-        if isinstance(row, dict) and str(row.get("text") or "").strip()
-    ]
-    return "\n".join(lines)
-
-
-def caption_text(prefix: Path, job_dir: Path | None = None) -> str:
-    """Doc noi dung ban dich tieng Viet cho AI viet caption TikTok.
-
-    Uu tien `{prefix}.txt`, sau do `{prefix}.json`, va cuoi cung lay `translated.json`
-    moi nhat trong `stage_cache/` (van hoat dong ngay ca khi `burn_in=False` khong xuat
-    tep phu de ra thu muc output).
-    """
-    txt_path = Path(f"{prefix}.txt")
-    if txt_path.is_file():
-        return txt_path.read_text(encoding="utf-8", errors="ignore")
-
-    json_path = Path(f"{prefix}.json")
-    if json_path.is_file():
-        try:
-            text = _extract_segments_text(json.loads(json_path.read_text(encoding="utf-8")))
-            if text:
-                return text
-        except (OSError, ValueError):
-            pass
-
-    resolved_job_dir = job_dir or Path(prefix).parent.parent
-    cache_root = resolved_job_dir / "stage_cache"
-    if cache_root.is_dir():
-        candidates = sorted(
-            cache_root.glob("*/translated.json"),
-            key=lambda p: p.stat().st_mtime_ns,
-            reverse=True,
-        )
-        for cand in candidates:
-            try:
-                doc = json.loads(cand.read_text(encoding="utf-8"))
-                text = _extract_segments_text(doc.get("data") if isinstance(doc, dict) else doc)
-                if text:
-                    return text
-            except (OSError, ValueError):
-                continue
-    return ""
-
-
 @router.post("/jobs/{job_id}/caption")
-def tiktok_generate_caption(job_id: str, body: VideoSelection):
-    video, prefix = selected_video(job_id, body)
+def tiktok_generate_caption(job_id: str, body: CaptionGenerateIn):
+    video, prefix, config_root = _video_with_config(job_id, body)
     text = caption_text(prefix, job_dir=video.parent.parent)
-    caption = generate_tiktok_caption(text, fallback_title=prefix.stem)
+    caption = generate_tiktok_caption(
+        text, fallback_title=prefix.stem, credit=body.credit.strip() or job_credit(config_root)
+    )
     safety = assess_tiktok_safety(caption=caption, title=prefix.stem, transcript=text)
     return {"caption": caption, "safety": safety}
 
@@ -190,9 +152,11 @@ def tiktok_publish_job(
     background: BackgroundTasks,
     sync: bool = Query(default=False),
 ):
-    video, prefix = selected_video(job_id, body)
+    video, prefix, config_root = _video_with_config(job_id, body)
     title = body.title.strip() or generate_tiktok_caption(
-        caption_text(prefix, job_dir=video.parent.parent), fallback_title=prefix.stem
+        caption_text(prefix, job_dir=video.parent.parent),
+        fallback_title=prefix.stem,
+        credit=job_credit(config_root),
     )
     row = create_schedule(
         video,
@@ -243,6 +207,7 @@ class TikTokWebLoginIn(BaseModel):
 class TikTokDirectPublishIn(VideoSelection):
     model_config = ConfigDict(extra="forbid")
     title: str = ""
+    credit: str = Field(default="", max_length=255)
     visibility: Literal["public", "private"] = "public"
     session_updated_at: str | None = None
     ai_label: bool = False
@@ -275,7 +240,11 @@ class _LocalRoute(APIRoute):
                 # FastAPI mặc định có thể trả nguyên giá trị input trong lỗi 422.
                 if request.url.path.endswith("/web-session/import"):
                     raise HTTPException(400, "Thông tin phiên TikTok không hợp lệ.") from None
+                if "/auto-publish/" in request.url.path:
+                    raise HTTPException(422, "Dữ liệu hàng đợi không hợp lệ.") from None
                 raise
+            except auto.Conflict as exc:
+                raise HTTPException(409, str(exc)) from None
             except web.WebBusyError:
                 raise HTTPException(409, web.BUSY) from None
             except ValueError as exc:
@@ -331,7 +300,7 @@ def publish_direct(
     sync: bool = Query(default=False),
     dry_run: bool = Query(default=False),
 ) -> dict[str, Any]:
-    video, prefix = selected_video(job_id, body)
+    video, prefix, config_root = _video_with_config(job_id, body)
     if video.is_symlink() or body.version < 1:
         raise HTTPException(404, "Không tìm thấy đúng phiên bản video.")
 
@@ -340,12 +309,16 @@ def publish_direct(
             return body.title.strip()
         try:
             return generate_tiktok_caption(
-                caption_text(prefix, job_dir=video.parent.parent), fallback_title=prefix.stem
+                caption_text(prefix, job_dir=video.parent.parent),
+                fallback_title=prefix.stem,
+                credit=body.credit.strip() or job_credit(config_root),
             )
         except Exception:
             raise ValueError("Không tạo được mô tả. Hãy nhập nội dung và thử lại.") from None
 
-    options = body.model_dump(exclude={"version", "filename", "title", "session_updated_at"})
+    options = body.model_dump(
+        exclude={"version", "filename", "title", "credit", "session_updated_at"}
+    )
     if dry_run:
         options["dry_run"] = True
 
@@ -374,6 +347,100 @@ def direct_task_status(task_id: str) -> dict[str, Any]:
 @direct.get("/jobs/{job_id}/direct-tasks")
 def direct_history(job_id: str) -> list[dict[str, Any]]:
     return [row for row in direct_tasks.history() if row["job_id"] == job_id]
+
+
+class EnqueueIn(auto.Model):
+    items: list[auto.Selection] = Field(min_length=1)
+    config: auto.Config | None = None
+
+
+class ReorderIn(auto.Model):
+    item_ids: list[str]
+
+
+class RetryIn(auto.Model):
+    caption: str | None = Field(None, max_length=2200)
+
+
+@direct.get("/auto-publish/queue")
+def auto_queue() -> dict:
+    return auto.view(auto.load(), job_repo().get)
+
+
+@direct.post("/auto-publish/queue")
+def add_auto_items(body: EnqueueIn) -> dict:
+    with auto.edit() as queue:
+        if body.config:
+            queue.configure(body.config)
+        try:
+            auto.enqueue(queue, body.items, job_repo().get)
+        except LookupError:
+            raise HTTPException(404, "Không tìm thấy tác vụ.") from None
+    return auto_queue()
+
+
+@direct.patch("/auto-publish/config")
+def configure_auto(body: auto.Config) -> dict:
+    with auto.edit() as queue:
+        queue.configure(body)
+    return auto_queue()
+
+
+@direct.post("/auto-publish/pause")
+def pause_auto() -> dict:
+    with auto.edit() as queue:
+        queue.pause("Bạn đã tạm dừng hàng đợi.")
+    return auto_queue()
+
+
+@direct.post("/auto-publish/resume")
+def resume_auto() -> dict:
+    with auto.edit() as queue:
+        queue.resume()
+    return auto_queue()
+
+
+@direct.post("/auto-publish/reorder")
+def reorder_auto(body: ReorderIn) -> dict:
+    with auto.edit() as queue:
+        queue.reorder(body.item_ids)
+    return auto_queue()
+
+
+@direct.post("/auto-publish/clear-finished")
+def clear_auto() -> dict:
+    with auto.edit() as queue:
+        queue.items = queue.open_items()
+    return auto_queue()
+
+
+def _change_auto_item(item_id: str, action: str, caption: str | None = None) -> dict:
+    with auto.edit() as queue:
+        try:
+            queue.change(item_id, action, caption)
+        except LookupError:
+            raise HTTPException(404, "Không tìm thấy mục trong hàng đợi.") from None
+    return auto_queue()
+
+
+@direct.post("/auto-publish/items/{item_id}/retry")
+def retry_auto(item_id: str, body: RetryIn | None = None) -> dict:
+    return _change_auto_item(item_id, "retry", body.caption if body else None)
+
+
+@direct.post("/auto-publish/items/{item_id}/skip")
+def skip_auto(item_id: str) -> dict:
+    return _change_auto_item(item_id, "skip")
+
+
+@direct.post("/auto-publish/items/{item_id}/mark-done")
+def confirm_auto(item_id: str) -> dict:
+    return _change_auto_item(item_id, "mark-done")
+
+
+@direct.delete("/auto-publish/items/{item_id}")
+def delete_auto(item_id: str) -> dict:
+    return _change_auto_item(item_id, "delete")
 
 
 router.include_router(direct)

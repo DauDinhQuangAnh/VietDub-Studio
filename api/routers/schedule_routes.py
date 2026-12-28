@@ -57,7 +57,7 @@ def get_schedules(job_id: str | None = Query(default=None)) -> list[dict]:
     return items
 
 
-@router.post("/job/{job_id}")
+@router.post("/job/{job_id}", deprecated=True)
 def create_job_schedule(job_id: str, body: ScheduleJobPartsIn) -> dict:
     video_path, prefix = selected_video(job_id, body)
     stem = prefix.stem

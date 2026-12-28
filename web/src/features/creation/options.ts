@@ -53,6 +53,7 @@ export function buildOptions(
               url: videoMetadata?.url ?? videoUrl.trim(),
               quality: downloadQuality(selectedQuality),
               title: videoMetadata?.title,
+              uploader: videoMetadata?.uploader,
             }
           : undefined,
     },

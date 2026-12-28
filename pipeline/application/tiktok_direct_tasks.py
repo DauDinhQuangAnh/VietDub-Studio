@@ -52,6 +52,7 @@ def prepare(
     options: dict[str, Any],
     *,
     expected_session: str | None = None,
+    on_reserved: Callable[[str], None] | None = None,
 ) -> tuple[Task, Callable[[], Task]]:
     """Đặt chỗ trước khi FastAPI trả về, giữ khóa đến khi hoàn tất cả luồng nền."""
     history()
@@ -84,6 +85,8 @@ def prepare(
         rows.insert(0, row)
         initial = row.copy()
         original = video.stat()
+        if on_reserved:
+            on_reserved(row["task_id"])
         _save(rows)
         lease = stack.pop_all()
 

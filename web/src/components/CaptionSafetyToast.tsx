@@ -36,8 +36,8 @@ export function CaptionCopyButton({ text }: { text: string }) {
   }, []);
 
   async function handleCopy() {
-    const value = text.trim();
-    if (!value) return;
+    const value = text;
+    if (!value.trim()) return;
     let ok = false;
     try {
       if (navigator.clipboard?.writeText) {
@@ -73,12 +73,12 @@ export function CaptionCopyButton({ text }: { text: string }) {
         data-copied={status === "copied" ? "" : undefined}
         data-failed={status === "failed" ? "" : undefined}
         className={
-          "inline-flex min-h-[28px] min-w-[28px] items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 " +
+          "inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 " +
           (status === "copied"
             ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
             : status === "failed"
               ? "bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300"
-              : "text-ink-soft hover:bg-cream-soft hover:text-ink")
+              : "bg-primary/10 text-ink ring-1 ring-inset ring-primary/40 hover:bg-primary/20")
         }
       >
         {status === "copied" ? (

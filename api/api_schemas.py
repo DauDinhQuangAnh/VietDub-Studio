@@ -45,6 +45,7 @@ class JobConfigSummaryOut(BaseModel):
     execution_mode: str = "CLOUD_FREE_API"
     input_mode: str = "upload"
     source_url: str | None = None
+    source_uploader: str | None = None
     source_quality: str | None = None
     source_language: str | None = None
     target_language: str = "vi"
@@ -101,6 +102,7 @@ class JobConfigOut(BaseModel):
     can_reuse_source: bool
     source_mode: str
     source_url: str | None = None
+    source_uploader: str | None = None
     source_file_exists: bool
     current_version: int = 1
     active_version: int = 1

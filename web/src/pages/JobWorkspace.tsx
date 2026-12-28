@@ -42,61 +42,6 @@ function useWorkspace() {
   } | null>(null);
   const [tiktokResult, setTiktokResult] = useState<string | null>(null);
   const [tiktokTaskId, setTiktokTaskId] = useState<string | null>(null);
-  const [schedParts, setSchedParts] = useState<number>(3);
-  const [schedInterval, setSchedInterval] = useState<number>(5);
-  const [schedStyle, setSchedStyle] = useState<string>("tech");
-  const [schedAt, setSchedAt] = useState<string>(() => {
-    const d = new Date(Date.now() + 10 * 60_000);
-    const pad = (n: number) => String(n).padStart(2, "0");
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  });
-  const [schedMsg, setSchedMsg] = useState<string | null>(null);
-
-  const { data: schedules = [], refetch: refetchSchedules } = useQuery({
-    queryKey: ["schedules", id],
-    queryFn: () =>
-      api.get<
-        Array<{
-          id: string;
-          version?: number;
-          mode?: string;
-          part_label: string;
-          scheduled_at: string;
-          status: string;
-          publish_id?: string | null;
-          tiktok_status?: string | null;
-        }>
-      >(`/api/schedules?job_id=${id}`),
-    refetchInterval: (q) =>
-      q.state.data?.some((x) => ["pending", "processing", "running"].includes(x.status))
-        ? 10000
-        : 30000,
-  });
-
-  const cancelSchedule = useMutation({
-    mutationFn: (sid: string) => api.del("/api/schedules/" + sid),
-    onSuccess: () => refetchSchedules(),
-  });
-  const createSchedule = useMutation({
-    mutationFn: () =>
-      api.post<{ count: number }>(`/api/schedules/job/${id}`, {
-        first_publish_at: new Date(schedAt).toISOString(),
-        num_parts: schedParts,
-        interval_minutes: schedInterval,
-        version: viewingVersion,
-        filename: resultVideo?.name,
-        mode: "inbox",
-        privacy_level: "SELF_ONLY",
-        convert_vertical: true,
-        content_style: schedStyle,
-      }),
-    onSuccess: (res) => {
-      setSchedMsg(`Đã chia & lên lịch tự động ${res.count} phần thành công!`);
-      refetchSchedules();
-    },
-    onError: (err) =>
-      setSchedMsg(err instanceof ApiError ? err.message : "Không tạo được lịch đăng."),
-  });
 
   const { data: tiktokTask } = useQuery({
     queryKey: ["tiktok-task", tiktokTaskId],
@@ -128,7 +73,7 @@ function useWorkspace() {
 
   const currentVideo = useRef("");
   const generateCaption = useMutation({
-    mutationFn: (_selection: string) =>
+    mutationFn: ({ credit }: { selection: string; credit: string }) =>
       api.post<{
         caption: string;
         safety?: {
@@ -138,8 +83,9 @@ function useWorkspace() {
       }>(`/api/tiktok/jobs/${id}/caption`, {
         version: viewingVersion,
         filename: resultVideo?.name,
+        credit,
       }),
-    onSuccess: (res, selection) => {
+    onSuccess: (res, { selection }) => {
       if (currentVideo.current !== selection) return;
       setTiktokCaption(res.caption);
       setCaptionSafety(res.safety ?? null);
@@ -162,7 +108,6 @@ function useWorkspace() {
         },
       ),
     onSuccess: (res) => {
-      void refetchSchedules();
       if (res.task_id) {
         setTiktokResult(null);
         setTiktokTaskId(res.task_id);
@@ -254,7 +199,6 @@ function useWorkspace() {
     setCaptionSafety(null);
     setTiktokResult(null);
     setTiktokTaskId(null);
-    setSchedMsg(null);
   }
   async function saveVideoAs(name: string) {
     if (!window.showSaveFilePicker) {
@@ -293,10 +237,9 @@ function useWorkspace() {
   return {
     selectFile,
     videoKey,
-    cancelSchedule,
+    sourceUploader: versionConfig?.source_uploader ?? versionConfig?.summary?.source_uploader ?? "",
     activeVersion,
     cancelJobMutation,
-    createSchedule,
     files,
     captionSafety,
     generateCaption,
@@ -312,17 +255,7 @@ function useWorkspace() {
     resultVideo,
     saveMessage,
     saveVideoAs,
-    schedAt,
-    schedInterval,
-    schedMsg,
-    schedParts,
-    schedStyle,
-    schedules,
     selectedVersion,
-    setSchedAt,
-    setSchedInterval,
-    setSchedParts,
-    setSchedStyle,
     setSelectedVersion,
     setTiktokCaption,
     tiktokCaption,
@@ -495,7 +428,7 @@ export default function JobDetail() {
 
             {/* Right: TikTok Publish + Subtitle Groups */}
             <aside className="min-w-0 space-y-4 lg:col-span-4">
-              <Publishing state={state} />
+              <Publishing key={state.videoKey} state={state} />
 
               <Downloads state={state} />
             </aside>
@@ -505,7 +438,10 @@ export default function JobDetail() {
           <Downloads state={state} />
         ) : null}
         {viewingStatus !== "done" && !viewingVersionMeta?.has_video && (
-          <div className="mt-6">
+          <div className="mt-6 space-y-4">
+            {(viewingStatus === "queued" || viewingStatus === "running") && (
+              <Publishing key={state.videoKey} state={state} />
+            )}
             <JobConfigHistoryCard
               jobId={id}
               selectedVersion={viewingVersion}

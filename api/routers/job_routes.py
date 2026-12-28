@@ -171,6 +171,7 @@ def _create_job_from_options(
             "url": download["url"],
             "quality": quality,
             "title": download.get("title"),
+            "uploader": download.get("uploader"),
         }
         options["source"] = source
     else:
@@ -334,6 +335,7 @@ def get_job_config(job_id: str, version: int | None = Query(default=None)) -> Jo
         can_reuse_source=can_reuse_source,
         source_mode=source_mode,
         source_url=source_url,
+        source_uploader=download.get("uploader"),
         source_file_exists=source_file_exists,
         current_version=resolved_ver,
         active_version=active_ver,
@@ -394,6 +396,12 @@ def _start_new_version_in_place(
             "url": new_url,
             "quality": quality,
             "title": download.get("title") or Path(job.filename).stem,
+            "uploader": download.get("uploader")
+            or (
+                prev_dl.get("uploader")
+                if new_url == str(prev_dl.get("url") or "").strip()
+                else None
+            ),
         }
         options["source"] = source
     else:

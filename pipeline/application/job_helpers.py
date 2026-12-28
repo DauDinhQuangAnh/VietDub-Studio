@@ -121,6 +121,7 @@ def summarize_job_config(options: dict[str, Any] | None) -> dict[str, Any] | Non
             source.get("input_mode") or ("download" if download.get("url") else "upload")
         ),
         "source_url": str(download["url"]) if download.get("url") else None,
+        "source_uploader": download.get("uploader"),
         "source_quality": str(download.get("quality") or "best") if download.get("url") else None,
         "source_language": str(source["source_language"])
         if source.get("source_language")
