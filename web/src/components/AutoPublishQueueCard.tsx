@@ -20,12 +20,17 @@ const jobLabels: Record<string, string> = {
 };
 const labels: Record<string, string> = {
   done: "Đã đăng",
-  skipped: "Đã bỏ qua",
+  skipped: "Đã bỏ qua đăng",
   uncertain: "Chưa xác định",
   failed: "Đăng thất bại",
   blocked_safety: "Cần duyệt chính sách",
 };
-const smallButton = "btn-ghost px-2 py-1.5 text-xs";
+const bufferLabels: Record<number, string> = {
+  0: "0 — Xong là đăng ngay",
+  1: "1 — Đợi clip kế xong mới đăng",
+  2: "2 — Đợi xong trước 2 clip",
+};
+const smallButton = "btn-ghost px-2.5 py-1.5 text-xs";
 type Send = (action: QueueAction) => void;
 
 function Countdown({ at }: { at: string }) {
@@ -38,7 +43,7 @@ function Countdown({ at }: { at: string }) {
   const digits = (n: number) => String(n).padStart(2, "0");
   return seconds ? (
     <span className="tabular-nums">
-      Còn {digits(Math.floor(seconds / 60))}:{digits(seconds % 60)}
+      Tự đăng sau {digits(Math.floor(seconds / 60))}:{digits(seconds % 60)}
     </span>
   ) : (
     <>Đợi lượt kiểm tra</>
@@ -47,6 +52,7 @@ function Countdown({ at }: { at: string }) {
 
 function Settings({ config, send }: { config: QueueConfig; send: Send }) {
   const [draft, setDraft] = useState(config);
+  const unchanged = JSON.stringify(config) === JSON.stringify(draft);
   return (
     <form
       className="flex flex-wrap items-end gap-3 rounded-xl bg-cream-soft p-3 text-xs"
@@ -55,21 +61,33 @@ function Settings({ config, send }: { config: QueueConfig; send: Send }) {
         send({ path: "config", method: "PATCH", body: draft });
       }}
     >
-      <label>
-        Đệm sau (clip)
+      <label
+        className="min-w-0"
+        title="Số clip phía sau phải render xong trước khi đăng clip hiện tại (ví dụ: 1 = clip #2 xong mới đăng clip #1)"
+      >
+        Đợi xong trước khi đăng
         <select
-          className="input mt-1 block text-sm"
+          className="input mt-1 block max-w-full text-sm"
           value={draft.buffer_ahead}
           onChange={(e) => setDraft({ ...draft, buffer_ahead: Number(e.target.value) })}
         >
           {[0, 1, 2].map((n) => (
-            <option key={n}>{n}</option>
+            <option key={n} value={n}>
+              {bufferLabels[n]}
+            </option>
           ))}
         </select>
       </label>
       {(["min_gap_minutes", "tail_delay_minutes"] as const).map((key) => (
-        <label key={key}>
-          {key === "min_gap_minutes" ? "Giãn cách (phút)" : "Chờ clip cuối (phút)"}
+        <label
+          key={key}
+          title={
+            key === "min_gap_minutes"
+              ? "Khoảng nghỉ tối thiểu giữa 2 lần tự đăng liên tiếp để tránh bị TikTok quét spam"
+              : "Thời gian chờ thêm trước khi đăng clip cuối cùng (khi không còn clip kế tiếp làm đệm)"
+          }
+        >
+          {key === "min_gap_minutes" ? "Cách nhau tối thiểu (phút)" : "Chờ thêm clip cuối (phút)"}
           <input
             type="number"
             min="0"
@@ -81,16 +99,23 @@ function Settings({ config, send }: { config: QueueConfig; send: Send }) {
           />
         </label>
       ))}
-      <label className="flex items-center gap-2 py-2">
+      <label
+        className="flex items-center gap-2 py-2"
+        title="Tự động tạm dừng hàng đợi nếu phát hiện từ khóa nhạy cảm chính sách TikTok để bạn kiểm tra và sửa lại"
+      >
         <input
           type="checkbox"
           className="accent-primary"
           checked={draft.pause_on_high_risk}
           onChange={(e) => setDraft({ ...draft, pause_on_high_risk: e.target.checked })}
         />
-        Dừng khi có rủi ro cao
+        Tự dừng nếu caption rủi ro cao
       </label>
-      <button className={smallButton} disabled={JSON.stringify(config) === JSON.stringify(draft)}>
+      <button
+        className={smallButton}
+        disabled={unchanged}
+        title={unchanged ? "Chưa có thay đổi để lưu" : "Áp dụng cài đặt nhịp tự đăng mới"}
+      >
         Lưu cài đặt
       </button>
     </form>
@@ -151,7 +176,13 @@ function Clip({
       <span
         className={
           "font-semibold " +
-          (blocked ? "text-rose-600" : finished ? "text-ink-soft" : "text-primary")
+          (blocked
+            ? "text-rose-600"
+            : item.status === "done"
+              ? "text-emerald-600 dark:text-emerald-400"
+              : finished
+                ? "text-ink-soft"
+                : "text-primary")
         }
       >
         {publishing ? (
@@ -162,47 +193,75 @@ function Clip({
           (labels[item.state] ?? item.wait_reason)
         )}
       </span>
-      {item.caption?.trim() && <CaptionCopyButton text={item.caption} />}
+      {item.caption?.trim() && (
+        <CaptionCopyButton
+          text={item.caption}
+          label="Chép caption"
+          title="Sao chép toàn bộ caption, nguồn (Cre:) và hashtag của clip này"
+        />
+      )}
       {!publishing && (
-        <div className="flex flex-wrap items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1.5">
           {position >= 0 && (
             <>
               <button
+                type="button"
                 className={smallButton}
-                aria-label={"Đưa clip " + number + " lên"}
+                aria-label={"Đưa clip " + number + " lên đăng sớm hơn"}
+                title="Đẩy lên đăng sớm hơn"
                 disabled={!position}
                 onClick={() => move(-1)}
               >
-                ↑
+                ↑ Lên
               </button>
               <button
+                type="button"
                 className={smallButton}
-                aria-label={"Đưa clip " + number + " xuống"}
+                aria-label={"Đưa clip " + number + " xuống đăng sau"}
+                title="Lùi xuống đăng sau"
                 disabled={position === movable.length - 1}
                 onClick={() => move(1)}
               >
-                ↓
+                ↓ Xuống
               </button>
             </>
           )}
           {item.status === "uncertain" && (
-            <button className={smallButton} onClick={() => send({ path: path + "/mark-done" })}>
-              Đánh dấu đã xong
+            <button
+              type="button"
+              className={smallButton}
+              title="Chọn nếu bạn đã kiểm tra kênh TikTok và thấy video này đã lên thành công"
+              onClick={() => send({ path: path + "/mark-done" })}
+            >
+              Xác nhận đã đăng
             </button>
           )}
           {!finished && (
-            <button className={smallButton} onClick={() => send({ path: path + "/skip" })}>
-              Bỏ qua
+            <button
+              type="button"
+              className={smallButton}
+              title="Không tự đăng clip này lên TikTok (vẫn giữ nguyên video đã render)"
+              onClick={() => send({ path: path + "/skip" })}
+            >
+              Bỏ qua đăng
             </button>
           )}
           <button
+            type="button"
             className={smallButton}
+            title="Chỉ gỡ khỏi danh sách hàng đợi (không xóa video hay bài đã đăng trên TikTok)"
             onClick={() => {
-              if (window.confirm("Xóa clip #" + number + " khỏi hàng đợi?"))
+              if (
+                window.confirm(
+                  "Gỡ clip #" +
+                    number +
+                    " khỏi hàng đợi? (Không xóa tác vụ render hay bài đã đăng trên TikTok)",
+                )
+              )
                 send({ path, method: "DELETE" });
             }}
           >
-            Xóa
+            Gỡ khỏi hàng
           </button>
         </div>
       )}
@@ -224,10 +283,14 @@ function Clip({
             onChange={(e) => setDraft(e.target.value)}
           />
           <div className="flex flex-wrap items-center gap-2">
-            <button className="btn-primary text-xs" onClick={retry}>
-              {item.status === "blocked_safety" ? "Lưu và tiếp tục" : "Thử lại"}
+            <button type="button" className="btn-primary text-xs" onClick={retry}>
+              {item.status === "blocked_safety" ? "Lưu caption & đăng tiếp" : "Thử đăng lại"}
             </button>
-            <CaptionCopyButton text={caption} />
+            <CaptionCopyButton
+              text={caption}
+              label="Chép caption"
+              title="Sao chép nội dung caption đang sửa"
+            />
           </div>
         </div>
       )}
@@ -255,6 +318,7 @@ export default function AutoPublishQueueCard() {
         type="button"
         className="flex w-full flex-wrap items-center gap-2 text-left"
         aria-expanded={open}
+        title={open ? "Thu gọn bảng hàng đợi" : "Mở rộng bảng hàng đợi"}
         onClick={() => setExpanded(!open)}
       >
         <h2 className="mr-auto text-base font-bold">Hàng đợi tự động đăng TikTok</h2>
@@ -268,7 +332,9 @@ export default function AutoPublishQueueCard() {
             {queue.paused ? "Đang tạm dừng" : "Đang hoạt động"} · {items.length} clip
           </span>
         )}
-        <span aria-hidden="true">{open ? "▴" : "▾"}</span>
+        <span className="text-xs text-ink-soft" aria-hidden="true">
+          {open ? "Thu gọn ▴" : "Mở rộng ▾"}
+        </span>
       </button>
       {query.error && (
         <p role="alert" className="mt-2 text-sm text-rose-600">
@@ -277,21 +343,32 @@ export default function AutoPublishQueueCard() {
       )}
       {open && queue?.config && (
         <fieldset disabled={action.isPending} className="mt-4 min-w-0 space-y-3">
+          <p className="text-xs text-ink-soft">
+            Hệ thống tự đăng lần lượt từ #1 trở đi qua Chrome riêng trên máy theo nhịp bên dưới.
+          </p>
           <Settings key={JSON.stringify(queue.config)} config={queue.config} send={action.mutate} />
           <div className="flex flex-wrap items-center gap-2">
             <button
+              type="button"
               className={smallButton}
               disabled={queue.paused && blocked}
+              title={
+                queue.paused
+                  ? "Bật lại tự động đăng cho các clip còn chờ trong hàng đợi"
+                  : "Ngừng tự đăng các clip tiếp theo (video đang render vẫn chạy bình thường)"
+              }
               onClick={() => action.mutate({ path: queue.paused ? "resume" : "pause" })}
             >
-              {queue.paused ? "Tiếp tục" : "Tạm dừng"}
+              {queue.paused ? "Tiếp tục tự đăng" : "Tạm dừng tự đăng"}
             </button>
             <button
+              type="button"
               className={smallButton}
               disabled={!items.some((i) => ["done", "skipped"].includes(i.status))}
+              title="Chỉ ẩn các mục Đã đăng hoặc Đã bỏ qua khỏi danh sách hàng đợi (không xóa video hay bài trên TikTok)"
               onClick={() => action.mutate({ path: "clear-finished" })}
             >
-              Dọn mục đã xong
+              Ẩn clip đã xong
             </button>
             {queue.paused && <span className="text-xs font-semibold">{queue.pause_reason}</span>}
           </div>

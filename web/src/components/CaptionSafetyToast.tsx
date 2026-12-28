@@ -24,7 +24,15 @@ function legacyCopy(text: string): boolean {
   }
 }
 
-export function CaptionCopyButton({ text }: { text: string }) {
+export function CaptionCopyButton({
+  text,
+  label = "Sao chép",
+  title = "Sao chép toàn bộ caption, nguồn (Cre:) và hashtag",
+}: {
+  text: string;
+  label?: string;
+  title?: string;
+}) {
   const [status, setStatus] = useState<"idle" | "copied" | "failed">("idle");
   const [liveText, setLiveText] = useState("");
   const timerRef = useRef<number | null>(null);
@@ -69,6 +77,7 @@ export function CaptionCopyButton({ text }: { text: string }) {
       <button
         type="button"
         disabled={!hasText}
+        title={title}
         onClick={() => void handleCopy()}
         data-copied={status === "copied" ? "" : undefined}
         data-failed={status === "failed" ? "" : undefined}
@@ -106,7 +115,7 @@ export function CaptionCopyButton({ text }: { text: string }) {
           </svg>
         )}
         <span>
-          {status === "copied" ? "Đã chép" : status === "failed" ? "Lỗi chép" : "Sao chép"}
+          {status === "copied" ? "Đã chép" : status === "failed" ? "Lỗi chép" : label}
         </span>
       </button>
       <span className="sr-only" role="status">
