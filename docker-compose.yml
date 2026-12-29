@@ -59,7 +59,7 @@ services:
     command:
       - sh
       - -c
-      - exec celery -A worker.jobs.celery_app worker --loglevel=info --concurrency="$${CELERY_CONCURRENCY:-1}"
+      - exec celery -A worker.jobs.celery_app worker --loglevel=info --concurrency="$${CELERY_CONCURRENCY:-1}" --max-tasks-per-child="$${CELERY_MAX_TASKS_PER_CHILD:-6}"
     deploy:
       resources:
         reservations:
@@ -84,6 +84,7 @@ services:
       - LOCAL_TTS_MODELS_DIR=/app/storage/local_tts_models
       - LOCAL_TTS_THREADS=${LOCAL_TTS_THREADS:-4}
       - CELERY_CONCURRENCY=${CELERY_CONCURRENCY:-1}
+      - CELERY_MAX_TASKS_PER_CHILD=${CELERY_MAX_TASKS_PER_CHILD:-6}
       - NVIDIA_DRIVER_CAPABILITIES=compute,utility,video
       - VIETDUB_USE_NVENC=${VIETDUB_USE_NVENC:-1}
       - VIETDUB_PARALLEL_PREP=${VIETDUB_PARALLEL_PREP:-1}

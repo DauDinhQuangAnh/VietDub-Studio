@@ -131,26 +131,10 @@ def test_refresh_cookies_is_local_endpoint(client, monkeypatch, tmp_path):
     assert response.json() == {"cookie_count": 7, "path": str(cookies_path)}
 
 
-def test_create_and_delete_custom_voice_without_token(client, monkeypatch):
-    monkeypatch.setattr(
-        "api.routers.voice_routes.subprocess.run",
-        lambda cmd, **kwargs: __import__("pathlib").Path(cmd[-1]).write_bytes(b"fake wav"),
-    )
-    monkeypatch.setattr(
-        "api.routers.voice_routes.probe_reference_seconds",
-        lambda path: 5.0,
-    )
-
-    created = client.post(
-        "/api/voices",
-        data={"name": "Giong local"},
-        files={"file": ("sample.webm", io.BytesIO(b"fake audio"), "audio/webm")},
-    )
-
-    assert created.status_code == 200
-    voice_id = created.json()["id"]
-    assert client.get("/api/voices").json()[0]["id"] == voice_id
-    assert client.delete(f"/api/voices/{voice_id}").status_code == 200
+def test_removed_orphan_routes_return_404(client):
+    assert client.get("/api/voices").status_code == 404
+    assert client.get("/api/analytics").status_code == 404
+    assert client.put("/api/analytics", json={}).status_code == 404
 
 
 def test_public_download_still_requires_signed_file_token(client):
@@ -781,57 +765,6 @@ def test_22_no_subtitle_burn_skips_all_subtitle_file_exports(client, monkeypatch
     listed = client.get(f"/api/jobs/{jid}/files").json()
     assert listed["subtitles"] == []
     assert [v["name"] for v in listed["videos"]] == ["clip.vi.dubbed.mp4"]
-
-
-def test_channel_snapshot_replacement_requires_revision(client):
-    url = "/api/analytics"
-    snapshot = {"day": "2026-01-01", "data": {"kind": "channel", "followers": 2150}}
-    first = client.put(url, json=snapshot)
-    assert first.status_code == 200
-    rev = first.json()["revision"]
-    assert client.put(url, json=snapshot).status_code == 409
-    snapshot["revision"] = rev
-    snapshot["data"]["followers"] = 2200
-    fresh = client.put(url, json=snapshot).json()
-    assert client.get(url).json() == [fresh]
-    assert fresh["data"]["followers"] == 2200
-    assert client.delete(f"{url}/{rev}").status_code == 409
-    assert client.delete(f"{url}/{fresh['revision']}").status_code == 200
-    assert client.put(url, json=snapshot).status_code == 409
-    assert client.get(url).json() == []
-
-
-def test_analytics_video_by_version_and_product(client):
-    job = _create_job(client)
-    out = _finish(client, job)
-    url = "/api/analytics"
-    product = {"name": "Cable", "clicks": 25, "orders": 2, "commission": 35000}
-    data = {
-        "kind": "video",
-        "job_id": job["id"],
-        "version": 1,
-        "views": 5000,
-        "follows": 63,
-        "products": [product],
-    }
-    snapshot = {"day": "2026-01-02", "data": data}
-    assert client.put(url, json=snapshot).status_code == 422
-    (out / "video.vi.dubbed.mp4").write_bytes(b"fake")
-    assert client.put(url, json={**snapshot, "data": {**data, "version": 42}}).status_code == 404
-    assert client.put(url, json=snapshot).status_code == 200
-    assert client.put(url, json={**snapshot, "day": "2026-01-03"}).status_code == 200
-    assert client.put(url, json={**snapshot, "day": "2099-01-01"}).status_code == 422
-    for bad in [
-        {"views": -1},
-        {"follows": 1.4},
-        {"products": [product, {**product, "name": " cable "}]},
-        {"products": [{**product, "commission": -10}]},
-    ]:
-        assert client.put(url, json={**snapshot, "data": {**data, **bad}}).status_code == 422
-    assert client.delete(f"/api/jobs/{job['id']}").status_code == 200
-    history = client.get(url).json()
-    assert [r["day"] for r in history] == ["2026-01-03", "2026-01-02"]
-    assert all(r["title"] == job["filename"] and r["data"] == data for r in history)
 
 
 def test_stage_cache_stats_and_safe_cleanup(client):
