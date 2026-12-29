@@ -1,11 +1,9 @@
-import AutoPublishQueueCard from "../components/AutoPublishQueueCard";
 import { Link } from "react-router-dom";
 
+import AutoPublishQueueCard from "../components/AutoPublishQueueCard";
 import NavBar from "../components/AppNavigation";
 import PaginationBar from "../components/PaginationBar";
 
-import QuickStart from "../features/dashboard/QuickStart";
-import BatchForm from "../features/dashboard/BatchForm";
 import JobCard from "../features/dashboard/JobCard";
 import { useDashboard } from "../features/dashboard/useDashboard";
 
@@ -17,14 +15,12 @@ export default function Studio() {
     filter,
     filters,
     goToPage,
-    heroMode,
     isFetching,
     isLoading,
     jobListRef,
     pageSize,
     search,
     setFilter,
-    setHeroMode,
     setSearch,
     total,
     totalPages,
@@ -33,61 +29,15 @@ export default function Studio() {
   return (
     <div className="min-h-screen bg-cream">
       <NavBar />
-      <main className="mx-auto max-w-6xl px-3.5 py-5 sm:px-4 sm:py-9">
-        {/* Quick-Start + Channel Batch Builder Hero */}
-        <section className="relative mb-6 overflow-hidden rounded-2xl border border-slate-200/80 bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 p-4 text-white shadow-lg dark:border-line sm:mb-8 sm:rounded-3xl sm:p-8">
-          <div className="pointer-events-none absolute -right-20 -top-20 h-64 w-64 rounded-full bg-orange-500/20 blur-3xl" />
-
-          <div className="relative z-10">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <span className="inline-flex w-fit items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-orange-300 ring-1 ring-white/15">
-                <span className="h-1.5 w-1.5 rounded-full bg-orange-400" />
-                Studio Lồng Tiếng AI · Chuẩn Phát Sóng v3
-              </span>
-
-              {/* Mode Switch: 1 Video vs Batch */}
-              <div
-                role="tablist"
-                aria-label="Chế độ khởi tạo tác vụ"
-                className="inline-flex w-fit rounded-xl border border-white/15 bg-slate-950/60 p-1 backdrop-blur"
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={heroMode === "single"}
-                  onClick={() => setHeroMode("single")}
-                  className={
-                    "rounded-lg px-3.5 py-1.5 text-xs font-semibold transition " +
-                    (heroMode === "single"
-                      ? "bg-primary text-white shadow-sm"
-                      : "text-slate-300 hover:text-white")
-                  }
-                >
-                  1 Video
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={heroMode === "batch"}
-                  onClick={() => setHeroMode("batch")}
-                  className={
-                    "inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition " +
-                    (heroMode === "batch"
-                      ? "bg-primary text-white shadow-sm"
-                      : "text-slate-300 hover:text-white")
-                  }
-                >
-                  <span>Hàng loạt (Xây kênh)</span>
-                  <span className="rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-bold">
-                    2–15
-                  </span>
-                </button>
-              </div>
-            </div>
-
-            {heroMode === "single" ? <QuickStart state={state} /> : <BatchForm state={state} />}
-          </div>
-        </section>
+      <main className="mx-auto max-w-6xl px-3.5 py-5 sm:px-4 sm:py-8">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-xl font-extrabold tracking-tight text-ink sm:text-2xl">
+            Quản lý tác vụ
+          </h1>
+          <Link to="/studio/new" className="btn-primary min-h-[40px] px-4 py-2 text-xs sm:text-sm">
+            + Tạo tác vụ mới
+          </Link>
+        </div>
 
         <AutoPublishQueueCard />
 
@@ -232,7 +182,7 @@ export default function Studio() {
             <p className="mt-1 max-w-sm text-sm text-ink-soft">
               {search.trim()
                 ? "Thử xóa từ khóa tìm kiếm hoặc chuyển sang bộ lọc Tất cả."
-                : "Dán link YouTube ở khung phía trên hoặc tải tệp video lên để bắt đầu lồng tiếng."}
+                : "Tạo tác vụ mới từ đường dẫn YouTube hoặc tải tệp video lên để bắt đầu lồng tiếng."}
             </p>
             {!search.trim() && (
               <Link to="/studio/new" className="btn-primary mt-4">

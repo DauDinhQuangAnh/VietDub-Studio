@@ -1,25 +1,11 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 
-import { api, ApiError } from "../../lib/api_client";
-import {
-  type BatchCreateJobsOut,
-  type JobOut,
-  type JobPageOut,
-  type SavedPresetOut,
-} from "../../lib/api_models";
+import { api } from "../../lib/api_client";
+import { type JobOut, type JobPageOut } from "../../lib/api_models";
 
-import {
-  JOBS_PAGE_SIZE,
-  HeroMode,
-  BatchChannelPresetId,
-  BatchSubtitleOption,
-  parseBatchUrls,
-  buildBatch,
-  normalizeJobPage,
-  pollJobs,
-} from "./options";
+import { JOBS_PAGE_SIZE, normalizeJobPage, pollJobs } from "./options";
 
 type JobFilterKey = "all" | "active" | "done" | "failed";
 
@@ -29,7 +15,6 @@ function parsePageParam(raw: string | null): number {
 }
 
 export function useDashboard() {
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const jobListRef = useRef<HTMLDivElement>(null);
@@ -39,20 +24,6 @@ export function useDashboard() {
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [page, setPageState] = useState(() => parsePageParam(searchParams.get("page")));
   const [expandedConfigJobId, setExpandedConfigJobId] = useState<string | null>(null);
-  const [heroMode, setHeroMode] = useState<HeroMode>("single");
-  const [quickUrl, setQuickUrl] = useState("");
-  const [quickPresetId, setQuickPresetId] = useState("vi_offline_tiendat");
-
-  // Channel Batch Builder state
-  const [batchText, setBatchText] = useState("");
-  const [batchPresetId, setBatchPresetId] = useState<BatchChannelPresetId>("vi_offline_tiendat");
-  const [batchSubtitle, setBatchSubtitle] = useState<BatchSubtitleOption>("none");
-  const [batchAutoTikTok, setBatchAutoTikTok] = useState(false);
-  const [batchResult, setBatchResult] = useState<BatchCreateJobsOut | null>(null);
-  const [batchError, setBatchError] = useState<string | null>(null);
-
-  const parsedBatchUrls = useMemo(() => parseBatchUrls(batchText), [batchText]);
-  const batchTooMany = parsedBatchUrls.length > 15;
 
   const updatePageParam = (nextPage: number) => {
     setPageState(nextPage);
@@ -100,13 +71,6 @@ export function useDashboard() {
     updatePageParam(clamped);
     jobListRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
-
-  const { data: savedPresets = [] } = useQuery({
-    queryKey: ["presets"],
-    queryFn: () => api.get<SavedPresetOut[]>("/api/presets"),
-  });
-  const activeQuickPreset =
-    savedPresets.find((p) => p.id === quickPresetId) ?? savedPresets[0] ?? null;
 
   const {
     data: jobsPageRaw,
@@ -156,61 +120,6 @@ export function useDashboard() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["jobs"] }),
   });
 
-  const createBatch = useMutation({
-    mutationFn: async () => {
-      const options = buildBatch(batchPresetId, batchSubtitle, batchAutoTikTok);
-      return api.post<BatchCreateJobsOut>("/api/jobs/batch", {
-        urls: parsedBatchUrls,
-        options,
-      });
-    },
-    onMutate: () => {
-      setBatchError(null);
-      setBatchResult(null);
-    },
-    onSuccess: (res) => {
-      setBatchResult(res);
-      updatePageParam(1);
-      queryClient.invalidateQueries({ queryKey: ["jobs"] });
-      if (res.errors.length === 0 && res.created.length > 0) {
-        setBatchText("");
-      }
-    },
-    onError: (err) => {
-      setBatchError(
-        err instanceof ApiError
-          ? err.message
-          : "Không thể khởi tạo hàng loạt. Vui lòng kiểm tra lại danh sách đường dẫn.",
-      );
-    },
-  });
-
-  const handleQuickStart = (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleaned = quickUrl.trim();
-    const presetKey = activeQuickPreset?.id ?? quickPresetId;
-    if (!cleaned) {
-      navigate(`/studio/new?preset=${encodeURIComponent(presetKey)}`);
-      return;
-    }
-    navigate(
-      `/studio/new?url=${encodeURIComponent(cleaned)}&preset=${encodeURIComponent(presetKey)}`,
-    );
-  };
-
-  const handleBatchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (parsedBatchUrls.length === 0) {
-      setBatchError("Vui lòng dán ít nhất 1 đường dẫn video (mỗi dòng 1 link).");
-      return;
-    }
-    if (batchTooMany) {
-      setBatchError("Tối đa 15 video cho mỗi lượt khởi tạo hàng loạt.");
-      return;
-    }
-    createBatch.mutate();
-  };
-
   const filters = [
     { key: "all", label: "Tất cả", count: counts.all },
     { key: "active", label: "Đang xử lý", count: counts.active },
@@ -219,46 +128,22 @@ export function useDashboard() {
   ];
 
   return {
-    activeQuickPreset,
-    batchAutoTikTok,
-    batchError,
-    batchPresetId,
-    batchResult,
-    batchSubtitle,
-    batchText,
-    batchTooMany,
     counts,
-    createBatch,
     currentPage,
     deleteJob,
     expandedConfigJobId,
     filter,
     filters,
     goToPage,
-    handleBatchSubmit,
-    handleQuickStart,
-    heroMode,
     isFetching,
     isLoading,
     jobListRef,
     jobs: visible,
     pageSize: JOBS_PAGE_SIZE,
-    parsedBatchUrls,
-    quickPresetId,
-    quickUrl,
     rerunJob,
-    savedPresets,
     search,
-    setBatchAutoTikTok,
-    setBatchError,
-    setBatchPresetId,
-    setBatchSubtitle,
-    setBatchText,
     setExpandedConfigJobId,
     setFilter,
-    setHeroMode,
-    setQuickPresetId,
-    setQuickUrl,
     setSearch,
     total,
     totalPages,

@@ -302,7 +302,45 @@ def test_local_api(client: TestClient):
     assert client.post(BASE + "/items/" + ids[1] + "/skip").status_code == 200
     assert client.post(BASE + "/clear-finished").json()["items"] == []
     assert client.get(url).json()["last_published_at"]
+    assert client.get(url).json()["can_manage"] is True
     assert job_repo().get(job1["id"])
+
+
+def test_remote_devices_can_view_queue_read_only_while_writes_stay_local(client: TestClient):
+    url = BASE + "/queue"
+    job = _create_job(client)
+    assert client.post(url, json={"items": [{"job_id": job["id"]}]}).status_code == 200
+
+    # Remote device via Cloudflare Tunnel or LAN IP can view queue (can_manage=False)
+    tunnel = client.get(url, headers={"host": "demo.trycloudflare.com"})
+    assert tunnel.status_code == 200
+    assert tunnel.json()["can_manage"] is False
+    assert len(tunnel.json()["items"]) == 1
+
+    same_origin = client.get(
+        url,
+        headers={
+            "host": "demo.trycloudflare.com",
+            "origin": "https://demo.trycloudflare.com",
+        },
+    )
+    assert same_origin.status_code == 200
+    assert same_origin.json()["can_manage"] is False
+
+    lan = client.get(url, headers={"host": "192.168.1.50:5173"})
+    assert lan.status_code == 200
+    assert lan.json()["can_manage"] is False
+
+    # Cross-origin reads & remote writes remain blocked
+    assert (
+        client.get(
+            url, headers={"host": "demo.trycloudflare.com", "origin": "https://evil.example"}
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(BASE + "/pause", headers={"host": "demo.trycloudflare.com"}).status_code == 403
+    )
 
 
 @pytest.mark.parametrize("selected", [None, 1])

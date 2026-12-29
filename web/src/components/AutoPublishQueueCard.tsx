@@ -127,12 +127,14 @@ function Clip({
   number,
   position,
   movable,
+  canManage,
   send,
 }: {
   item: QueueItem;
   number: number;
   position: number;
   movable: string[];
+  canManage: boolean;
   send: Send;
 }) {
   const [draft, setDraft] = useState<string>();
@@ -200,7 +202,7 @@ function Clip({
           title="Sao chép toàn bộ caption, nguồn (Cre:) và hashtag của clip này"
         />
       )}
-      {!publishing && (
+      {canManage && !publishing && (
         <div className="flex flex-wrap items-center gap-1.5">
           {position >= 0 && (
             <>
@@ -273,25 +275,29 @@ function Clip({
               {warning.message}
             </p>
           ))}
-          <textarea
-            className="input text-sm"
-            aria-label={"Sửa mô tả clip " + number}
-            maxLength={2200}
-            placeholder="Để trống để AI viết lại"
-            rows={3}
-            value={caption}
-            onChange={(e) => setDraft(e.target.value)}
-          />
-          <div className="flex flex-wrap items-center gap-2">
-            <button type="button" className="btn-primary text-xs" onClick={retry}>
-              {item.status === "blocked_safety" ? "Lưu caption & đăng tiếp" : "Thử đăng lại"}
-            </button>
-            <CaptionCopyButton
-              text={caption}
-              label="Chép caption"
-              title="Sao chép nội dung caption đang sửa"
-            />
-          </div>
+          {canManage && (
+            <>
+              <textarea
+                className="input text-sm"
+                aria-label={"Sửa mô tả clip " + number}
+                maxLength={2200}
+                placeholder="Để trống để AI viết lại"
+                rows={3}
+                value={caption}
+                onChange={(e) => setDraft(e.target.value)}
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <button type="button" className="btn-primary text-xs" onClick={retry}>
+                  {item.status === "blocked_safety" ? "Lưu caption & đăng tiếp" : "Thử đăng lại"}
+                </button>
+                <CaptionCopyButton
+                  text={caption}
+                  label="Chép caption"
+                  title="Sao chép nội dung caption đang sửa"
+                />
+              </div>
+            </>
+          )}
         </div>
       )}
     </li>
@@ -304,6 +310,7 @@ export default function AutoPublishQueueCard() {
   const [expanded, setExpanded] = useState<boolean | null>(null);
   const queue = query.data;
   const items = queue?.items ?? [];
+  const canManage = queue?.can_manage ?? true;
   const open = expanded ?? (items.length > 0 || window.location.hash === "#auto-publish");
   const movable = items.filter((i) => i.status === "pending").map((i) => i.item_id);
   const blocked = items.some((i) => ["failed", "blocked_safety", "uncertain"].includes(i.status));
@@ -322,6 +329,11 @@ export default function AutoPublishQueueCard() {
         onClick={() => setExpanded(!open)}
       >
         <h2 className="mr-auto text-base font-bold">Hàng đợi tự động đăng TikTok</h2>
+        {queue && !canManage && (
+          <span className="rounded-full bg-sky-50 px-2.5 py-1 text-[11px] font-semibold text-sky-700 ring-1 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-300 dark:ring-sky-500/30">
+            Chỉ xem từ xa
+          </span>
+        )}
         {queue && (
           <span
             className={
@@ -344,34 +356,73 @@ export default function AutoPublishQueueCard() {
       {open && queue?.config && (
         <fieldset disabled={action.isPending} className="mt-4 min-w-0 space-y-3">
           <p className="text-xs text-ink-soft">
-            Hệ thống tự đăng lần lượt từ #1 trở đi qua Chrome riêng trên máy theo nhịp bên dưới.
+            {canManage
+              ? "Hệ thống tự đăng lần lượt từ #1 trở đi qua Chrome riêng trên máy theo nhịp bên dưới."
+              : "Đang theo dõi hàng đợi tự đăng theo thời gian thực. Để thay đổi thứ tự hoặc tạm dừng, thao tác trực tiếp trên máy chạy Studio."}
           </p>
-          <Settings key={JSON.stringify(queue.config)} config={queue.config} send={action.mutate} />
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              className={smallButton}
-              disabled={queue.paused && blocked}
-              title={
-                queue.paused
-                  ? "Bật lại tự động đăng cho các clip còn chờ trong hàng đợi"
-                  : "Ngừng tự đăng các clip tiếp theo (video đang render vẫn chạy bình thường)"
-              }
-              onClick={() => action.mutate({ path: queue.paused ? "resume" : "pause" })}
-            >
-              {queue.paused ? "Tiếp tục tự đăng" : "Tạm dừng tự đăng"}
-            </button>
-            <button
-              type="button"
-              className={smallButton}
-              disabled={!items.some((i) => ["done", "skipped"].includes(i.status))}
-              title="Chỉ ẩn các mục Đã đăng hoặc Đã bỏ qua khỏi danh sách hàng đợi (không xóa video hay bài trên TikTok)"
-              onClick={() => action.mutate({ path: "clear-finished" })}
-            >
-              Ẩn clip đã xong
-            </button>
-            {queue.paused && <span className="text-xs font-semibold">{queue.pause_reason}</span>}
-          </div>
+          {canManage ? (
+            <>
+              <Settings
+                key={JSON.stringify(queue.config)}
+                config={queue.config}
+                send={action.mutate}
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  className={smallButton}
+                  disabled={queue.paused && blocked}
+                  title={
+                    queue.paused
+                      ? "Bật lại tự động đăng cho các clip còn chờ trong hàng đợi"
+                      : "Ngừng tự đăng các clip tiếp theo (video đang render vẫn chạy bình thường)"
+                  }
+                  onClick={() => action.mutate({ path: queue.paused ? "resume" : "pause" })}
+                >
+                  {queue.paused ? "Tiếp tục tự đăng" : "Tạm dừng tự đăng"}
+                </button>
+                <button
+                  type="button"
+                  className={smallButton}
+                  disabled={!items.some((i) => ["done", "skipped"].includes(i.status))}
+                  title="Chỉ ẩn các mục Đã đăng hoặc Đã bỏ qua khỏi danh sách hàng đợi (không xóa video hay bài trên TikTok)"
+                  onClick={() => action.mutate({ path: "clear-finished" })}
+                >
+                  Ẩn clip đã xong
+                </button>
+                {queue.paused && (
+                  <span className="text-xs font-semibold">{queue.pause_reason}</span>
+                )}
+              </div>
+            </>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2 rounded-xl bg-cream-soft px-3 py-2 text-xs text-ink-soft">
+              <span>
+                Đệm:{" "}
+                <strong className="text-ink">
+                  {bufferLabels[queue.config.buffer_ahead] ?? queue.config.buffer_ahead}
+                </strong>
+              </span>
+              <span>·</span>
+              <span>
+                Cách nhau:{" "}
+                <strong className="text-ink">{queue.config.min_gap_minutes} phút</strong>
+              </span>
+              <span>·</span>
+              <span>
+                Chờ clip cuối:{" "}
+                <strong className="text-ink">{queue.config.tail_delay_minutes} phút</strong>
+              </span>
+              {queue.paused && queue.pause_reason && (
+                <>
+                  <span>·</span>
+                  <span className="font-semibold text-amber-700 dark:text-amber-300">
+                    {queue.pause_reason}
+                  </span>
+                </>
+              )}
+            </div>
+          )}
           {action.error && (
             <p role="alert" className="text-sm text-rose-600">
               {action.error.message}
@@ -386,13 +437,16 @@ export default function AutoPublishQueueCard() {
                   number={i + 1}
                   position={movable.indexOf(item.item_id)}
                   movable={movable}
+                  canManage={canManage}
                   send={action.mutate}
                 />
               ))}
             </ol>
           ) : (
             <p className="text-sm text-ink-soft">
-              Mở một tác vụ để thêm clip đang render hoặc đã hoàn tất.
+              {canManage
+                ? "Mở một tác vụ để thêm clip đang render hoặc đã hoàn tất."
+                : "Hiện chưa có clip nào trong hàng đợi tự động đăng TikTok."}
             </p>
           )}
         </fieldset>

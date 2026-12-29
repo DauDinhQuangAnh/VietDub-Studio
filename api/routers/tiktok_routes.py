@@ -217,22 +217,36 @@ class TikTokDirectPublishIn(VideoSelection):
     convert_vertical: bool = True
 
 
+_LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "::1", "testserver"})
+_LOCAL_ORIGINS = frozenset(
+    {
+        "http://127.0.0.1:5173",
+        "http://localhost:5173",
+        "http://127.0.0.1:5174",
+        "http://localhost:5174",
+    }
+)
+
+
+def _is_local_request(request: Request) -> bool:
+    origin = request.headers.get("origin")
+    return request.url.hostname in _LOCAL_HOSTS and (not origin or origin in _LOCAL_ORIGINS)
+
+
+def _is_allowed_read_origin(request: Request) -> bool:
+    origin = request.headers.get("origin")
+    if not origin or origin in _LOCAL_ORIGINS:
+        return True
+    origin_host = urllib.parse.urlparse(origin).hostname
+    return bool(origin_host and origin_host == request.url.hostname)
+
+
 class _LocalRoute(APIRoute):
     def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
         handle = super().get_route_handler()
 
         async def local(request: Request) -> Response:
-            origin = request.headers.get("origin")
-            if request.url.hostname not in {"127.0.0.1", "localhost", "::1", "testserver"} or (
-                origin
-                and origin
-                not in {
-                    "http://127.0.0.1:5173",
-                    "http://localhost:5173",
-                    "http://127.0.0.1:5174",
-                    "http://localhost:5174",
-                }
-            ):
+            if not _is_local_request(request):
                 raise HTTPException(403, "Chỉ dùng tính năng này trong Studio trên máy.")
             try:
                 return await handle(request)
@@ -362,13 +376,24 @@ class RetryIn(auto.Model):
     caption: str | None = Field(None, max_length=2200)
 
 
-@direct.get("/auto-publish/queue")
-def auto_queue() -> dict:
-    return auto.view(auto.load(), job_repo().get)
+def _auto_queue_snapshot(*, can_manage: bool = True) -> dict[str, Any]:
+    data = auto.view(auto.load(), job_repo().get)
+    data["can_manage"] = can_manage
+    return data
+
+
+@router.get("/auto-publish/queue")
+def auto_queue(request: Request) -> dict[str, Any]:
+    if not _is_allowed_read_origin(request):
+        raise HTTPException(403, "Không cho phép truy cập từ nguồn khác.")
+    try:
+        return _auto_queue_snapshot(can_manage=_is_local_request(request))
+    except OSError:
+        raise HTTPException(500, "Không truy cập được dữ liệu TikTok trên máy.") from None
 
 
 @direct.post("/auto-publish/queue")
-def add_auto_items(body: EnqueueIn) -> dict:
+def add_auto_items(body: EnqueueIn) -> dict[str, Any]:
     with auto.edit() as queue:
         if body.config:
             queue.configure(body.config)
@@ -376,51 +401,51 @@ def add_auto_items(body: EnqueueIn) -> dict:
             auto.enqueue(queue, body.items, job_repo().get)
         except LookupError:
             raise HTTPException(404, "Không tìm thấy tác vụ.") from None
-    return auto_queue()
+    return _auto_queue_snapshot()
 
 
 @direct.patch("/auto-publish/config")
-def configure_auto(body: auto.Config) -> dict:
+def configure_auto(body: auto.Config) -> dict[str, Any]:
     with auto.edit() as queue:
         queue.configure(body)
-    return auto_queue()
+    return _auto_queue_snapshot()
 
 
 @direct.post("/auto-publish/pause")
-def pause_auto() -> dict:
+def pause_auto() -> dict[str, Any]:
     with auto.edit() as queue:
         queue.pause("Bạn đã tạm dừng hàng đợi.")
-    return auto_queue()
+    return _auto_queue_snapshot()
 
 
 @direct.post("/auto-publish/resume")
-def resume_auto() -> dict:
+def resume_auto() -> dict[str, Any]:
     with auto.edit() as queue:
         queue.resume()
-    return auto_queue()
+    return _auto_queue_snapshot()
 
 
 @direct.post("/auto-publish/reorder")
-def reorder_auto(body: ReorderIn) -> dict:
+def reorder_auto(body: ReorderIn) -> dict[str, Any]:
     with auto.edit() as queue:
         queue.reorder(body.item_ids)
-    return auto_queue()
+    return _auto_queue_snapshot()
 
 
 @direct.post("/auto-publish/clear-finished")
-def clear_auto() -> dict:
+def clear_auto() -> dict[str, Any]:
     with auto.edit() as queue:
         queue.items = queue.open_items()
-    return auto_queue()
+    return _auto_queue_snapshot()
 
 
-def _change_auto_item(item_id: str, action: str, caption: str | None = None) -> dict:
+def _change_auto_item(item_id: str, action: str, caption: str | None = None) -> dict[str, Any]:
     with auto.edit() as queue:
         try:
             queue.change(item_id, action, caption)
         except LookupError:
             raise HTTPException(404, "Không tìm thấy mục trong hàng đợi.") from None
-    return auto_queue()
+    return _auto_queue_snapshot()
 
 
 @direct.post("/auto-publish/items/{item_id}/retry")

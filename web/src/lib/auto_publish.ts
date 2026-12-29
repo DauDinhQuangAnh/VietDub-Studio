@@ -33,6 +33,7 @@ type Queue = {
   paused: boolean;
   pause_reason: string | null;
   last_published_at: string | null;
+  can_manage?: boolean;
 };
 
 const base = "/api/tiktok/auto-publish/";

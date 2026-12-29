@@ -77,6 +77,34 @@ for (const width of [412, 1440])
         return route.abort();
       }
       if (path.includes("/files/")) return route.fulfill({ status: 204 });
+      if (path.endsWith("/auto-publish/queue")) {
+        return route.fulfill({
+          json: {
+            paused: false,
+            can_manage: false,
+            config: {
+              buffer_ahead: 1,
+              min_gap_minutes: 5,
+              tail_delay_minutes: 5,
+              pause_on_high_risk: true,
+            },
+            items: [
+              {
+                item_id: "q1",
+                job_id: "sample",
+                job_filename: "Clip hàng đợi từ xa.mp4",
+                job_status: "done",
+                version: 4,
+                caption: "Caption thử từ xa #KhoaHoc",
+                visibility: "public",
+                status: "pending",
+                state: "waiting_buffer",
+                wait_reason: "Chờ clip #2 render xong",
+              },
+            ],
+          },
+        });
+      }
       if (path === "/api/jobs/page") {
         const reqPage = Number(url.searchParams.get("page")) || 1;
         const pageSize = Number(url.searchParams.get("page_size")) || 10;
@@ -149,6 +177,16 @@ for (const width of [412, 1440])
       expect(overlaps).toBe(false);
     }
     await page.goto("/studio");
+    await expect(page.getByText("Dịch & lồng tiếng video chỉ trong 1 bước")).toHaveCount(0);
+    await expect(page.getByText("Hàng loạt (Xây kênh)")).toHaveCount(0);
+    // Hàng đợi tự động đăng TikTok hiển thị ở chế độ Chỉ xem từ xa trên mọi thiết bị.
+    const remoteQueue = page.locator("#auto-publish");
+    await expect(remoteQueue.getByText("Hàng đợi tự động đăng TikTok")).toBeVisible();
+    await expect(remoteQueue.getByText("Chỉ xem từ xa")).toBeVisible();
+    await expect(remoteQueue.getByText("Clip hàng đợi từ xa.mp4")).toBeVisible();
+    await expect(remoteQueue.getByRole("button", { name: "Chép caption" })).toBeVisible();
+    await expect(remoteQueue.getByRole("button", { name: "Tạm dừng tự đăng" })).toHaveCount(0);
+    await expect(remoteQueue.getByRole("button", { name: "Gỡ khỏi hàng" })).toHaveCount(0);
     await expect(page.getByTitle(job.filename).first()).toBeVisible();
     await expect(page.getByText(/Đã dùng ZeroTTS \(Offline\) · local:tien-dat/).first()).toBeVisible();
     await expect(page.getByText(/Đám mây/)).toHaveCount(0);
