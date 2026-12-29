@@ -5,35 +5,41 @@ import { hydrateOptions, buildOptions } from "../src/features/creation/options";
 import { buildBatch, pollJobs } from "../src/features/dashboard/options";
 import { scheduleLabel } from "../src/features/workspace/status";
 
-it("keeps HTX and legacy versions safe to edit", () => {
+it("coerces legacy cloud/HTX configs safely to GPU Local and default offline voice", () => {
   for (const version of [1, 2, 3, 4]) {
     const old = defaultOptions();
     old.meta = { version };
     old.tiktok!.auto_publish = true;
-    old.dubbing.pitch_hz = 0;
+    Object.assign(old, { execution_mode: "CLOUD_FREE_API" });
+    old.dubbing.voice = "vi-preset:htx_clear_250";
+    old.dubbing.pitch_hz = 12;
     Object.assign(old.subtitle.style, { animation: "pop_scale" });
     const edited = hydrateOptions(old);
+    expect(edited.execution_mode).toBe("GPU_LOCAL");
+    expect(edited.dubbing.voice).toBe("local:tien-dat");
+    expect(edited.dubbing.pitch_hz).toBe(0);
+    expect(edited.dubbing.prefer_quality).toBe(false);
     expect(edited.tiktok).toMatchObject({ mode: "inbox", auto_publish: false, convert_vertical: true });
     expect(edited.subtitle.style.animation).toBe("classic");
     expect(edited.subtitle.style.box_width_pct).toBe(94);
-    expect(edited.dubbing.pitch_hz).toBe(0);
     expect(edited.meta?.version).toBe(version);
     const updated = buildOptions(edited, "upload", null, "", "best");
     expect(updated.audio).toEqual(old.audio);
     expect(old.tiktok!.auto_publish).toBe(true);
   }
 });
-it("submits a stock voice even when an old config used a cloned voice", () => {
+it("preserves offline voice and drops cloned voice when editing an old config", () => {
   const old = defaultOptions();
-  old.dubbing.voice = "vi-preset:podcast";
+  old.dubbing.voice = "local:thai-son";
   old.dubbing.custom_voice_id = "clone-123";
   const submitted = buildOptions(hydrateOptions(old), "upload", null, "", "best");
   expect(submitted.dubbing.custom_voice_id).toBeNull();
-  expect(submitted.dubbing.voice).toBe("vi-preset:podcast");
+  expect(submitted.dubbing.voice).toBe("local:thai-son");
   expect(old.dubbing.custom_voice_id).toBe("clone-123");
 });
-it("uses the same voice and music defaults in batch", () => {
-  const job = buildBatch("htx_tech_review", "none", false);
+it("uses the same offline voice and music defaults in batch", () => {
+  const job = buildBatch("vi_offline_tiendat", "none", false);
+  expect(job.execution_mode).toBe("GPU_LOCAL");
   expect(job.dubbing).toEqual(defaultOptions().dubbing);
   expect(job.subtitle.burn_in).toBe(false);
   expect(job.subtitle.style.animation).toBe("classic");

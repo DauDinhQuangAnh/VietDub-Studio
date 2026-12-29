@@ -1,4 +1,3 @@
-import { HTX_CLEAR } from "../../lib/job_options";
 import { defaultOptions, type JobOptions, type JobOut } from "../../lib/api_models";
 
 export const STATUS_STYLE: Record<string, { badge: string; dot: string }> = {
@@ -26,8 +25,8 @@ export const STATUS_STYLE: Record<string, { badge: string; dot: string }> = {
 
 export type HeroMode = "single" | "batch";
 export type BatchChannelPresetId =
-  | "htx_tech_review"
-  | "tech_tiktok_male"
+  | "vi_offline_tiendat"
+  | "vi_offline_thaison"
   | "lifestyle_daily_male"
   | "news_knowledge_male"
   | "podcast_story";
@@ -36,7 +35,7 @@ export type BatchSubtitleOption = "classic" | "none";
 export const BATCH_CHANNEL_PRESETS: {
   id: BatchChannelPresetId;
   label: string;
-  executionMode: "GPU_LOCAL" | "CLOUD_FREE_API";
+  executionMode: "GPU_LOCAL";
   sourceLanguage: string | null;
   voice: string;
   domains: string[];
@@ -45,11 +44,11 @@ export const BATCH_CHANNEL_PRESETS: {
   preserveOriginalMusic?: boolean;
 }[] = [
   {
-    id: "htx_tech_review",
-    label: "⭐ Review Công nghệ HTX · HTX 250 Hz Clear + Nhạc nền gốc AI",
+    id: "vi_offline_tiendat",
+    label: "⭐ Review Khoa học & Công nghệ · Tiến Đạt (ZeroTTS Offline) + Nhạc nền gốc AI",
     executionMode: "GPU_LOCAL",
     sourceLanguage: null,
-    voice: HTX_CLEAR,
+    voice: "local:tien-dat",
     domains: ["it", "hardware"],
     glossary:
       "HTX Studio=HTX Studio\nCNC=máy CNC\n3D printer=máy in 3D\nservo=động cơ servo\nstepper motor=động cơ bước\nsensor=cảm biến\nPCB=bảng mạch PCB\nLED=đèn LED",
@@ -58,38 +57,39 @@ export const BATCH_CHANNEL_PRESETS: {
     preserveOriginalMusic: true,
   },
   {
-    id: "tech_tiktok_male",
-    label: "Review Công nghệ Trung → Việt (Cloud) · Giọng Nam",
-    executionMode: "CLOUD_FREE_API",
-    sourceLanguage: "zh",
-    voice: "vi-preset:tiktok_review",
+    id: "vi_offline_thaison",
+    label: "Review Nhanh · Thái Sơn (VieNeu v3 Turbo Offline) + Nhạc nền gốc AI",
+    executionMode: "GPU_LOCAL",
+    sourceLanguage: null,
+    voice: "local:thai-son",
     domains: ["it", "hardware"],
     glossary: "英伟达 = NVIDIA\n微软 = Microsoft\n大模型 = mô hình ngôn ngữ lớn",
+    preserveOriginalMusic: true,
   },
   {
     id: "lifestyle_daily_male",
-    label: "Đời sống & Mẹo hay · Giọng Nam Tự nhiên",
-    executionMode: "CLOUD_FREE_API",
+    label: "Đời sống & Mẹo hay · Gia Huy (ZeroTTS Offline)",
+    executionMode: "GPU_LOCAL",
     sourceLanguage: null,
-    voice: "vi-preset:tiktok_review",
+    voice: "local:gia-huy",
     domains: ["culinary", "fashion", "education"],
     glossary: "",
   },
   {
     id: "news_knowledge_male",
-    label: "Tin tức & Kiến thức Đa nguồn · Giọng Nam",
-    executionMode: "CLOUD_FREE_API",
+    label: "Tin tức & Kiến thức · Quang Minh (ZeroTTS Offline)",
+    executionMode: "GPU_LOCAL",
     sourceLanguage: null,
-    voice: "vi-preset:tiktok_review",
+    voice: "local:quang-minh",
     domains: ["it", "finance", "education"],
     glossary: "",
   },
   {
     id: "podcast_story",
-    label: "Kể chuyện / Podcast · Giọng Truyền cảm",
-    executionMode: "CLOUD_FREE_API",
+    label: "Kể chuyện / Podcast · Hữu Đức (ZeroTTS Offline)",
+    executionMode: "GPU_LOCAL",
     sourceLanguage: null,
-    voice: "vi-preset:storyteller",
+    voice: "local:huu-duc",
     domains: ["cinema", "culinary"],
     glossary: "",
   },
@@ -130,7 +130,7 @@ export function buildBatch(
   const useOrigMusic = Boolean(preset.preserveOriginalMusic);
   const options: JobOptions = {
     ...base,
-    execution_mode: preset.executionMode,
+    execution_mode: "GPU_LOCAL",
     source: {
       ...base.source,
       source_language: preset.sourceLanguage,
@@ -142,8 +142,8 @@ export function buildBatch(
       enabled: true,
       target_language: "vi",
       voice: preset.voice,
-      pitch_hz: preset.voice === HTX_CLEAR ? 0 : 20,
-
+      pitch_hz: 0,
+      prefer_quality: false,
       custom_voice_id: null,
     },
     translation: {

@@ -15,7 +15,6 @@ from pipeline.application.stage_cache import (
 from pipeline.domain.job_options import normalize_options
 from pipeline.export.subtitle_export import FORMAT_WRITERS
 from pipeline.infrastructure.gemini_translator import DEFAULT_GEMINI_MODEL
-from pipeline.infrastructure.groq_transcriber import DEFAULT_GROQ_MODEL
 
 
 def translation_inputs(options):
@@ -30,7 +29,7 @@ def recognition_key(source_key, config, options):
         options["execution_mode"],
         getattr(config, "whisper_model", None),
         getattr(config, "whisper_compute_type", None),
-        DEFAULT_GROQ_MODEL,
+        "whisper-large-v3",
         bool(getattr(config, "hf_token", None)),
     )
 

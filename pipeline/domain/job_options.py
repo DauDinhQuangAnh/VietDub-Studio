@@ -4,8 +4,11 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from pipeline.domain.local_voices import is_local_voice, normalize_local_voice_id
-from pipeline.domain.voice_profiles import HTX_CLEAR_VOICE
+from pipeline.domain.local_voices import (
+    DEFAULT_LOCAL_ZEROTTS_VOICE,
+    is_local_voice,
+    normalize_local_voice_id,
+)
 
 
 class Options(BaseModel):
@@ -31,15 +34,12 @@ class Source(Options):
     download: Download | None = None
 
 
-DEFAULT_HTX_PITCH_HZ = 0
-
-
 class Dubbing(Options):
     enabled: bool = True
     target_language: str = Field("vi", pattern=r"^[a-zA-Z0-9_-]{1,24}$")
-    voice: str | None = HTX_CLEAR_VOICE
-    rate_percent: int = 8
-    pitch_hz: int = DEFAULT_HTX_PITCH_HZ
+    voice: str | None = DEFAULT_LOCAL_ZEROTTS_VOICE
+    rate_percent: int = 5
+    pitch_hz: int = 0
     prefer_quality: bool = False
     custom_voice_id: str | None = None
 
@@ -52,13 +52,17 @@ class Dubbing(Options):
         if normalized_voice != v.get("voice"):
             v = {**v, "voice": normalized_voice}
         if v.get("target_language", "vi") != "vi":
-            return {"voice": None, "rate_percent": 0, "pitch_hz": 0, **v}
-        voice = v.get("voice", HTX_CLEAR_VOICE)
-        if is_local_voice(voice):
-            return {"pitch_hz": 0, "prefer_quality": False, **v}
-        if voice != HTX_CLEAR_VOICE:
-            return {"pitch_hz": 20, **v}
-        return v
+            return {"voice": None, "rate_percent": 0, "pitch_hz": 0, "prefer_quality": False, **v}
+        voice = v.get("voice")
+        if not is_local_voice(voice):
+            # Ánh xạ giọng đám mây / HTX Clear cũ về giọng offline mặc định (tương thích ngược).
+            return {
+                **v,
+                "voice": DEFAULT_LOCAL_ZEROTTS_VOICE,
+                "pitch_hz": 0,
+                "prefer_quality": False,
+            }
+        return {**v, "pitch_hz": 0, "prefer_quality": False}
 
 
 class Translation(Options):
@@ -139,7 +143,7 @@ class Meta(Options):
 
 class JobOptions(Options):
     schema_version: Literal[1] = 1
-    execution_mode: Literal["CLOUD_FREE_API", "GPU_LOCAL"] = "CLOUD_FREE_API"
+    execution_mode: Literal["GPU_LOCAL"] = "GPU_LOCAL"
     source: Source = Source()
     dubbing: Dubbing = Dubbing()
     translation: Translation = Translation()
@@ -148,6 +152,13 @@ class JobOptions(Options):
     output: Output = Output()
     tiktok: TikTok = TikTok()
     meta: Meta = Meta()
+
+    @field_validator("execution_mode", mode="before")
+    @classmethod
+    def coerce_gpu_local(cls, value):
+        if value in (None, "", "CLOUD_FREE_API", "GPU_LOCAL"):
+            return "GPU_LOCAL"
+        return value
 
 
 def normalize_options(raw, *, disarm=False):

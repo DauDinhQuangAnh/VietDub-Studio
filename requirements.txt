@@ -40,13 +40,8 @@ redis>=5.0.4
 transformers>=4.40.0
 sentencepiece>=0.2.0
 
-# Phase 5b - Long tieng (edge-tts - giong Neural TTS mien phi cua Microsoft,
-# xem canh bao rui ro (can internet) trong
-# pipeline/infrastructure/tts_edge.py)
+# Audio I/O & resampling cho TTS offline (ZeroTTS / VieNeu v3 Turbo ONNX)
 soundfile>=0.12.1
-edge-tts>=6.1.9
-gTTS>=2.5.0
-praat-parselmouth==0.4.7
 scipy>=1.13,<2
 
 # Phase 5c - Clone giong long tieng (VieNeu-TTS, xem canh bao/spike da chay

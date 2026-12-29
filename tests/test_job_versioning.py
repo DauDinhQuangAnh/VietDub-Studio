@@ -15,18 +15,17 @@ from pipeline.application.job_versioning import (
     prepare_new_job_version,
     resolve_version_paths,
 )
-from pipeline.infrastructure.edge_tts import resolve_voice_profile
 
 
 def _make_cfg(pitch_hz: int = 0, burn_in: bool = False, font: str = "Be Vietnam Pro") -> dict:
     return {
-        "execution_mode": "CLOUD_FREE_API",
+        "execution_mode": "GPU_LOCAL",
         "source": {"input_mode": "upload", "source_language": "zh"},
         "dubbing": {
             "enabled": True,
             "target_language": "vi",
-            "voice": "vi-VN-NamMinhNeural",
-            "rate_percent": 0,
+            "voice": "local:tien-dat",
+            "rate_percent": 5,
             "pitch_hz": pitch_hz,
         },
         "translation": {"pronunciation_domains": ["it"], "max_chars_per_line": 42, "max_lines": 2},
@@ -143,16 +142,6 @@ def test_in_place_versioning_snapshots_v1_and_creates_v2(tmp_path: Path) -> None
     assert versions[1]["is_latest"] is True
     assert any("+10Hz" in c for c in versions[1]["changes"])
     assert any("Phụ đề cứng" in c for c in versions[1]["changes"])
-
-
-def test_resolve_voice_profile_respects_positive_pitch_on_fallback() -> None:
-    voice, rate, pitch, gtts_p0, _ = resolve_voice_profile("vi-VN-NamMinhNeural", 0, 0)
-    _, _, pitch10, gtts_p10, _ = resolve_voice_profile("vi-VN-NamMinhNeural", 0, 10)
-    assert voice == "vi-VN-NamMinhNeural"
-    assert rate == 0 and pitch == 0 and pitch10 == 10
-    # +10Hz van nhich nhe tong gTTS nhung khong bao gio day giong nu goc (~210 Hz) len lai.
-    assert gtts_p10 > gtts_p0
-    assert 0.80 < gtts_p10 < 0.90
 
 
 def test_compute_config_changes_detects_diffs() -> None:

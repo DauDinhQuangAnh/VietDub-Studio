@@ -1,15 +1,11 @@
-"""Metadata cho wizard FE: ngon ngu, danh sach giong (kem de xuat/style),
-nghe thu giong (goi edge-tts dong bo, can internet).
-"""
+"""Metadata cho wizard FE: ngôn ngữ, danh sách giọng offline Tiếng Việt và nghe thử cục bộ."""
 
 from fastapi import APIRouter, HTTPException, Response
 
 from api.api_schemas import SubtitleAnimationPresetOut, VoiceSampleIn
-from pipeline.infrastructure.edge_tts import synthesize_sample_with_engine, voice_catalog
-from pipeline.infrastructure.nllb_translator import (
-    NLLB_LANGUAGE_CODES,
-    SUPPORTED_LANGUAGES,
-)
+from pipeline.domain.local_voices import voice_catalog
+from pipeline.infrastructure.local_vi_tts import synthesize_sample_with_engine
+from pipeline.infrastructure.nllb_translator import NLLB_LANGUAGE_CODES
 
 router = APIRouter(prefix="/meta", tags=["meta"])
 
@@ -17,7 +13,7 @@ router = APIRouter(prefix="/meta", tags=["meta"])
 @router.get("/languages")
 def languages() -> dict:
     return {
-        "targets": SUPPORTED_LANGUAGES,
+        "targets": ["vi"],
         "sources": sorted(NLLB_LANGUAGE_CODES.keys()),
     }
 
@@ -44,7 +40,7 @@ def voice_sample(body: VoiceSampleIn) -> Response:
     except Exception as exc:
         raise HTTPException(
             status_code=502,
-            detail="Không tạo được mẫu giọng. Hãy kiểm tra kết nối và hạn mức dịch vụ.",
+            detail="Không tạo được mẫu giọng offline. Hãy kiểm tra bộ mô hình TTS trên máy.",
         ) from exc
     return Response(content=audio, media_type="audio/mpeg", headers={"X-TTS-Engine": engine})
 

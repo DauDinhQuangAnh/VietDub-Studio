@@ -22,11 +22,11 @@ export function useDashboard() {
   const [expandedConfigJobId, setExpandedConfigJobId] = useState<string | null>(null);
   const [heroMode, setHeroMode] = useState<HeroMode>("single");
   const [quickUrl, setQuickUrl] = useState("");
-  const [quickPresetId, setQuickPresetId] = useState("htx_tech_review");
+  const [quickPresetId, setQuickPresetId] = useState("vi_offline_tiendat");
 
   // Channel Batch Builder state
   const [batchText, setBatchText] = useState("");
-  const [batchPresetId, setBatchPresetId] = useState<BatchChannelPresetId>("htx_tech_review");
+  const [batchPresetId, setBatchPresetId] = useState<BatchChannelPresetId>("vi_offline_tiendat");
   const [batchSubtitle, setBatchSubtitle] = useState<BatchSubtitleOption>("none");
   const [batchAutoTikTok, setBatchAutoTikTok] = useState(false);
   const [batchResult, setBatchResult] = useState<BatchCreateJobsOut | null>(null);

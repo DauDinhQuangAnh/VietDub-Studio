@@ -58,41 +58,56 @@ def test_health(client):
     assert client.get("/api/health").json() == {"status": "ok"}
 
 
-def test_preview_forces_gtts_and_identifies_fallback(client, monkeypatch):
-    from pipeline.infrastructure import edge_tts, gtts_tts
+def test_preview_uses_local_offline_engine_and_validates_engine(client, monkeypatch):
+    from pipeline.infrastructure import local_vi_tts
 
     calls = []
 
-    def fail_edge(*args, **kwargs):
-        calls.append("edge")
-        raise RuntimeError("offline")
+    def fake_synthesize(self, text, output_path):
+        calls.append((self.voice, self.engine_kind, text))
+        output_path.write_bytes(b"offline wav")
+        return output_path
 
-    def fake_gtts(self, text, output_path):
-        calls.append((self._pitch_scale, self._speed_scale))
-        output_path.write_bytes(b"test sample")
-
-    monkeypatch.setattr(edge_tts, "EdgeTTSSynthesizer", fail_edge)
-    monkeypatch.setattr(gtts_tts.GoogleTranslateTTSSynthesizer, "synthesize", fake_gtts)
     filters = []
 
-    def encode(p, voice_filter):
+    def encode(path, voice_filter):
         filters.append(voice_filter)
-        return p.read_bytes()
+        return path.read_bytes()
 
-    monkeypatch.setattr(edge_tts, "_wav_to_mp3_bytes", encode)
-    body = {"language": "vi", "voice": "vi-preset:tiktok_review", "rate_percent": 8, "pitch_hz": 10}
+    monkeypatch.setattr(local_vi_tts.LocalViTTSSynthesizer, "__enter__", lambda self: self)
+    monkeypatch.setattr(local_vi_tts.LocalViTTSSynthesizer, "synthesize", fake_synthesize)
+    monkeypatch.setattr(local_vi_tts, "_wav_to_mp3_bytes", encode)
+
     path = "/api/meta/voice-sample"
-    forced = client.post(path, json={**body, "engine": "gtts"})
-    assert forced.content == b"test sample"
-    assert forced.headers["X-TTS-Engine"] == "gtts"
-    assert calls == [(0.870, 1.123)]
-    auto = client.post(path, json=body)
-    assert auto.headers["X-TTS-Engine"] == "gtts"
-    assert calls[1:] == ["edge", (0.870, 1.123)]
-    assert all("equalizer=f=250" in f for f in filters)
-    client.post(path, json={**body, "engine": "gtts", "broadcast_mastering": False})
-    assert filters[-1] is None
-    assert client.post(path, json={**body, "engine": "bogus"}).status_code == 422
+    zerotts = client.post(
+        path, json={"language": "vi", "voice": "local:tien-dat", "rate_percent": 5}
+    )
+    assert zerotts.status_code == 200
+    assert zerotts.content == b"offline wav"
+    assert zerotts.headers["X-TTS-Engine"] == "zerotts"
+
+    vieneu = client.post(
+        path, json={"language": "vi", "voice": "local:thai-son", "engine": "vieneu"}
+    )
+    assert vieneu.status_code == 200
+    assert vieneu.headers["X-TTS-Engine"] == "vieneu"
+
+    # Legacy cloud voice IDs coerce to default local voice (local:tien-dat)
+    legacy = client.post(path, json={"language": "vi", "voice": "vi-preset:htx_clear_250"})
+    assert legacy.status_code == 200
+    assert legacy.headers["X-TTS-Engine"] == "zerotts"
+    assert [c[0] for c in calls] == ["local:tien-dat", "local:thai-son", "local:tien-dat"]
+    assert filters == ["atempo=1.050", None, None]
+
+    # Cloud / invalid engine names must be rejected
+    for rejected in ("edge", "gtts", "gemini", "bogus"):
+        assert client.post(path, json={"language": "vi", "engine": rejected}).status_code == 422
+
+    # Metadata endpoints expose only Vietnamese offline voices
+    assert client.get("/api/meta/languages").json()["targets"] == ["vi"]
+    voices = client.get("/api/meta/voices/vi").json()
+    assert len(voices) == 8
+    assert all(v["id"].startswith("local:") for v in voices)
 
 
 def test_auth_routes_are_not_exposed(client):
@@ -268,7 +283,7 @@ def test_worker_build_dub_options_filters_subtitle_style_and_defaults_mastering(
 
     opts = _build_dub_options(
         {
-            "dubbing": {"target_language": "vi", "voice": "vi-preset:tiktok_review"},
+            "dubbing": {"target_language": "vi", "voice": "local:tien-dat"},
             "subtitle": {
                 "burn_in": True,
                 "style": {
@@ -377,7 +392,7 @@ def test_01_02_03_required_outputs(client, monkeypatch, enabled, fault):
     monkeypatch.setattr(
         tasks.PipelineConfig,
         "from_env",
-        lambda: SimpleNamespace(device="cpu", execution_mode="CLOUD_FREE_API"),
+        lambda: SimpleNamespace(device="cpu", execution_mode="GPU_LOCAL"),
     )
     monkeypatch.setattr(tasks.TranscriptionPipeline, "run", lambda *a, **kw: (seg, "en"))
 
@@ -439,7 +454,16 @@ def test_18_19_legacy_and_preview(client, monkeypatch):
     from api.routers.job_routes import _safe_options
     from worker.jobs.run_orchestrator import _build_dub_options
 
-    opts = _safe_options({"subtitle": {"style": {"animation": "pop_scale"}}})
+    opts = _safe_options(
+        {
+            "execution_mode": "CLOUD_FREE_API",
+            "dubbing": {"voice": "vi-preset:htx_clear_250", "pitch_hz": 10},
+            "subtitle": {"style": {"animation": "pop_scale"}},
+        }
+    )
+    assert opts["execution_mode"] == "GPU_LOCAL"
+    assert opts["dubbing"]["voice"] == "local:tien-dat"
+    assert opts["dubbing"]["pitch_hz"] == 0
     dub = _build_dub_options(opts)
     assert dub.original_volume == 0.1
     assert dub.original_music_volume == 1.0
@@ -447,7 +471,7 @@ def test_18_19_legacy_and_preview(client, monkeypatch):
     assert dub.subtitle_style.animation == "karaoke_pop"
     assert opts["tiktok"]["mode"] == "inbox"
     monkeypatch.setattr(
-        "pipeline.infrastructure.edge_tts.synthesize_sample", lambda **kw: kw["text"].encode()
+        "pipeline.infrastructure.local_vi_tts.synthesize_sample", lambda **kw: kw["text"].encode()
     )
     assert client.post("/api/jobs/j/subtitles/preview-tts", data={"text": "abc"}).content == b"abc"
 
@@ -602,7 +626,7 @@ def test_20_font_only_preserves_approved_audio_and_subtitles(client, monkeypatch
     next((folder / "stage_cache").rglob("dub_track.wav")).write_bytes(b"bad")
     change()
     assert calls["tts"] == 2
-    opts["dubbing"] = {"pitch_hz": 12}
+    opts["dubbing"] = {"voice": "local:thai-son"}
     change()
     assert calls["tts"] == 3 and calls["translation"] == 1
     opts["translation"] = {"glossary": "source=nguồn"}

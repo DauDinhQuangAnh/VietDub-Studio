@@ -13,6 +13,7 @@ import {
   type VoiceInfo,
 } from "../../lib/api_models";
 
+import { isLocalVoice } from "../../lib/job_options";
 import { STEPS, SourceMode, buildOptions, hydrateOptions } from "./options";
 
 export function useCreation() {
@@ -66,15 +67,15 @@ export function useCreation() {
 
   const sampleSettings = {
     language: options.dubbing.target_language,
-    voice: options.dubbing.voice ?? voices[0]?.id,
+    voice: options.dubbing.voice ?? voices[0]?.id ?? "local:tien-dat",
     rate_percent: options.dubbing.rate_percent,
-    pitch_hz: options.dubbing.pitch_hz,
+    pitch_hz: 0,
     broadcast_mastering: options.audio.broadcast_mastering ?? true,
   };
   const sampleKey = JSON.stringify(sampleSettings);
   const previewVoice = useMutation({
-    mutationFn: async (engine: "auto" | "gtts" | "gemini") => ({
-      ...(await api.sampleVoice({ ...sampleSettings, engine })),
+    mutationFn: async () => ({
+      ...(await api.sampleVoice({ ...sampleSettings, engine: "auto" })),
       key: sampleKey,
     }),
   });
@@ -250,11 +251,15 @@ export function useCreation() {
   const applySavedPreset = (preset: SavedPresetOut) => {
     const defaults = defaultOptions();
     const p = preset.options ?? {};
+    const presetVoice = p.dubbing?.voice ?? null;
+    const safeVoice: string | null = isLocalVoice(presetVoice)
+      ? presetVoice
+      : defaults.dubbing.voice;
     setOptions((o) => ({
       ...defaults,
       ...o,
       ...p,
-      execution_mode: p.execution_mode ?? o.execution_mode ?? defaults.execution_mode,
+      execution_mode: "GPU_LOCAL",
       source: {
         ...defaults.source,
         ...o.source,
@@ -264,6 +269,9 @@ export function useCreation() {
       dubbing: {
         ...defaults.dubbing,
         ...(p.dubbing ?? {}),
+        voice: safeVoice,
+        pitch_hz: 0,
+        prefer_quality: false,
       },
       translation: {
         ...defaults.translation,
@@ -290,9 +298,6 @@ export function useCreation() {
         auto_publish: o.tiktok?.auto_publish ?? false,
       },
     }));
-    if (p.execution_mode) {
-      localStorage.setItem("vietdub_execution_mode", p.execution_mode);
-    }
     setActivePresetId(preset.id);
   };
 

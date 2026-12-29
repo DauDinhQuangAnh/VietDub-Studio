@@ -1,13 +1,6 @@
 import Spinner from "../../components/Spinner";
 
-import {
-  formatEngineLabel,
-  HTX_CLEAR,
-  isLocalVoice,
-  languageName,
-  localVoiceEngine,
-  pitchLabel,
-} from "../../lib/job_options";
+import { formatEngineLabel, languageName } from "../../lib/job_options";
 
 import type { CreationState } from "./useCreation";
 
@@ -37,16 +30,7 @@ export default function VoiceStep({
     voicesLoading,
   } = state;
   const selected = options.dubbing.voice ?? voices[0]?.id;
-  const geminiSelected = selected?.startsWith("gemini:");
-  const localSelected = isLocalVoice(selected);
-  const clear = selected === HTX_CLEAR;
-  const primary = clear
-    ? "gtts"
-    : geminiSelected
-      ? "gemini"
-      : localSelected
-        ? (localVoiceEngine(selected) ?? "vieneu")
-        : "edge";
+  const targetLanguages = languages?.targets?.length ? languages.targets : ["vi"];
   return (
     <div className="space-y-5">
       <h2 className="text-lg font-semibold">Giọng đọc và cách diễn đạt</h2>
@@ -72,12 +56,12 @@ export default function VoiceStep({
                   dubbing: {
                     ...options.dubbing,
                     target_language: e.target.value,
-                    voice: null,
+                    voice: voices[0]?.id ?? "local:tien-dat",
                   },
                 })
               }
             >
-              {languages?.targets.map((l) => (
+              {targetLanguages.map((l) => (
                 <option key={l} value={l}>
                   {languageName(l)}
                 </option>
@@ -86,7 +70,7 @@ export default function VoiceStep({
           </div>
 
           <div>
-            <label className="label">Giọng đọc</label>
+            <label className="label">Giọng đọc offline trên máy</label>
             {voicesLoading && (
               <p className="flex items-center gap-2 py-2 text-sm text-ink-soft">
                 <Spinner /> Đang tải danh sách giọng...
@@ -95,18 +79,18 @@ export default function VoiceStep({
             <div className="grid max-h-64 gap-2 overflow-y-auto sm:grid-cols-2">
               {voices.map((v) => (
                 <button
+                  type="button"
                   key={v.id}
-                  onClick={() => patch({
-                    dubbing: {
-                      ...options.dubbing,
-                      voice: v.id,
-                      ...(v.id === HTX_CLEAR && !clear ? { pitch_hz: 0, prefer_quality: false } : {}),
-                      ...(isLocalVoice(v.id) ? { pitch_hz: 0, prefer_quality: false } : {}),
-                      ...(clear && v.id !== HTX_CLEAR && !isLocalVoice(v.id)
-                        ? { pitch_hz: v.id === "vi-preset:tiktok_review" ? 20 : 0 }
-                        : {}),
-                    },
-                  })}
+                  onClick={() =>
+                    patch({
+                      dubbing: {
+                        ...options.dubbing,
+                        voice: v.id,
+                        pitch_hz: 0,
+                        prefer_quality: false,
+                      },
+                    })
+                  }
                   className={
                     "rounded-lg border px-3 py-2 text-left text-sm transition " +
                     ((options.dubbing.voice ?? voices[0]?.id) === v.id
@@ -123,15 +107,12 @@ export default function VoiceStep({
               ))}
             </div>
             <p className="mt-1 text-xs text-ink-soft">
-              {clear
-                ? "HTX Clear dùng gTTS tiếng Việt và giữ cùng một giọng cho cả video. Cao độ được cân chỉnh theo trung vị của phần lời."
-                : localSelected
-                  ? "Giọng offline chạy hoàn toàn trên máy (không cần mạng, không giới hạn quota) và giữ đồng nhất 1 giọng nam cho cả video."
-                  : "★ = giọng phù hợp với ngôn ngữ. Video có nhiều người nói sẽ được tự động gán thêm các giọng khác nhau."}
+              Giọng offline (ZeroTTS &amp; VieNeu v3 Turbo) chạy hoàn toàn trên máy, không giới hạn
+              quota và giữ đồng nhất 1 giọng nam cho cả video.
             </p>
           </div>
 
-          <div className={localSelected ? "grid gap-4" : "grid gap-4 sm:grid-cols-2"}>
+          <div className="grid gap-4">
             <div>
               <label className="label">
                 Tốc độ nói: {options.dubbing.rate_percent > 0 ? "+" : ""}
@@ -153,86 +134,35 @@ export default function VoiceStep({
                 }
               />
             </div>
-            {!localSelected && (
-              <div>
-                <label className="label">
-                  {clear ? "Cao độ mục tiêu" : "Cao độ"} {pitchLabel(selected, options.dubbing.pitch_hz)}
-                </label>
-                <input
-                  type="range"
-                  min={-20}
-                  max={20}
-                  value={options.dubbing.pitch_hz}
-                  className="w-full accent-primary"
-                  onChange={(e) =>
-                    patch({
-                      dubbing: {
-                        ...options.dubbing,
-                        pitch_hz: Number(e.target.value),
-                      },
-                    })
-                  }
-                />
-              </div>
-            )}
           </div>
 
-          {!clear && !geminiSelected && !localSelected && (
-            <label className="flex items-start gap-3 rounded-lg border border-line p-3">
-              <input
-                type="checkbox"
-                className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
-                checked={!!options.dubbing.prefer_quality}
-                onChange={(e) =>
-                  patch({ dubbing: { ...options.dubbing, prefer_quality: e.target.checked } })
-                }
-              />
-              <span className="text-sm">
-                <strong>Ưu tiên chất lượng giọng cho video dài</strong>
-                <span className="mt-1 block text-xs text-ink-soft">
-                  Nếu Edge lỗi và đã cấu hình khóa Gemini, thử Gemini trước gTTS cả với video dài.
-                  Có thể mất thêm thời gian và dùng hạn mức Gemini.
-                </span>
-              </span>
-            </label>
-          )}
           <div className="flex flex-wrap items-center gap-3">
             <button
+              type="button"
               className="btn-ghost"
-              onClick={() => previewVoice.mutate("auto")}
+              onClick={() => previewVoice.mutate()}
               disabled={!selected || previewVoice.isPending}
             >
               ▶ Nghe thử giọng này
             </button>
-            {!clear && !geminiSelected && !localSelected && options.dubbing.prefer_quality && (
-              <button
-                className="btn-ghost"
-                onClick={() => previewVoice.mutate("gemini")}
-                disabled={!selected || previewVoice.isPending}
-              >
-                ▶ Thử Gemini
-              </button>
+            {previewVoice.isPending && (
+              <>
+                <Spinner /> Đang tạo mẫu...
+              </>
             )}
-            {!clear && !localSelected && <button
-              className="btn-ghost"
-              onClick={() => previewVoice.mutate("gtts")}
-              disabled={!selected || previewVoice.isPending}
-            >
-              ▶ Thử giọng dự phòng gTTS
-            </button>}
-            {previewVoice.isPending && <><Spinner /> Đang tạo mẫu...</>}
+            {sampleUrl && (
+              <>
+                <span className="text-xs text-ink-soft">
+                  Đang nghe {formatEngineLabel(previewVoice.data?.engine)}
+                </span>
+                <audio ref={audioRef} controls src={sampleUrl} className="h-9" />
+              </>
+            )}
           </div>
-          {sampleUrl && (
-            <div className="flex flex-wrap items-center gap-3 text-sm">
-              <span role="status">
-                Đang nghe {clear ? "HTX Clear · " + pitchLabel(selected, options.dubbing.pitch_hz) : formatEngineLabel(previewVoice.data?.engine)}
-                {previewVoice.data?.engine && previewVoice.data.engine !== primary && " (dự phòng)"}
-              </span>
-              <audio ref={audioRef} controls src={sampleUrl} />
-            </div>
-          )}
           {previewVoice.isError && (
-            <p className="text-sm text-red-600 dark:text-rose-400">Không tạo được mẫu giọng. Hãy kiểm tra kết nối và hạn mức dịch vụ.</p>
+            <p className="text-xs text-rose-700">
+              Không tạo được mẫu giọng offline. Hãy kiểm tra bộ mô hình TTS trên máy.
+            </p>
           )}
         </>
       )}

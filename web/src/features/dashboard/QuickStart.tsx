@@ -32,7 +32,7 @@ export default function QuickStart({
       </h1>
       <p className="mt-2 text-sm leading-relaxed text-slate-300">
         {activeQuickPreset?.description ||
-          "Dán đường dẫn YouTube, TikTok hoặc Bilibili để tự động áp dụng Bộ lưu Review Công nghệ HTX (GPU RTX, giọng nam +10Hz/+8%, giữ nhạc nền gốc AI 95%, phụ đề Karaoke Pop, chuẩn -14 LUFS)."}
+          "Dán đường dẫn YouTube, TikTok hoặc Bilibili để tự động áp dụng Bộ lưu GPU Local với giọng offline Tiến Đạt (ZeroTTS +5%), giữ nhạc nền gốc AI và chuẩn âm thanh phát sóng -14 LUFS."}
       </p>
 
       {savedPresets.length > 0 && (
@@ -52,7 +52,7 @@ export default function QuickStart({
                     : "bg-white/10 text-slate-200 ring-1 ring-white/15 hover:bg-white/15")
                 }
               >
-                <span>{preset.id === "htx_tech_review" ? "⭐" : "📦"}</span>
+                <span>{preset.id === "vi_offline_tiendat" ? "⭐" : "📦"}</span>
                 <span>{preset.name}</span>
               </button>
             );

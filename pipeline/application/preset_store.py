@@ -1,8 +1,7 @@
-"""Luu tru cac bo cau hinh mau (Saved Presets) trong storage/presets.json.
+"""Lưu trữ các bộ cấu hình mẫu (Saved Presets) trong storage/presets.json.
 
-Tu dong khoi tao san bo luu mac dinh "Bo luu Review Cong nghe HTX" (cau hinh
-da kiem chung dat Grade A/B voi GPU RTX, giong HTX 250 Hz Clear / +8%, tach nhac nen
-goc AI UVR MDX-Net 95% + Auto-Ducking, phu de Be Vietnam Pro 46px pop_scale).
+Tự động khởi tạo 2 bộ lưu mặc định chạy thuần GPU Local + giọng Tiếng Việt offline
+(Tiến Đạt ZeroTTS và Thái Sơn VieNeu v3 Turbo).
 """
 
 from __future__ import annotations
@@ -17,120 +16,24 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from pipeline.domain.job_options import DEFAULT_HTX_PITCH_HZ
 from pipeline.domain.local_voices import (
     DEFAULT_LOCAL_VIENEU_VOICE,
     DEFAULT_LOCAL_ZEROTTS_VOICE,
 )
-from pipeline.domain.voice_profiles import HTX_CLEAR_VOICE
 
 _PRESET_LOCK = threading.Lock()
 PRESETS_FILENAME = "presets.json"
 
 DEFAULT_PRESETS: list[dict[str, Any]] = [
     {
-        "id": "htx_tech_review",
-        "name": "Bộ lưu Review Công nghệ HTX",
-        "description": (
-            "GPU RTX, giọng HTX 250 Hz Clear, tốc độ +8%, tách lời gốc AI giữ trọn nhạc nền "
-            "& SFX gốc 100% đồng điệu với giọng, phối âm gốc 10%, khổ dọc 9:16 TikTok, "
-            "không gắn phụ đề, chuẩn phát sóng -14 LUFS."
-        ),
-        "badge": "Khuyên dùng",
-        "builtin": True,
-        "created_at": "2026-12-14T00:00:00+00:00",
-        "options": {
-            "execution_mode": "GPU_LOCAL",
-            "source": {
-                "input_mode": "download",
-                "source_language": None,
-                "trim_seconds": None,
-            },
-            "dubbing": {
-                "enabled": True,
-                "target_language": "vi",
-                "voice": HTX_CLEAR_VOICE,
-                "rate_percent": 8,
-                "pitch_hz": DEFAULT_HTX_PITCH_HZ,
-                "custom_voice_id": None,
-            },
-            "translation": {
-                "glossary": (
-                    "HTX Studio=HTX Studio\n"
-                    "CNC=máy CNC\n"
-                    "3D printer=máy in 3D\n"
-                    "servo=động cơ servo\n"
-                    "stepper motor=động cơ bước\n"
-                    "sensor=cảm biến\n"
-                    "PCB=bảng mạch PCB\n"
-                    "LED=đèn LED\n"
-                    "Arduino=Arduino\n"
-                    "LiDAR=cảm biến LiDAR\n"
-                    "OpenCV=OpenCV"
-                ),
-                "pronunciation": (
-                    "HTX=hát tê ích\n"
-                    "CNC=xi en xi\n"
-                    "PCB=pi xi bi\n"
-                    "servo=sơ vô\n"
-                    "LED=lét\n"
-                    "Arduino=a đu i nô\n"
-                    "LiDAR=lai đa\n"
-                    "OpenCV=âu pần xi vi\n"
-                    "Wi-Fi=oai phai\n"
-                    "Bluetooth=bờ lu tút"
-                ),
-                "pronunciation_domains": ["it", "hardware"],
-                "max_chars_per_line": 38,
-                "max_lines": 2,
-            },
-            "audio": {
-                "original_volume": 0.1,
-                "dub_volume": 1.0,
-                "ducking": False,
-                "broadcast_mastering": True,
-                "preserve_original_music": True,
-                "original_music_volume": 1.0,
-                "original_music_ducking": False,
-            },
-            "subtitle": {
-                "burn_in": False,
-                "style": {
-                    "font": "Be Vietnam Pro",
-                    "font_size": 48,
-                    "font_weight": "bold",
-                    "text_color": "#FFFFFF",
-                    "highlight_color": "#FFFFFF",
-                    "background_color": "#000000",
-                    "outline_width": 3.5,
-                    "position_x": 50,
-                    "position_y": 70,
-                    "box_width_pct": 94,
-                    "opaque_box": False,
-                    "animation": "classic",
-                },
-            },
-            "output": {
-                "format": "mp4",
-                "quality": "balanced",
-            },
-            "tiktok": {
-                "auto_publish": False,
-                "mode": "inbox",
-                "privacy_level": "SELF_ONLY",
-                "convert_vertical": True,
-            },
-        },
-    },
-    {
         "id": "vi_offline_tiendat",
         "name": "Offline Tự Nhiên · Tiến Đạt (ZeroTTS)",
         "description": (
-            "Giọng nam Tiến Đạt chạy offline hoàn toàn (ZeroTTS ONNX, không cần mạng/quota), "
+            "GPU Local + giọng nam Tiến Đạt chạy offline hoàn toàn (ZeroTTS ONNX, tốc độ +5%), "
             "tự nhiên rõ chữ, giữ trọn nhạc nền gốc 100% đồng điệu + 10% giọng gốc, "
-            "khổ dọc 9:16 TikTok, không gắn phụ đề."
+            "khổ dọc 9:16 TikTok, chuẩn phát sóng -14 LUFS."
         ),
-        "badge": "Offline Tự Nhiên",
+        "badge": "Khuyên dùng",
         "builtin": True,
         "created_at": "2026-12-22T00:00:00+00:00",
         "options": {
@@ -144,7 +47,7 @@ DEFAULT_PRESETS: list[dict[str, Any]] = [
                 "enabled": True,
                 "target_language": "vi",
                 "voice": DEFAULT_LOCAL_ZEROTTS_VOICE,
-                "rate_percent": 8,
+                "rate_percent": 5,
                 "pitch_hz": 0,
                 "prefer_quality": False,
                 "custom_voice_id": None,
@@ -221,9 +124,10 @@ DEFAULT_PRESETS: list[dict[str, Any]] = [
         "id": "vi_offline_thaison",
         "name": "Offline Nhanh · Thái Sơn (VieNeu v3)",
         "description": (
-            "Giọng nam Thái Sơn chạy offline tốc độ cao (VieNeu v3 Turbo ONNX INT8), "
+            "GPU Local + giọng nam Thái Sơn chạy offline tốc độ cao "
+            "(VieNeu v3 Turbo ONNX INT8, +5%), "
             "sáng và gọn nhịp, giữ trọn nhạc nền gốc 100% đồng điệu + 10% giọng gốc, "
-            "khổ dọc 9:16 TikTok, không gắn phụ đề."
+            "khổ dọc 9:16 TikTok."
         ),
         "badge": "Offline Nhanh",
         "builtin": True,
@@ -239,7 +143,7 @@ DEFAULT_PRESETS: list[dict[str, Any]] = [
                 "enabled": True,
                 "target_language": "vi",
                 "voice": DEFAULT_LOCAL_VIENEU_VOICE,
-                "rate_percent": 8,
+                "rate_percent": 5,
                 "pitch_hz": 0,
                 "prefer_quality": False,
                 "custom_voice_id": None,
@@ -280,76 +184,6 @@ DEFAULT_PRESETS: list[dict[str, Any]] = [
                 "ducking": False,
                 "broadcast_mastering": True,
                 "preserve_original_music": True,
-                "original_music_volume": 1.0,
-                "original_music_ducking": False,
-            },
-            "subtitle": {
-                "burn_in": False,
-                "style": {
-                    "font": "Be Vietnam Pro",
-                    "font_size": 48,
-                    "font_weight": "bold",
-                    "text_color": "#FFFFFF",
-                    "highlight_color": "#FFFFFF",
-                    "background_color": "#000000",
-                    "outline_width": 3.5,
-                    "position_x": 50,
-                    "position_y": 70,
-                    "box_width_pct": 94,
-                    "opaque_box": False,
-                    "animation": "classic",
-                },
-            },
-            "output": {
-                "format": "mp4",
-                "quality": "balanced",
-            },
-            "tiktok": {
-                "auto_publish": False,
-                "mode": "inbox",
-                "privacy_level": "SELF_ONLY",
-                "convert_vertical": True,
-            },
-        },
-    },
-    {
-        "id": "zh_tech",
-        "name": "Công nghệ Trung → Việt (Cloud)",
-        "description": (
-            "Chạy trên Cloud Gemini/Groq (không dùng GPU), nguồn Tiếng Trung, "
-            "giọng nam đồng nhất, từ điển IT + Phần cứng, giữ 10% âm nền + Ducking, không phụ đề."
-        ),
-        "badge": "Cloud Free",
-        "builtin": True,
-        "created_at": "2026-12-12T00:00:00+00:00",
-        "options": {
-            "execution_mode": "CLOUD_FREE_API",
-            "source": {
-                "input_mode": "download",
-                "source_language": "zh",
-                "trim_seconds": None,
-            },
-            "dubbing": {
-                "enabled": True,
-                "target_language": "vi",
-                "voice": "vi-preset:tiktok_review",
-                "rate_percent": 8,
-                "pitch_hz": 10,
-                "custom_voice_id": None,
-            },
-            "translation": {
-                "glossary": "英伟达 = NVIDIA\n微软 = Microsoft\n大模型 = mô hình ngôn ngữ lớn",
-                "pronunciation": "",
-                "pronunciation_domains": ["it", "hardware"],
-                "max_chars_per_line": 42,
-                "max_lines": 2,
-            },
-            "audio": {
-                "original_volume": 0.1,
-                "dub_volume": 1.0,
-                "ducking": True,
-                "broadcast_mastering": True,
-                "preserve_original_music": False,
                 "original_music_volume": 1.0,
                 "original_music_ducking": False,
             },
@@ -440,7 +274,7 @@ def list_presets(storage_dir: Path | None = None) -> list[dict[str, Any]]:
         ordered_ids = [p["id"] for p in DEFAULT_PRESETS]
         for item in saved:
             pid = str(item["id"])
-            if pid in builtin_ids:
+            if pid in builtin_ids or item.get("builtin"):
                 continue
             by_id[pid] = copy.deepcopy(item)
             if pid not in ordered_ids:

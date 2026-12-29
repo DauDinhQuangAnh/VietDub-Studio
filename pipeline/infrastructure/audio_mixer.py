@@ -11,7 +11,6 @@ khac), soundfile can khai bao trong requirements.txt.
 import subprocess
 from pathlib import Path
 
-from pipeline.domain.voice_profiles import HTX_CLEAR_VOICE
 from pipeline.infrastructure.resource_guard import (
     ffmpeg_encode_threads,
     nvenc_available,
@@ -123,18 +122,9 @@ BROADCAST_VOICE_FILTER = (
     "highpass=f=75,equalizer=f=220:width_type=o:width=1.2:g=1.5," + _BROADCAST_DYNAMICS
 )
 
-# The HTX voice already has a strong fundamental. Cut low mids before compression
-# so that vowels do not mask consonants. Never apply this EQ to the music bus.
-HTX_VOICE_FILTER = (
-    "highpass=f=115,"
-    "equalizer=f=250:t=q:w=0.85:g=-6,"
-    "equalizer=f=520:t=q:w=1.1:g=-2.5,"
-    "equalizer=f=1850:t=q:w=1.0:g=1.5," + _BROADCAST_DYNAMICS
-)
-
 
 def preset_voice_filter(voice: str | None) -> str | None:
-    return HTX_VOICE_FILTER if voice in ("vi-preset:tiktok_review", HTX_CLEAR_VOICE) else None
+    return None
 
 
 def _build_mux_command(

@@ -27,7 +27,6 @@ from pipeline.application.job_helpers import (
     summarize_job_config,
 )
 from pipeline.application.job_logger import JOB_LOGS_FILENAME
-from pipeline.domain.voice_profiles import HTX_CLEAR_VOICE, clear_target_hz
 
 VERSIONS_DIRNAME = "versions"
 VERSIONS_MANIFEST_FILENAME = "versions.json"
@@ -135,8 +134,6 @@ def compute_config_changes(
 
     def pitch_label(summary):
         pitch = summary.get("pitch_hz", 0)
-        if summary.get("voice") == HTX_CLEAR_VOICE:
-            return f"{clear_target_hz(pitch)} Hz"
         return f"{pitch:+d}Hz"
 
     if pitch_label(p) != pitch_label(c):

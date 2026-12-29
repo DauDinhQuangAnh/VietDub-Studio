@@ -1,5 +1,3 @@
-import ExecutionEngineToggle, { type ExecutionMode } from "../../components/ExecutionModeToggle";
-
 import Spinner from "../../components/Spinner";
 
 import { languageName, TRIM_CHOICES } from "../../lib/job_options";
@@ -92,7 +90,7 @@ export default function SourceStep({
         <div className="grid gap-2.5 sm:grid-cols-2">
           {savedPresets.map((preset) => {
             const isSelected = activePresetId === preset.id;
-            const isHtx = preset.id === "htx_tech_review";
+            const isRecommended = preset.id === "vi_offline_tiendat";
             return (
               <div
                 key={preset.id}
@@ -106,13 +104,13 @@ export default function SourceStep({
                 <div>
                   <div className="flex items-start justify-between gap-2">
                     <p className="text-xs font-bold text-ink sm:text-sm">
-                      {isHtx ? "⭐ " : "📦 "}
+                      {isRecommended ? "⭐ " : "📦 "}
                       {preset.name}
                     </p>
                     <span
                       className={
                         "shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-bold " +
-                        (isHtx
+                        (isRecommended
                           ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300"
                           : "bg-cream-soft text-ink-soft")
                       }
@@ -176,14 +174,6 @@ export default function SourceStep({
           <span>Gửi vào hộp thư TikTok khi hoàn tất. Chỉ chuyển khung dọc với video ngang.</span>
         </label>
       </div>
-
-      <ExecutionEngineToggle
-        mode={options.execution_mode || "CLOUD_FREE_API"}
-        onChange={(m: ExecutionMode) => {
-          localStorage.setItem("vietdub_execution_mode", m);
-          setOptions((o) => ({ ...o, execution_mode: m }));
-        }}
-      />
 
       <h2 className="text-lg font-semibold">Chọn nguồn video</h2>
 

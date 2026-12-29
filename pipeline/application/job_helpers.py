@@ -116,7 +116,7 @@ def summarize_job_config(options: dict[str, Any] | None) -> dict[str, Any] | Non
     broadcast_mastering = True if raw_mastering is None else bool(raw_mastering)
 
     return {
-        "execution_mode": str(options.get("execution_mode") or "CLOUD_FREE_API"),
+        "execution_mode": str(options.get("execution_mode") or "GPU_LOCAL"),
         "input_mode": str(
             source.get("input_mode") or ("download" if download.get("url") else "upload")
         ),

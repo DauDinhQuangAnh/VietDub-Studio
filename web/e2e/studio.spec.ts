@@ -9,13 +9,14 @@ for (const width of [412, 1440])
     const job = {
       id: "sample",
       status: "done",
-      tts_engine: "gtts",
-      tts_voice: "vi · 0.915×",
-      tts_fallback: true,
+      tts_engine: "zerotts",
+      tts_voice: "local:tien-dat",
+      tts_fallback: false,
       config_summary: {
+        execution_mode: "GPU_LOCAL",
         dubbing_enabled: true,
         target_language: "vi",
-        voice: "vi-preset:tiktok_review",
+        voice: "local:tien-dat",
       },
       current_version: 4,
       version_count: 4,
@@ -37,19 +38,28 @@ for (const width of [412, 1440])
       const path = url.pathname;
       if (path.endsWith("/voices/vi")) {
         return route.fulfill({ json: [
-          { id: "vi-preset:htx_clear_250", label: "HTX 250 Hz Clear" },
-          { id: "vi-preset:tiktok_review", label: "NamMinh Review" },
+          {
+            id: "local:tien-dat",
+            label: "Tiến Đạt · ZeroTTS (Offline, nam miền Bắc)",
+            style: "ZeroTTS offline trên GPU · nam miền Bắc, rõ chữ",
+            recommended: true,
+          },
+          {
+            id: "local:thai-son",
+            label: "Thái Sơn · VieNeu v3 Turbo (Offline, nam miền Bắc)",
+            style: "VieNeu v3 Turbo offline · nhanh, đều nhịp",
+            recommended: false,
+          },
         ] });
       }
       if (path.endsWith("/voice-sample")) {
         const body = route.request().postDataJSON();
-        const clear = body.voice === "vi-preset:htx_clear_250";
-        expect(body.engine).toBe(clear ? "auto" : "gtts");
-        expect(body.pitch_hz).toBe(clear ? 0 : 20);
-        if (!clear) expect(body.voice).toBe("vi-preset:tiktok_review");
+        expect(body.engine).toBe("auto");
+        expect(body.pitch_hz).toBe(0);
+        const engine = body.voice === "local:thai-son" ? "vieneu" : "zerotts";
         return route.fulfill({
           contentType: "audio/mpeg",
-          headers: { "X-TTS-Engine": "gtts" },
+          headers: { "X-TTS-Engine": engine },
           body: "mock",
         });
       }
@@ -115,7 +125,8 @@ for (const width of [412, 1440])
     }
     await page.goto("/studio");
     await expect(page.getByTitle(job.filename).first()).toBeVisible();
-    await expect(page.getByText(/Đã dùng dự phòng gTTS · vi · 0.915×/).first()).toBeVisible();
+    await expect(page.getByText(/Đã dùng ZeroTTS \(Offline\) · local:tien-dat/).first()).toBeVisible();
+    await expect(page.getByText(/Đám mây/)).toHaveCount(0);
     await check();
     // Trang nhan ban giong va trang Phan tich da go: duong dan cu ve trang chu, menu khong con 2 muc.
     for (const removed of ["/voices", "/analytics"]) {
@@ -145,21 +156,23 @@ for (const width of [412, 1440])
     await expect(page.getByText("Xem lại cấu hình đã xác nhận")).toBeVisible();
     await check();
     await page.goto("/studio/new?fromJob=sample&version=1&step=voice");
-    await expect(page.getByText("Cao độ mục tiêu 250 Hz")).toBeVisible();
-    await expect(page.getByRole("button", { name: /Thử giọng dự phòng/ })).toHaveCount(0);
+    await expect(page.getByText("Giọng đọc offline trên máy")).toBeVisible();
+    await expect(page.getByText(/HTX 250 Hz Clear|Cao độ mục tiêu/)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Thử giọng dự phòng|Thử Gemini/ })).toHaveCount(0);
+    await expect(page.getByRole("checkbox", { name: /Ưu tiên chất lượng giọng/ })).toHaveCount(0);
     await page.getByRole("button", { name: /Nghe thử giọng này/ }).click();
-    await expect(page.getByText("Đang nghe HTX Clear · 250 Hz")).toBeVisible();
+    await expect(page.getByText("Đang nghe ZeroTTS (Offline)")).toBeVisible();
     await check();
-    await page.getByRole("button", { name: /NamMinh Review/ }).click();
-    await page.getByRole("checkbox", { name: /Ưu tiên chất lượng giọng/ }).check();
-    await expect(page.getByRole("button", { name: /Thử Gemini/ })).toBeVisible();
-    await page.getByRole("button", { name: /Thử giọng dự phòng gTTS/ }).click();
-    await expect(page.getByText("Đang nghe gTTS (dự phòng)")).toBeVisible();
+    await page.getByRole("button", { name: /Thái Sơn/ }).click();
+    await expect(page.locator("main audio")).toHaveCount(0);
+    await page.getByRole("button", { name: /Nghe thử giọng này/ }).click();
+    await expect(page.getByText("Đang nghe VieNeu v3 Turbo (Offline)")).toBeVisible();
     await check();
-    const pitch = page.getByRole("slider").last();
-    await expect(pitch).toHaveValue("20");
-    await pitch.press("ArrowLeft");
-    await expect(pitch).toHaveValue("19");
+    await expect(page.getByRole("slider")).toHaveCount(1);
+    const rate = page.getByRole("slider").first();
+    await expect(rate).toHaveValue("5");
+    await rate.press("ArrowLeft");
+    await expect(rate).toHaveValue("4");
     await expect(page.locator("main audio")).toHaveCount(0);
     await expect(page.getByRole("button", { name: /Hook 3 giây/ })).toHaveCount(0);
     await expect(page.getByRole("button", { name: /^3.*Dịch/ })).toHaveCount(0);

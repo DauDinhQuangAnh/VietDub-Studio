@@ -1,4 +1,4 @@
-# Python 3.11 slim image for AI Subtitle Studio API & Celery Worker (Cloud API mode)
+# Python 3.11 slim image for AI Subtitle Studio API & Celery Worker (GPU Local + Offline TTS)
 FROM python:3.11-slim
 
 ENV PYTHONUNBUFFERED=1 \
@@ -27,8 +27,6 @@ RUN pip install --no-cache-dir \
     "python-dotenv>=1.0.1" \
     "numpy>=2.1.0,<2.2" \
     "soundfile>=0.12.1" \
-    "edge-tts>=6.1.9" \
-    "gTTS>=2.5.0" \
     "faster-whisper>=1.0.3" \
     "ctranslate2==4.8.0" \
     "nvidia-cublas-cu12" \
@@ -64,10 +62,6 @@ ENV PYTHONPATH=/app
 # Validate the offline translator runtime before accepting this image.
 RUN python -c "import ctranslate2, tokenizers, requests"
 
-# Match the pitch and timbre processing used by the approved HTX voice.
-RUN pip install --no-cache-dir "praat-parselmouth==0.4.7" "scipy>=1.13,<2" \
-    && python -c "import parselmouth, scipy.signal"
-
 # Install Deno JS runtime + yt-dlp-ejs so yt-dlp solves YouTube 1080p JS n-challenges (avoids HTTP 403).
 RUN curl -fsSL https://github.com/denoland/deno/releases/latest/download/deno-x86_64-unknown-linux-gnu.zip -o /tmp/deno.zip \
     && python -c "import zipfile; zipfile.ZipFile('/tmp/deno.zip').extractall('/usr/local/bin')" \
@@ -81,11 +75,12 @@ RUN pip install --no-cache-dir \
     "sea-g2p==0.13.0" \
     "kaldi-native-fbank==1.24.0" \
     "soxr==1.2.0" \
+    "scipy>=1.13,<2" \
     "pyyaml>=6.0" \
     && pip install --no-cache-dir --no-deps \
     "vieneu==3.8.5" \
     "zerotts==0.1.5" \
-    && python -c "import onnxruntime, sea_g2p, soxr, kaldi_native_fbank; from vieneu._v3_turbo_engine.onnx_runtime_lite import OnnxV3LiteEngine; from vieneu_utils.phonemize_text import phonemize_text_with_emotions; from zerotts.synthesizer import ZeroTTS"
+    && python -c "import onnxruntime, scipy.signal, sea_g2p, soxr, kaldi_native_fbank; from vieneu._v3_turbo_engine.onnx_runtime_lite import OnnxV3LiteEngine; from vieneu_utils.phonemize_text import phonemize_text_with_emotions; from zerotts.synthesizer import ZeroTTS"
 
 COPY . .
 

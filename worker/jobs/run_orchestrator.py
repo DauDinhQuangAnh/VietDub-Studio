@@ -20,7 +20,6 @@ from pipeline.application.translation_workflow import translate_and_export
 from pipeline.domain.job_options import normalize_options
 from pipeline.export.subtitle_export import FORMAT_WRITERS, SubtitleStyle
 from pipeline.infrastructure.faster_whisper_transcriber import FasterWhisperTranscriber
-from pipeline.infrastructure.groq_transcriber import CloudGroqTranscriber
 from pipeline.infrastructure.media_audio import trim_media
 from pipeline.infrastructure.media_downloader import download_video
 from pipeline.pipeline_settings import PipelineConfig
@@ -238,13 +237,9 @@ def run(job_id: str, options: dict | None = None, task_id=None) -> None:
                     level="success",
                 )
 
-            execution_mode = options.get("execution_mode") or config.execution_mode
+            execution_mode = "GPU_LOCAL"
             forced_language = source.get("source_language")
-            device_desc = (
-                f" · Thiết bị: {config.device.upper()}"
-                if execution_mode != "CLOUD_FREE_API"
-                else ""
-            )
+            device_desc = f" · Thiết bị: {config.device.upper()}"
             src_lang_label = forced_language or "Tự nhận diện"
             append_job_log(
                 log_dir,
@@ -252,9 +247,7 @@ def run(job_id: str, options: dict | None = None, task_id=None) -> None:
                 f"Chế độ: {execution_mode}{device_desc} · Ngôn ngữ nguồn: {src_lang_label}",
             )
 
-            if execution_mode == "CLOUD_FREE_API":
-                transcriber_factory = lambda: CloudGroqTranscriber(language=forced_language)  # noqa: E731
-            elif forced_language:
+            if forced_language:
                 transcriber_factory = lambda: FasterWhisperTranscriber(  # noqa: E731
                     config.whisper_model,
                     config.whisper_compute_type,

@@ -146,17 +146,6 @@ def test_trim_clip_silence_preserves_natural_phrasing_breath_by_default(tmp_path
     assert 1.80 <= out_dur <= 1.95
 
 
-def test_vi_voice_presets_do_not_stack_rate_offset_and_use_male_voice():
-    from pipeline.infrastructure.edge_tts import VI_VOICE_PRESETS, resolve_voice_profile
-
-    for preset_id in VI_VOICE_PRESETS:
-        voice, eff_rate, _pitch, _gp, _gs = resolve_voice_profile(preset_id, rate_percent=0)
-        assert voice == "vi-VN-NamMinhNeural"
-        assert eff_rate == 0
-        _, custom_rate, _, _, _ = resolve_voice_profile(preset_id, rate_percent=10)
-        assert custom_rate == 10
-
-
 def test_build_dub_track_prevent_overlap_guarantees_zero_overlapping_voices(tmp_path: Path):
     from pipeline.infrastructure.audio_mixer import build_dub_track
 
@@ -249,19 +238,3 @@ def test_snap_segments_to_acoustic_pauses_locks_boundaries_to_waveform(tmp_path:
     # Phai neo lai dung khoang lang thuc [2.40s .. 2.80s]
     assert 2.35 <= snapped[0].end <= 2.45
     assert 2.75 <= snapped[1].start <= 2.85
-
-
-def test_align_sentence_boundaries_merges_multi_sentence_segment():
-    from pipeline.infrastructure.edge_tts import _align_sentence_boundaries
-
-    texts = ["Câu một. Câu hai.", "Câu ba."]
-    bounds = [
-        (0.1, 1.0, "Câu một."),
-        (1.2, 1.0, "Câu hai."),
-        (2.4, 1.1, "Câu ba."),
-    ]
-    spans = _align_sentence_boundaries(texts, bounds)
-    assert spans is not None
-    assert len(spans) == 2
-    assert spans[0] == (0.1, 2.2)
-    assert spans[1] == (2.4, 3.5)

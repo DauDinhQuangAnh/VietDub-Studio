@@ -1,8 +1,6 @@
-import { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 
 import { useTheme } from "../lib/theme";
-import ExecutionModeToggle, { type ExecutionMode } from "./ExecutionModeToggle";
 
 const NAV_ITEMS = [
   { to: "/", label: "Bảng điều khiển", shortLabel: "Studio", match: (p: string) => p === "/" || p === "/studio" },
@@ -72,16 +70,6 @@ function ThemeToggleButton({ compact = false }: { compact?: boolean }) {
 
 export default function AppNavigation() {
   const { pathname } = useLocation();
-  const [executionMode, setExecutionMode] = useState<ExecutionMode>(() => {
-    return (localStorage.getItem("vietdub_execution_mode") as ExecutionMode) || "CLOUD_FREE_API";
-  });
-
-  const handleModeChange = (newMode: ExecutionMode) => {
-    setExecutionMode(newMode);
-    localStorage.setItem("vietdub_execution_mode", newMode);
-    window.dispatchEvent(new CustomEvent("vietdub_mode_change", { detail: newMode }));
-  };
-
   const isCreateActive = pathname.startsWith("/studio/new");
 
   return (
@@ -100,14 +88,10 @@ export default function AppNavigation() {
                   VietDub<span className="text-primary">Studio</span>
                 </span>
                 <span className="hidden text-[11px] font-medium text-ink-soft sm:block">
-                  AI Video Dubbing
+                  AI Video Dubbing · GPU Local
                 </span>
               </div>
             </Link>
-
-            <div className="hidden shrink-0 whitespace-nowrap xl:block">
-              <ExecutionModeToggle mode={executionMode} onChange={handleModeChange} compact={true} />
-            </div>
           </div>
 
           {/* Mobile theme toggle */}

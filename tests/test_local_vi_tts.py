@@ -19,12 +19,13 @@ from pipeline.application.stage_cache import StageCache, file_hash, key
 from pipeline.domain.job_options import normalize_options
 from pipeline.domain.local_voices import (
     LOCAL_VOICES,
+    default_voice,
     is_local_voice,
     local_voice_engine,
     normalize_local_voice_id,
+    voice_catalog,
 )
 from pipeline.domain.subtitle_types import SubtitleSegment
-from pipeline.infrastructure.edge_tts import default_voice, edge_voice_for, voice_catalog
 from pipeline.infrastructure.local_vi_tts import (
     LocalViTTSSynthesizer,
     detect_audio_anomaly,
@@ -40,13 +41,13 @@ def _tone(duration_sec: float, sample_rate: int = 48_000, amp: float = 0.25) -> 
 
 
 def test_local_voice_catalog_and_normalization():
+    assert PipelineConfig.from_env().execution_mode == "GPU_LOCAL"
     assert len(LOCAL_VOICES) == 8
-    assert default_voice("vi") == "vi-VN-NamMinhNeural"
+    assert default_voice("vi") == "local:tien-dat"
     assert normalize_local_voice_id("lab:tien-dat") == "local:tien-dat"
     assert normalize_local_voice_id("lab:thai-son") == "local:thai-son"
     assert local_voice_engine("local:tien-dat") == "zerotts"
     assert local_voice_engine("local:thai-son") == "vieneu"
-    assert edge_voice_for("local:tien-dat", "vi") == "vi-VN-NamMinhNeural"
 
     vi_catalog = {item["id"]: item for item in voice_catalog("vi")}
     for voice_id in LOCAL_VOICES:
@@ -55,9 +56,22 @@ def test_local_voice_catalog_and_normalization():
         assert vi_catalog[voice_id]["recommended"] is True
 
     opts = normalize_options({"dubbing": {"voice": "lab:tien-dat", "rate_percent": 8}})
+    assert opts["execution_mode"] == "GPU_LOCAL"
     assert opts["dubbing"]["voice"] == "local:tien-dat"
     assert opts["dubbing"]["pitch_hz"] == 0
     assert opts["dubbing"]["prefer_quality"] is False
+
+    # Legacy cloud mode & HTX/Edge/Gemini voices coerce to GPU Local + default offline voice
+    legacy = normalize_options(
+        {
+            "execution_mode": "CLOUD_FREE_API",
+            "dubbing": {"voice": "vi-preset:htx_clear_250", "pitch_hz": 12, "prefer_quality": True},
+        }
+    )
+    assert legacy["execution_mode"] == "GPU_LOCAL"
+    assert legacy["dubbing"]["voice"] == "local:tien-dat"
+    assert legacy["dubbing"]["pitch_hz"] == 0
+    assert legacy["dubbing"]["prefer_quality"] is False
 
 
 def test_prepare_vietnamese_tts_text_normalizes_symbols_and_units():
@@ -160,9 +174,10 @@ def test_speech_synthesis_routes_local_engine_and_applies_pronunciation(tmp_path
     voice_map = _build_speaker_voice_map(segments, "vi", "local:thai-son")
     assert voice_map == {"SPEAKER_00": "local:thai-son", "SPEAKER_01": "local:thai-son"}
 
-    # Non-local multi-speaker mapping must never rotate into local offline voices
-    edge_map = _build_speaker_voice_map(segments, "vi", "vi-VN-NamMinhNeural")
-    assert not any(is_local_voice(v) for v in edge_map.values())
+    # Legacy non-local voice IDs map safely to default local offline voice
+    legacy_map = _build_speaker_voice_map(segments, "vi", "vi-VN-NamMinhNeural")
+    assert all(is_local_voice(v) for v in legacy_map.values())
+    assert set(legacy_map.values()) == {"local:tien-dat"}
 
     chain = engine_order(False, voice_map, segments)
     assert chain == ["vieneu"]
@@ -204,11 +219,14 @@ def test_engine_order_rejects_mixed_local_and_cloud_speakers():
 
 def test_builtin_presets_include_offline_voices(tmp_path):
     presets = {item["id"]: item for item in list_presets(tmp_path)}
-    assert "htx_tech_review" in presets
+    assert "htx_tech_review" not in presets
+    assert "zh_tech" not in presets
     assert "vi_offline_tiendat" in presets
     assert "vi_offline_thaison" in presets
     assert presets["vi_offline_tiendat"]["options"]["dubbing"]["voice"] == "local:tien-dat"
+    assert presets["vi_offline_tiendat"]["options"]["dubbing"]["rate_percent"] == 5
     assert presets["vi_offline_thaison"]["options"]["dubbing"]["voice"] == "local:thai-son"
+    assert presets["vi_offline_thaison"]["options"]["dubbing"]["rate_percent"] == 5
     assert presets["vi_offline_tiendat"]["options"]["audio"]["original_volume"] == 0.1
     assert presets["vi_offline_tiendat"]["options"]["audio"]["original_music_volume"] == 1.0
     assert presets["vi_offline_tiendat"]["options"]["subtitle"]["burn_in"] is False

@@ -15,13 +15,24 @@ import hashlib
 import json
 import os
 import re
+import subprocess
+import tempfile
 import threading
 from pathlib import Path
 from typing import Protocol
 
 import numpy as np
 
-from pipeline.domain.local_voices import LocalVoiceSpec, local_voice_spec
+from pipeline.domain.local_voices import (
+    DEFAULT_LOCAL_ZEROTTS_VOICE,
+    SAMPLE_SENTENCE_VI,
+    LocalVoiceSpec,
+    is_local_voice,
+    local_voice_engine,
+    local_voice_spec,
+    normalize_local_voice_id,
+)
+from pipeline.infrastructure.audio_mixer import FINAL_LIMITER, preset_voice_filter
 
 LOCAL_TTS_PROFILE = "local-onnx-v1"
 MAX_ANOMALY_RETRIES = 2
@@ -512,3 +523,68 @@ class LocalViTTSSynthesizer:
         trimmed = _trim_edge_silence(best_audio, best_sr)
         _write_pcm16_wav(trimmed, best_sr, Path(output_path))
         return Path(output_path)
+
+
+def _wav_to_mp3_bytes(wav_path: Path, voice_filter: str | None = None) -> bytes:
+    audio_args = ["-af", f"{voice_filter},{FINAL_LIMITER}"] if voice_filter else []
+    mp3_path = wav_path.with_suffix(".preview.mp3")
+    try:
+        subprocess.run(
+            ["ffmpeg", "-y", "-i", str(wav_path), *audio_args, "-b:a", "128k", str(mp3_path)],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        return mp3_path.read_bytes()
+    finally:
+        mp3_path.unlink(missing_ok=True)
+
+
+def synthesize_sample_with_engine(
+    language: str,
+    voice: str | None = None,
+    rate_percent: int = 0,
+    pitch_hz: int = 0,
+    *,
+    text: str | None = None,
+    engine: str = "auto",
+    broadcast_mastering: bool = True,
+) -> tuple[bytes, str]:
+    """Tạo mẫu nghe thử MP3 hoàn toàn bằng giọng Tiếng Việt offline trên máy."""
+    normalized = normalize_local_voice_id(voice)
+    resolved_voice = normalized if is_local_voice(normalized) else DEFAULT_LOCAL_ZEROTTS_VOICE
+    local_engine = local_voice_engine(resolved_voice) or "zerotts"
+    if language != "vi" or engine not in {"auto", local_engine}:
+        raise ValueError("Giọng offline chỉ hỗ trợ nghe thử trực tiếp bằng tiếng Việt.")
+
+    voice_filter = preset_voice_filter(resolved_voice) if broadcast_mastering else None
+    sample_text = text or SAMPLE_SENTENCE_VI
+    with tempfile.TemporaryDirectory() as folder:
+        tmp_wav = Path(folder) / "sample.wav"
+        with LocalViTTSSynthesizer(
+            voice=resolved_voice,
+            language="vi",
+            rate_percent=rate_percent,
+            pitch_hz=pitch_hz,
+        ) as local_tts:
+            local_tts.synthesize(sample_text, tmp_wav)
+        sample_filter = voice_filter
+        if rate_percent:
+            tempo = max(0.5, min(2.0, 1.0 + rate_percent * 0.01))
+            tempo_filter = f"atempo={tempo:.3f}"
+            sample_filter = f"{tempo_filter},{sample_filter}" if sample_filter else tempo_filter
+        return _wav_to_mp3_bytes(tmp_wav, sample_filter), local_engine
+
+
+def synthesize_sample(
+    language: str,
+    voice: str | None = None,
+    rate_percent: int = 0,
+    pitch_hz: int = 0,
+    *,
+    text: str | None = None,
+) -> bytes:
+    audio, _ = synthesize_sample_with_engine(
+        language, voice, rate_percent, pitch_hz, text=text
+    )
+    return audio

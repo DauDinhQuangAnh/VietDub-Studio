@@ -1,6 +1,7 @@
 import type { Download } from "../../lib/options.generated";
 
 import { defaultOptions, type JobOptions, type VideoMetadata } from "../../lib/api_models";
+import { isLocalVoice } from "../../lib/job_options";
 
 export function downloadQuality(value?: string): Download["quality"] {
   return value === "1080p" || value === "720p" || value === "480p" ? value : "best";
@@ -64,10 +65,13 @@ export function buildOptions(
 export function hydrateOptions(loaded: JobOptions) {
   const defaults = defaultOptions();
 
+  const loadedVoice = loaded.dubbing?.voice;
+  const safeVoice = isLocalVoice(loadedVoice) ? loadedVoice : defaults.dubbing.voice;
+
   const merged: JobOptions = {
     ...defaults,
     ...loaded,
-    execution_mode: loaded.execution_mode ?? defaults.execution_mode,
+    execution_mode: "GPU_LOCAL",
     source: {
       ...defaults.source,
       ...(loaded.source ?? {}),
@@ -75,6 +79,9 @@ export function hydrateOptions(loaded: JobOptions) {
     dubbing: {
       ...defaults.dubbing,
       ...(loaded.dubbing ?? {}),
+      voice: safeVoice,
+      pitch_hz: 0,
+      prefer_quality: false,
     },
     translation: {
       ...defaults.translation,

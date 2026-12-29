@@ -667,7 +667,8 @@ def preview_subtitle_tts(
 ):
     from fastapi import Response
 
-    from pipeline.infrastructure.edge_tts import synthesize_sample
+    from pipeline.domain.local_voices import DEFAULT_LOCAL_ZEROTTS_VOICE
+    from pipeline.infrastructure.local_vi_tts import synthesize_sample
 
     if not text.strip():
         raise HTTPException(status_code=400, detail="Văn bản xem trước không được để trống.")
@@ -675,6 +676,6 @@ def preview_subtitle_tts(
     audio_bytes = synthesize_sample(
         language=language,
         text=text.strip(),
-        voice=voice or "vi-VN-NamMinhNeural",
+        voice=voice or DEFAULT_LOCAL_ZEROTTS_VOICE,
     )
     return Response(content=audio_bytes, media_type="audio/mp3")

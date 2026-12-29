@@ -54,7 +54,7 @@ def test_build_batch_job_options_deep_copies_and_preserves_v3_settings():
             "source_language": "zh",
             "download": {"quality": "1080p", "url": "https://old.example/video"},
         },
-        "dubbing": {"enabled": True, "target_language": "vi", "voice": "vi-preset:tiktok_review"},
+        "dubbing": {"enabled": True, "target_language": "vi", "voice": "local:tien-dat"},
         "subtitle": {
             "burn_in": True,
             "style": {

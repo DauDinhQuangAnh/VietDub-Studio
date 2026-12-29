@@ -57,7 +57,9 @@ export default function JobCard({
           {job.config_summary && (
             <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px]">
               <span className="rounded-md bg-cream-soft px-2 py-0.5 font-semibold text-ink">
-                {job.config_summary.execution_mode === "GPU_LOCAL" ? "🖥️ GPU Local" : "⚡ Cloud AI"}
+                {job.config_summary.execution_mode === "GPU_LOCAL"
+                  ? "🖥️ GPU Local"
+                  : "⚡ Cloud (cũ)"}
               </span>
               <span className="rounded-md bg-cream-soft px-2 py-0.5 font-medium text-ink">
                 {job.config_summary.source_language

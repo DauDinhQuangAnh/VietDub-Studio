@@ -42,7 +42,7 @@ class VideoMetadataOut(BaseModel):
 
 
 class JobConfigSummaryOut(BaseModel):
-    execution_mode: str = "CLOUD_FREE_API"
+    execution_mode: str = "GPU_LOCAL"
     input_mode: str = "upload"
     source_url: str | None = None
     source_uploader: str | None = None
@@ -244,7 +244,7 @@ class CustomVoiceOut(BaseModel):
 
 class VoiceSampleIn(BaseModel):
     broadcast_mastering: bool = True
-    engine: Literal["auto", "gemini", "gtts", "vieneu", "zerotts"] = "auto"
+    engine: Literal["auto", "vieneu", "zerotts"] = "auto"
     language: str
     voice: str
     rate_percent: int = 0

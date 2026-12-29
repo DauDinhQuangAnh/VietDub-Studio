@@ -46,7 +46,7 @@ class PipelineConfig:
     device: str = "cpu"
     language: str = "vi"
     hf_token: str | None = None
-    execution_mode: str = "CLOUD_FREE_API"  # "CLOUD_FREE_API" or "GPU_LOCAL"
+    execution_mode: str = "GPU_LOCAL"
 
     @classmethod
     def from_env(cls) -> "PipelineConfig":
@@ -60,5 +60,5 @@ class PipelineConfig:
             device=device,
             language=os.environ.get("PIPELINE_LANGUAGE", "vi"),
             hf_token=os.environ.get("HF_TOKEN"),
-            execution_mode=os.environ.get("EXECUTION_MODE", "CLOUD_FREE_API"),
+            execution_mode="GPU_LOCAL",
         )

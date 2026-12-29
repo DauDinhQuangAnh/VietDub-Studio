@@ -77,7 +77,7 @@ export interface Translation {
 }
 export interface JobOptions {
   schema_version?: 1;
-  execution_mode?: "CLOUD_FREE_API" | "GPU_LOCAL";
+  execution_mode?: "GPU_LOCAL";
   source: Source;
   dubbing: Dubbing;
   translation: Translation;
@@ -90,7 +90,7 @@ export interface JobOptions {
 export function defaultOptions(): JobOptions {
   return {
     "schema_version": 1,
-    "execution_mode": "CLOUD_FREE_API",
+    "execution_mode": "GPU_LOCAL",
     "source": {
       "trim_seconds": null,
       "source_language": null
@@ -98,8 +98,8 @@ export function defaultOptions(): JobOptions {
     "dubbing": {
       "enabled": true,
       "target_language": "vi",
-      "voice": "vi-preset:htx_clear_250",
-      "rate_percent": 8,
+      "voice": "local:tien-dat",
+      "rate_percent": 5,
       "pitch_hz": 0,
       "prefer_quality": false,
       "custom_voice_id": null

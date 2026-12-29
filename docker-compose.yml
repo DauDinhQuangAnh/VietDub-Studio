@@ -46,8 +46,7 @@ services:
     environment:
       - DATABASE_URL=postgresql+psycopg2://subtitle_studio:subtitle_studio@postgres:5432/subtitle_studio
       - REDIS_URL=redis://redis:6379/0
-      - EXECUTION_MODE=${EXECUTION_MODE:-CLOUD_FREE_API}
-      - GROQ_API_KEY=${GROQ_API_KEY}
+      - EXECUTION_MODE=GPU_LOCAL
       - GEMINI_API_KEY=${GEMINI_API_KEY}
       - GEMINI_BACKUP_API_KEY=${GEMINI_BACKUP_API_KEY:-}
       - GEMINI_API_KEYS=${GEMINI_API_KEYS:-}
@@ -96,8 +95,7 @@ services:
     environment:
       - DATABASE_URL=postgresql+psycopg2://subtitle_studio:subtitle_studio@postgres:5432/subtitle_studio
       - REDIS_URL=redis://redis:6379/0
-      - EXECUTION_MODE=${EXECUTION_MODE:-CLOUD_FREE_API}
-      - GROQ_API_KEY=${GROQ_API_KEY}
+      - EXECUTION_MODE=GPU_LOCAL
       - GEMINI_API_KEY=${GEMINI_API_KEY}
       - GEMINI_BACKUP_API_KEY=${GEMINI_BACKUP_API_KEY:-}
       - GEMINI_API_KEYS=${GEMINI_API_KEYS:-}

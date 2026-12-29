@@ -54,12 +54,14 @@ from pipeline.application.speech_synthesis import (
 )
 from pipeline.application.stage_cache import StageCache, atomic_write, file_hash, key
 from pipeline.domain.local_voices import (
+    DEFAULT_LOCAL_ZEROTTS_VOICE,
     LOCAL_ENGINES,
+    OUTPUT_SAMPLE_RATE,
+    default_voice,
     is_local_voice,
     normalize_local_voice_id,
 )
 from pipeline.domain.subtitle_types import SubtitleSegment
-from pipeline.domain.voice_profiles import HTX_CLEAR_SOURCE_PITCH, HTX_CLEAR_VOICE
 from pipeline.export.subtitle_export import (
     SubtitleStyle,
     tiktok_vertical_subtitle_style,
@@ -77,16 +79,7 @@ from pipeline.infrastructure.audio_timing import (
     time_stretch_to_duration,
     trim_clip_silence,
 )
-from pipeline.infrastructure.edge_tts import (
-    EDGE_VOICE_PROFILE,
-    OUTPUT_SAMPLE_RATE,
-    VOICE_OPTIONS,
-    default_voice,
-)
 from pipeline.infrastructure.gemini_translator import extract_dynamic_pronunciations
-from pipeline.infrastructure.gemini_tts import GEMINI_TTS_PROFILE
-from pipeline.infrastructure.gtts_tts import GTTS_TONE_PROFILE
-from pipeline.infrastructure.htx_clear import CLEAR_PROFILE, apply_clear_voice
 from pipeline.infrastructure.local_vi_tts import LOCAL_TTS_PROFILE
 from pipeline.infrastructure.vocal_separator import extract_original_instrumental
 
@@ -192,38 +185,23 @@ def _build_speaker_voice_map(
     voice: str | None,
     custom_map: dict[str, str] | None = None,
 ) -> dict[str | None, str]:
-    """Gan 1 giong doc rieng cho tung nguoi noi (speaker) khac nhau trong
-    video - uu tien dung `custom_map` neu nguoi dung da choi giong rieng.
-    """
+    """Gán giọng offline trên máy cho các người nói trong video (mặc định 1 giọng đồng nhất)."""
+    if language != "vi":
+        raise ValueError("Giọng offline VieNeu/ZeroTTS chỉ hỗ trợ tiếng Việt.")
     custom_map = {k: (normalize_local_voice_id(v) or v) for k, v in (custom_map or {}).items()}
-    resolved_default = normalize_local_voice_id(voice) or default_voice(language)
-    if resolved_default == HTX_CLEAR_VOICE:
-        if language != "vi":
-            raise ValueError("HTX Clear chỉ hỗ trợ tiếng Việt.")
-        return {seg.speaker: HTX_CLEAR_VOICE for seg in segments}
-    if is_local_voice(resolved_default):
-        if language != "vi":
-            raise ValueError("Giọng offline VieNeu/ZeroTTS chỉ hỗ trợ tiếng Việt.")
-        return {seg.speaker: resolved_default for seg in segments}
-    other_voices = [
-        v
-        for v in VOICE_OPTIONS[language].values()
-        if v not in (resolved_default, HTX_CLEAR_VOICE) and not is_local_voice(v)
-    ]
+    normalized = normalize_local_voice_id(voice)
+    resolved_default = (
+        normalized
+        if is_local_voice(normalized)
+        else (default_voice(language) or DEFAULT_LOCAL_ZEROTTS_VOICE)
+    )
 
     voice_by_speaker: dict[str | None, str] = {}
     for seg in segments:
         if seg.speaker in voice_by_speaker:
             continue
-        if seg.speaker and seg.speaker in custom_map:
-            voice_by_speaker[seg.speaker] = custom_map[seg.speaker]
-        elif not voice_by_speaker:
-            voice_by_speaker[seg.speaker] = resolved_default
-        elif other_voices:
-            index = (len(voice_by_speaker) - 1) % len(other_voices)
-            voice_by_speaker[seg.speaker] = other_voices[index]
-        else:
-            voice_by_speaker[seg.speaker] = resolved_default
+        mapped = custom_map.get(seg.speaker) if seg.speaker else None
+        voice_by_speaker[seg.speaker] = mapped if is_local_voice(mapped) else resolved_default
     return voice_by_speaker
 
 
@@ -410,9 +388,6 @@ def dub_and_export(
         )
     )
 
-    use_clear = not use_cloned_voice and options.voice == HTX_CLEAR_VOICE
-    if not use_clear and HTX_CLEAR_VOICE in voice_by_speaker.values():
-        raise ValueError("Hãy chọn HTX Clear cho toàn bộ video thay vì từng người nói.")
     engine_chain = engine_order(
         use_cloned_voice, voice_by_speaker, segments, prefer_quality=options.prefer_quality
     )
@@ -430,18 +405,8 @@ def dub_and_export(
         options.auto_pacing,
         file_hash(options.custom_voice_ref_audio) if use_cloned_voice else None,
     ]
-    if engine_chain[0] == "edge":
-        speech_parts.append(EDGE_VOICE_PROFILE)
     if engine_chain[0] in LOCAL_ENGINES:
         speech_parts.append(LOCAL_TTS_PROFILE)
-    if "gemini" in engine_chain:
-        speech_parts.append(GEMINI_TTS_PROFILE)
-    if engine_chain[0] == "gtts":
-        # Track gTTS chi duoc dung lai khi gTTS la engine chinh (TTS_ENGINE=gtts): doi tong thi
-        # dung track moi. Chuoi khac khong doi khoa (track du phong da khong duoc dung lai).
-        speech_parts.append(GTTS_TONE_PROFILE)
-    if use_clear:
-        speech_parts.extend([CLEAR_PROFILE, HTX_CLEAR_SOURCE_PITCH])
     speech_key = key(*speech_parts)
 
     def _made_by_primary_engine(data: dict) -> bool:
@@ -511,12 +476,6 @@ def dub_and_export(
                 f"[dub] Engine '{engine}' không ổn định - chạy lại toàn bộ bằng "
                 f"'{next_engine}' để giữ đồng nhất 1 giọng."
             )
-            if next_engine == "gtts":
-                print(
-                    "[dub] Cảnh báo: giọng Neural nam không dùng được, phải lồng tiếng bằng "
-                    "gTTS dự phòng (đã hạ tông về dải giọng nam, chất lượng thấp hơn NamMinh). "
-                    "Nên chạy lại phiên bản mới khi Edge TTS ổn định."
-                )
 
         total_duration = _total_duration(work_dir, source_video)
         pacing_plan: PacingPlan | None = None
@@ -539,12 +498,6 @@ def dub_and_export(
             )
         else:
             build_dub_track(fitted_clips, total_duration, OUTPUT_SAMPLE_RATE, dub_track_path)
-
-        if use_clear:
-            print("[audio] Đang cân chỉnh cao độ và âm sắc HTX Clear...")
-            measured = apply_clear_voice(dub_track_path, options.pitch_hz, cancel_check)
-            if measured:
-                print(f"[audio] Cao độ trung vị của HTX Clear đạt {measured:.1f} Hz.")
 
         if stage_cache:
             stage_cache.save(

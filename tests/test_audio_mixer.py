@@ -14,7 +14,6 @@ import soundfile as sf
 from pipeline.application.quality_gate import probe_audio_volume
 from pipeline.infrastructure.audio_mixer import (
     FINAL_LIMITER,
-    HTX_VOICE_FILTER,
     _build_burn_command,
     _build_mux_command,
     build_dub_track,
@@ -180,50 +179,6 @@ def test_mux_command_broadcast_mastering_applies_voice_chain_with_ducking():
     assert "sidechaincompress" in filter_arg
     assert "asplit=2" in filter_arg
     assert "alimiter=limit=0.80:attack=5:release=50:level=disabled" in filter_arg
-
-
-@pytest.mark.parametrize("music", [None, Path("music.wav")])
-def test_htx_mastering_eq_is_only_on_dub_track(music):
-    args = (Path("in.mp4"), Path("dub.wav"), Path("out.mp4"))
-    opts = {"original_volume": 0.0, "bgm_path": music, "mastering_voice": "vi-preset:tiktok_review"}
-    cmd = _build_mux_command(*args, broadcast_mastering=True, **opts)
-    graph = cmd[cmd.index("-filter_complex") + 1]
-    assert graph.count(HTX_VOICE_FILTER) == 1
-    assert f"[1:a:0]{HTX_VOICE_FILTER}" in graph
-    assert "equalizer=f=220" not in graph
-    raw = _build_mux_command(*args, broadcast_mastering=False, **opts)
-    assert HTX_VOICE_FILTER not in " ".join(raw)
-
-
-@needs_ffmpeg
-def test_htx_eq_reduces_boom_without_changing_pitch_or_duration(tmp_path):
-    sr = 24000
-    t = np.arange(2 * sr) / sr
-    src = tmp_path / "voice.wav"
-    sf.write(src, 0.12 * np.sin(2 * np.pi * 250 * t) + 0.02 * np.sin(2 * np.pi * 2000 * t), sr)
-    result = subprocess.run(
-        [
-            "ffmpeg",
-            "-v",
-            "error",
-            "-i",
-            str(src),
-            "-af",
-            HTX_VOICE_FILTER,
-            "-ar",
-            str(sr),
-            "-f",
-            "f32le",
-            "-",
-        ],
-        capture_output=True,
-        check=True,
-    )
-    audio = np.frombuffer(result.stdout, dtype="<f4")
-    assert abs(len(audio) - len(t)) < 0.01 * sr
-    spectrum = np.abs(np.fft.rfft(audio[sr // 2 : sr + sr // 2] * np.hanning(sr)))
-    assert np.argmax(spectrum) == 250
-    assert spectrum[250] / spectrum[2000] < 3.0  # input ratio 6:1
 
 
 def test_mux_command_broadcast_mastering_replace_mode():

@@ -28,6 +28,9 @@ LOCAL_ENGINES: dict[str, str] = {
 
 DEFAULT_LOCAL_ZEROTTS_VOICE = "local:tien-dat"
 DEFAULT_LOCAL_VIENEU_VOICE = "local:thai-son"
+DEFAULT_VOICE = DEFAULT_LOCAL_ZEROTTS_VOICE
+OUTPUT_SAMPLE_RATE = 24000
+SAMPLE_SENTENCE_VI = "Xin chào, đây là giọng đọc thử của công cụ lồng tiếng."
 
 LOCAL_VOICE_SPECS: tuple[LocalVoiceSpec, ...] = (
     LocalVoiceSpec(
@@ -139,3 +142,30 @@ def local_voice_options() -> dict[str, str]:
 def local_voice_styles() -> dict[str, str]:
     """Return `{voice_id: style_description}` for UI cards."""
     return {spec.id: spec.style for spec in LOCAL_VOICE_SPECS}
+
+
+VOICE_OPTIONS: dict[str, dict[str, str]] = {
+    "vi": local_voice_options(),
+}
+
+
+def default_voice(language: str = "vi") -> str:
+    if language != "vi":
+        raise ValueError(f"Chỉ hỗ trợ giọng lồng tiếng Tiếng Việt offline (nhận '{language}').")
+    return DEFAULT_VOICE
+
+
+def voice_catalog(language: str = "vi") -> list[dict]:
+    """Danh sách 8 giọng nam Tiếng Việt offline (ZeroTTS & VieNeu v3 Turbo) cho UI."""
+    if language != "vi":
+        raise ValueError(f"Chỉ hỗ trợ giọng lồng tiếng Tiếng Việt offline (nhận '{language}').")
+    return [
+        {
+            "label": spec.label,
+            "id": spec.id,
+            "gender": "nam",
+            "style": spec.style,
+            "recommended": True,
+        }
+        for spec in LOCAL_VOICE_SPECS
+    ]

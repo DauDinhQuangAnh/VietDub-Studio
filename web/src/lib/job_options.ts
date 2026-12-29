@@ -78,8 +78,6 @@ export const STT_MODEL_CHOICES: { label: string; value: string }[] = [
   { label: "Small (nhanh trên máy cấu hình thấp ~1 GB bộ nhớ GPU)", value: "small" },
 ];
 
-export const HTX_CLEAR = "vi-preset:htx_clear_250";
-
 export const LOCAL_VOICE_ENGINES: Record<string, "zerotts" | "vieneu"> = {
   "local:tien-dat": "zerotts",
   "local:gia-huy": "zerotts",
@@ -107,13 +105,11 @@ export function localVoiceEngine(voice?: string | null): "zerotts" | "vieneu" | 
   return voice ? (LOCAL_VOICE_ENGINES[voice] ?? null) : null;
 }
 
-export function pitchLabel(voice?: string | null, pitch = 0) {
-  if (voice === HTX_CLEAR) return String(250 + pitch) + " Hz";
+export function pitchLabel(_voice?: string | null, pitch = 0) {
   return (pitch >= 0 ? "+" : "") + pitch + " Hz";
 }
 
 export const VOICE_LABELS: Record<string, string> = {
-  [HTX_CLEAR]: "HTX 250 Hz Clear",
   "local:tien-dat": "Tiến Đạt · ZeroTTS Offline",
   "local:thai-son": "Thái Sơn · VieNeu v3 Turbo Offline",
   "local:gia-huy": "Gia Huy · ZeroTTS Offline",
@@ -122,23 +118,18 @@ export const VOICE_LABELS: Record<string, string> = {
   "local:thanh-binh": "Thanh Bình · VieNeu v3 Turbo Offline",
   "local:hai-dang": "Hải Đăng · VieNeu v3 Turbo Offline",
   "local:thien-minh": "Thiện Minh · VieNeu v3 Turbo Offline",
-  "vi-preset:tiktok_review": "NamMinh · Review Công Nghệ TikTok",
-  "vi-preset:podcast": "NamMinh · Podcast Trầm Ấm",
-  "vi-preset:storyteller": "NamMinh · Kể Chuyện / Tài Liệu",
-  "vi-preset:finance_news": "NamMinh · Phân Tích Chuyên Gia",
-  "vi-VN-NamMinhNeural": "NamMinh Neural (Chuẩn)",
-  "gemini:Charon": "Gemini Studio · Charon (Podcast trầm)",
-  "gemini:Fenrir": "Gemini Studio · Fenrir (Review mạnh mẽ)",
-  "gemini:Orus": "Gemini Studio · Orus (Bản tin chuyên sâu)",
-  "gemini:Puck": "Gemini Studio · Puck (Nhanh năng lượng)",
-  "gemini:Enceladus": "Gemini Studio · Enceladus (Truyền cảm)",
-  "en-US-AndrewMultilingualNeural": "Andrew Multilingual (Nam)",
-  "en-US-BrianMultilingualNeural": "Brian Multilingual (Nam)",
+  // Giữ nhãn đọc thân thiện cho các tác vụ cũ trong lịch sử
+  "vi-preset:htx_clear_250": "HTX 250 Hz Clear (cũ)",
+  "vi-preset:tiktok_review": "NamMinh · Review TikTok (cũ)",
+  "vi-preset:podcast": "NamMinh · Podcast (cũ)",
+  "vi-preset:storyteller": "NamMinh · Kể chuyện (cũ)",
+  "vi-preset:finance_news": "NamMinh · Phân tích (cũ)",
+  "vi-VN-NamMinhNeural": "NamMinh Neural (cũ)",
 };
 
 export function voiceDisplayName(voiceId?: string | null, customVoiceId?: string | null): string {
   if (customVoiceId) return `Giọng nhân bản (${customVoiceId.slice(0, 8)})`;
-  if (!voiceId) return "NamMinh (Mặc định)";
+  if (!voiceId) return "Tiến Đạt · ZeroTTS Offline";
   return VOICE_LABELS[voiceId] ?? voiceId;
 }
 

@@ -129,13 +129,7 @@ def test_11_failed_is_not_published(tmp_path, monkeypatch):
 def test_07_portrait_keeps_original_bytes(tmp_path, monkeypatch):
     from pipeline.infrastructure import audio_timing
     from pipeline.infrastructure import tiktok_publisher as publisher
-    from pipeline.infrastructure.edge_tts import resolve_voice_profile
 
-    assert resolve_voice_profile("vi-preset:tiktok_review", 8, 10)[:3] == (
-        "vi-VN-NamMinhNeural",
-        8,
-        10,
-    )
     path = tmp_path / "short.mp4"
     path.write_bytes(b"short")
     monkeypatch.setattr(audio_timing, "probe_video_dimensions", lambda p: (1080, 1920))

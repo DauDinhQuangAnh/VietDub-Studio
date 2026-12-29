@@ -2,11 +2,8 @@ import Spinner from "../../components/Spinner";
 
 import {
   formatEngineLabel,
-  HTX_CLEAR,
-  isLocalVoice,
   languageName,
   localVoiceEngine,
-  pitchLabel,
   RENDER_QUALITY_CHOICES,
 } from "../../lib/job_options";
 
@@ -60,13 +57,9 @@ export default function ReviewStep({
       <h2 className="text-lg font-semibold">Xem lại cấu hình đã xác nhận</h2>
       <div className="grid gap-3 sm:grid-cols-2">
         <ReviewCard title="CHẾ ĐỘ XỬ LÝ">
-          <p className="font-medium flex items-center gap-1.5">
-            {options.execution_mode === "GPU_LOCAL" ? "🖥️ GPU trên máy tính" : "⚡ Dịch vụ đám mây"}
-          </p>
+          <p className="font-medium flex items-center gap-1.5">🖥️ GPU trên máy tính</p>
           <p className="text-xs text-ink-soft">
-            {options.execution_mode === "GPU_LOCAL"
-              ? `Faster-Whisper CUDA · Pyannote · ${isLocalVoice(options.dubbing.voice) ? formatEngineLabel(localVoiceEngine(options.dubbing.voice)) : "TTS"}`
-              : `Groq Whisper Large-v3 · Gemini · ${isLocalVoice(options.dubbing.voice) ? formatEngineLabel(localVoiceEngine(options.dubbing.voice)) : "TTS"}`}
+            Faster-Whisper CUDA · {formatEngineLabel(localVoiceEngine(options.dubbing.voice) ?? "zerotts")}
           </p>
         </ReviewCard>
         <ReviewCard title="TỆP NGUỒN">
@@ -87,19 +80,12 @@ export default function ReviewStep({
         </ReviewCard>
         <ReviewCard title="GIỌNG ĐỌC">
           <p className="font-medium">
-            {options.dubbing.enabled ? (selectedVoice?.label ?? "mặc định") : "(tắt lồng tiếng)"}
+            {options.dubbing.enabled ? (selectedVoice?.label ?? "Tiến Đạt — ZeroTTS Offline (nam)") : "(tắt lồng tiếng)"}
           </p>
           <p className="text-xs text-ink-soft">
             Tốc độ {options.dubbing.rate_percent >= 0 ? "+" : ""}
-            {options.dubbing.rate_percent}%
-            {isLocalVoice(options.dubbing.voice)
-              ? ` · ${formatEngineLabel(localVoiceEngine(options.dubbing.voice))}`
-              : ` · Cao độ ${pitchLabel(options.dubbing.voice, options.dubbing.pitch_hz)}`}
-            {options.dubbing.voice !== HTX_CLEAR &&
-              !isLocalVoice(options.dubbing.voice) &&
-              options.dubbing.prefer_quality &&
-              !options.dubbing.voice?.startsWith("gemini:") &&
-              " · Ưu tiên Gemini khi Edge lỗi trên video dài"}
+            {options.dubbing.rate_percent}% ·{" "}
+            {formatEngineLabel(localVoiceEngine(options.dubbing.voice) ?? "zerotts")}
           </p>
         </ReviewCard>
         <ReviewCard title="PHỤ ĐỀ & KHUNG HÌNH">

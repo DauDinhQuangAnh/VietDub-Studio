@@ -192,7 +192,7 @@ export default function JobConfigHistoryCard({
               <dd className="min-w-0 break-words text-right font-semibold text-ink">
                 {opts.execution_mode === "GPU_LOCAL"
                   ? "🖥️ GPU trên máy (Local)"
-                  : "⚡ Cloud Free API (Groq + Gemini)"}
+                  : "🖥️ GPU trên máy (từ bản Cloud cũ)"}
               </dd>
             </div>
             <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
