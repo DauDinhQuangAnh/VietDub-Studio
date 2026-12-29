@@ -219,23 +219,53 @@ class JobRepository:
 
     def recover(self):
         count = 0
-        for state, minutes in [(JobStatus.QUEUED, 120), (JobStatus.RUNNING, 10)]:
-            cutoff = datetime.utcnow() - timedelta(minutes=minutes)
-            with self._session_factory() as db:
-                stale = db.execute(
-                    select(Job.id, Job.active_run_id).where(
-                        Job.status == state, Job.updated_at < cutoff
-                    )
-                ).all()
-            for jid, rid in stale:
-                count += self.update_status(
-                    jid,
-                    JobStatus.FAILED,
-                    run_id=rid,
-                    expected=[state],
-                    older_than=cutoff,
-                    error_message="Mất kết nối worker. Kiểm tra trước khi chạy lại.",
+        now = datetime.utcnow()
+        running_cutoff = now - timedelta(minutes=10)
+        with self._session_factory() as db:
+            stale_running = db.execute(
+                select(Job.id, Job.active_run_id).where(
+                    Job.status == JobStatus.RUNNING, Job.updated_at < running_cutoff
                 )
+            ).all()
+        for jid, rid in stale_running:
+            count += self.update_status(
+                jid,
+                JobStatus.FAILED,
+                run_id=rid,
+                expected=[JobStatus.RUNNING],
+                older_than=running_cutoff,
+                error_message="Mất kết nối worker. Kiểm tra trước khi chạy lại.",
+            )
+
+        # Khong danh dau loi cac job dang xep hang (QUEUED) khi worker van dang ban chay job khac
+        # hoac vua hoan thanh 1 job trong 2 phut gan nhat (tranh race khi chuyen giua 2 job).
+        queued_cutoff = now - timedelta(minutes=120)
+        done_grace = now - timedelta(minutes=2)
+        with self._session_factory() as db:
+            has_active_worker = db.scalar(
+                select(Job.id)
+                .where(
+                    ((Job.status == JobStatus.RUNNING) & (Job.updated_at >= running_cutoff))
+                    | ((Job.status == JobStatus.DONE) & (Job.updated_at >= done_grace))
+                )
+                .limit(1)
+            )
+            if has_active_worker is not None:
+                return count
+            stale_queued = db.execute(
+                select(Job.id, Job.active_run_id).where(
+                    Job.status == JobStatus.QUEUED, Job.updated_at < queued_cutoff
+                )
+            ).all()
+        for jid, rid in stale_queued:
+            count += self.update_status(
+                jid,
+                JobStatus.FAILED,
+                run_id=rid,
+                expected=[JobStatus.QUEUED],
+                older_than=queued_cutoff,
+                error_message="Mất kết nối worker. Kiểm tra trước khi chạy lại.",
+            )
         return count
 
     def heartbeat(self, jid, rid):

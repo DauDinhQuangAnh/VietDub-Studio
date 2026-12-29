@@ -241,6 +241,26 @@ def test_14_15_16_17_duplicate_or_expired_run(migrated, tmp_path):
     assert repo.delete(job.id)
 
 
+def test_recover_keeps_queued_jobs_alive_while_worker_is_busy(migrated, tmp_path):
+    repo = JobRepository(migrated)
+    active = repo.create("active", tmp_path / "active", tmp_path / "out_active")
+    waiting = repo.create("waiting", tmp_path / "waiting", tmp_path / "out_waiting")
+    assert repo.claim(active.id, active.active_run_id)
+    with migrated.begin() as db:
+        db.get(Job, waiting.id).updated_at = datetime.utcnow() - timedelta(hours=3)
+    # Worker van dang chay job `active` -> tuyet doi khong huy job `waiting` dang xep hang sau.
+    assert repo.recover() == 0
+    assert repo.get(waiting.id).status == JobStatus.QUEUED
+    # Khi job `active` xong qua 2 phut va khong co worker nao nhan job `waiting` qua 2h -> thu hoi.
+    assert repo.update_status(active.id, JobStatus.DONE, run_id=active.active_run_id)
+    assert repo.recover() == 0
+    with migrated.begin() as db:
+        db.get(Job, active.id).updated_at = datetime.utcnow() - timedelta(minutes=5)
+    assert repo.recover() == 1
+    assert repo.get(waiting.id).status == JobStatus.FAILED
+    assert repo.delete(active.id) and repo.delete(waiting.id)
+
+
 def test_12_interrupted_send_only_polls(migrated, tmp_path, monkeypatch):
     import uuid
 
