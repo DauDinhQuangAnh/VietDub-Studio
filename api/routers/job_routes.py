@@ -8,6 +8,7 @@ import shutil
 import uuid
 from contextlib import suppress
 from pathlib import Path
+from typing import Literal
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
@@ -20,8 +21,10 @@ from api.api_schemas import (
     FileOut,
     JobConfigOut,
     JobConfigSummaryOut,
+    JobCountsOut,
     JobFilesOut,
     JobOut,
+    JobPageOut,
     JobVersionOut,
     RecreateJobIn,
     SubtitleGroupOut,
@@ -260,6 +263,29 @@ def create_batch_jobs(body: BatchCreateJobsIn) -> BatchCreateJobsOut:
 @router.get("", response_model=list[JobOut])
 def list_jobs() -> list[JobOut]:
     return [JobOut.from_job(j) for j in job_repo().list_all()]
+
+
+@router.get("/page", response_model=JobPageOut)
+def list_jobs_page(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=50),
+    status: Literal["all", "active", "done", "failed"] = Query(default="all"),
+    search: str = Query(default="", max_length=200),
+) -> JobPageOut:
+    items, total, resolved_page, total_pages, counts = job_repo().list_page(
+        page=page,
+        page_size=page_size,
+        status=status,
+        search=search,
+    )
+    return JobPageOut(
+        items=[JobOut.from_job(j) for j in items],
+        page=resolved_page,
+        page_size=page_size,
+        total=total,
+        total_pages=total_pages,
+        counts=JobCountsOut(**counts),
+    )
 
 
 @router.get("/{job_id}", response_model=JobOut)

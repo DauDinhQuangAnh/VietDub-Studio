@@ -6,7 +6,7 @@ from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from worker.db.database import get_session_factory
@@ -59,6 +59,60 @@ class JobRepository:
     def list_all(self) -> Sequence[Job]:
         with self._session_factory() as session:
             return session.scalars(select(Job).order_by(Job.created_at.desc())).all()
+
+    def list_page(
+        self,
+        *,
+        page: int = 1,
+        page_size: int = 10,
+        status: str = "all",
+        search: str = "",
+    ) -> tuple[list[Job], int, int, int, dict[str, int]]:
+        page_size = max(1, min(50, int(page_size)))
+        with self._session_factory() as session:
+            rows = session.execute(
+                select(Job.status, func.count(Job.id)).group_by(Job.status)
+            ).all()
+            by_status = {status_val: int(cnt) for status_val, cnt in rows}
+            queued = by_status.get(JobStatus.QUEUED, 0)
+            running = by_status.get(JobStatus.RUNNING, 0)
+            done = by_status.get(JobStatus.DONE, 0)
+            failed = by_status.get(JobStatus.FAILED, 0)
+            counts = {
+                "all": queued + running + done + failed,
+                "active": queued + running,
+                "done": done,
+                "failed": failed,
+            }
+
+            conditions = []
+            if status == "active":
+                conditions.append(Job.status.in_([JobStatus.QUEUED, JobStatus.RUNNING]))
+            elif status == "done":
+                conditions.append(Job.status == JobStatus.DONE)
+            elif status == "failed":
+                conditions.append(Job.status == JobStatus.FAILED)
+
+            query_text = search.strip()
+            if query_text:
+                conditions.append(
+                    func.lower(Job.filename).contains(query_text.lower(), autoescape=True)
+                )
+
+            total = int(session.scalar(select(func.count(Job.id)).where(*conditions)) or 0)
+            total_pages = max(1, (total + page_size - 1) // page_size)
+            resolved_page = max(1, min(int(page), total_pages))
+            offset = (resolved_page - 1) * page_size
+            items = list(
+                session.scalars(
+                    select(Job)
+                    .where(*conditions)
+                    .order_by(Job.created_at.desc(), Job.id.desc())
+                    .offset(offset)
+                    .limit(page_size)
+                ).all()
+            )
+            return items, total, resolved_page, total_pages, counts
 
     def delete(self, job_id, run_id=None):
         with self._session_factory() as db, db.begin():

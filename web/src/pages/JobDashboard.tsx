@@ -2,6 +2,7 @@ import AutoPublishQueueCard from "../components/AutoPublishQueueCard";
 import { Link } from "react-router-dom";
 
 import NavBar from "../components/AppNavigation";
+import PaginationBar from "../components/PaginationBar";
 
 import QuickStart from "../features/dashboard/QuickStart";
 import BatchForm from "../features/dashboard/BatchForm";
@@ -12,14 +13,21 @@ export default function Studio() {
   const state = useDashboard();
   const {
     counts,
+    currentPage,
     filter,
     filters,
+    goToPage,
     heroMode,
+    isFetching,
     isLoading,
+    jobListRef,
+    pageSize,
     search,
     setFilter,
     setHeroMode,
     setSearch,
+    total,
+    totalPages,
     visible,
   } = state;
   return (
@@ -134,7 +142,10 @@ export default function Studio() {
         </section>
 
         {/* Toolbar: Filter Pills + Search */}
-        <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div
+          ref={jobListRef}
+          className="mb-5 flex scroll-mt-20 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+        >
           <div className="flex flex-wrap gap-1.5">
             {filters.map((f) => {
               const active = filter === f.key;
@@ -179,6 +190,7 @@ export default function Studio() {
             </svg>
             <input
               type="text"
+              aria-label="Tìm tên video"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Tìm tên video..."
@@ -187,11 +199,11 @@ export default function Studio() {
           </div>
         </div>
 
-        {/* Loading Skeleton */}
+        {/* Loading Skeleton (2 columns) */}
         {isLoading && (
-          <div className="space-y-3.5">
-            {[0, 1, 2].map((i) => (
-              <div key={i} className="card h-28 animate-pulse bg-cream-soft/80" />
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            {[0, 1, 2, 3].map((i) => (
+              <div key={i} className="card h-44 animate-pulse bg-cream-soft/80" />
             ))}
           </div>
         )}
@@ -230,12 +242,32 @@ export default function Studio() {
           </div>
         )}
 
-        {/* Job List */}
-        <div className="space-y-3.5">
-          {visible.map((job) => (
-            <JobCard key={job.id} job={job} state={state} />
-          ))}
-        </div>
+        {/* Job List: 2 projects per row on desktop, 10 latest per page */}
+        {!isLoading && visible.length > 0 && (
+          <>
+            <div
+              className={
+                "grid grid-cols-1 gap-4 transition-opacity md:grid-cols-2 " +
+                (isFetching ? "opacity-75" : "opacity-100")
+              }
+            >
+              {visible.map((job) => (
+                <JobCard key={job.id} job={job} state={state} />
+              ))}
+            </div>
+
+            <PaginationBar
+              page={currentPage}
+              pageSize={pageSize}
+              total={total}
+              totalPages={totalPages}
+              itemLabel="dự án"
+              navLabel="Phân trang dự án"
+              isFetching={isFetching}
+              onPageChange={goToPage}
+            />
+          </>
+        )}
       </main>
     </div>
   );

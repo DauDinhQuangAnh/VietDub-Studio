@@ -23,6 +23,15 @@ for (const width of [412, 1440])
       filename: "a".repeat(155) + ".mp4",
       created_at: "2026-12-15T05:00:00Z",
     };
+    const allJobs = [
+      job,
+      ...Array.from({ length: 11 }, (_, idx) => ({
+        ...job,
+        id: `old-${idx + 1}`,
+        filename: `Dự án cũ #${idx + 1}.mp4`,
+        created_at: `2026-12-14T0${Math.min(9, idx)}:00:00Z`,
+      })),
+    ];
     const options = defaultOptions();
     options.source.input_mode = "upload";
     const versions = [1, 2, 3, 4].map((version) => ({
@@ -68,9 +77,25 @@ for (const width of [412, 1440])
         return route.abort();
       }
       if (path.includes("/files/")) return route.fulfill({ status: 204 });
+      if (path === "/api/jobs/page") {
+        const reqPage = Number(url.searchParams.get("page")) || 1;
+        const pageSize = Number(url.searchParams.get("page_size")) || 10;
+        expect(pageSize).toBe(10);
+        const start = (reqPage - 1) * pageSize;
+        return route.fulfill({
+          json: {
+            items: allJobs.slice(start, start + pageSize),
+            page: reqPage,
+            page_size: pageSize,
+            total: allJobs.length,
+            total_pages: Math.ceil(allJobs.length / pageSize),
+            counts: { all: allJobs.length, active: 0, done: allJobs.length, failed: 0 },
+          },
+        });
+      }
       const data =
         path === "/api/jobs"
-          ? [job]
+          ? allJobs
           : path.endsWith("/sample")
             ? job
             : path.endsWith("/config")
@@ -127,6 +152,49 @@ for (const width of [412, 1440])
     await expect(page.getByTitle(job.filename).first()).toBeVisible();
     await expect(page.getByText(/Đã dùng ZeroTTS \(Offline\) · local:tien-dat/).first()).toBeVisible();
     await expect(page.getByText(/Đám mây/)).toHaveCount(0);
+    // Trang 1 chỉ tải đúng 10 dự án mới nhất; trên màn hình rộng hiển thị 2 dự án / dòng.
+    const cards = page.locator("main article");
+    await expect(cards).toHaveCount(10);
+    await expect(page.getByTitle("Dự án cũ #10.mp4")).toHaveCount(0);
+    const [box0, box1] = await Promise.all([cards.nth(0).boundingBox(), cards.nth(1).boundingBox()]);
+    expect(box0 && box1).toBeTruthy();
+    if (width >= 768) {
+      expect(Math.abs(box0!.y - box1!.y)).toBeLessThanOrEqual(4);
+      expect(box1!.x).toBeGreaterThan(box0!.x + box0!.width - 1);
+    } else {
+      expect(box1!.y).toBeGreaterThan(box0!.y + box0!.height - 1);
+    }
+    await check();
+    // Chuyển sang trang 2 tải nốt 2 dự án cũ hơn.
+    const pager = page.getByRole("navigation", { name: "Phân trang dự án" });
+    await pager.getByRole("button", { name: "2", exact: true }).click();
+    await expect(cards).toHaveCount(2);
+    await expect(page.getByTitle("Dự án cũ #10.mp4")).toBeVisible();
+    await expect(page.getByTitle("Dự án cũ #11.mp4")).toBeVisible();
+    await pager.getByRole("button", { name: "← Trước" }).click();
+    await expect(cards).toHaveCount(10);
+    await check();
+
+    // Trang Cài đặt → Toàn bộ tác vụ cũng phân trang 10 tác vụ / trang, 2 tác vụ / dòng.
+    await page.goto("/admin");
+    const adminSection = page.locator("section", { hasText: "Toàn bộ tác vụ (12)" });
+    const adminCards = adminSection.locator('a[href^="/studio/jobs/"]');
+    await expect(adminCards).toHaveCount(10);
+    const [ab0, ab1] = await Promise.all([
+      adminCards.nth(0).boundingBox(),
+      adminCards.nth(1).boundingBox(),
+    ]);
+    expect(ab0 && ab1).toBeTruthy();
+    if (width >= 768) {
+      expect(Math.abs(ab0!.y - ab1!.y)).toBeLessThanOrEqual(4);
+      expect(ab1!.x).toBeGreaterThan(ab0!.x + ab0!.width - 1);
+    } else {
+      expect(ab1!.y).toBeGreaterThan(ab0!.y + ab0!.height - 1);
+    }
+    const adminPager = page.getByRole("navigation", { name: "Phân trang toàn bộ tác vụ" });
+    await adminPager.getByRole("button", { name: "2", exact: true }).click();
+    await expect(adminCards).toHaveCount(2);
+    await expect(adminSection.getByTitle("Dự án cũ #11.mp4")).toBeVisible();
     await check();
     // Trang nhan ban giong va trang Phan tich da go: duong dan cu ve trang chu, menu khong con 2 muc.
     for (const removed of ["/voices", "/analytics"]) {

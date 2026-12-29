@@ -1,12 +1,19 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import TikTokWebSession from "../components/TikTokWebSession";
 import NavBar from "../components/AppNavigation";
+import PaginationBar from "../components/PaginationBar";
 import Spinner from "../components/Spinner";
+import {
+  JOBS_PAGE_SIZE,
+  STATUS_STYLE,
+  normalizeJobPage,
+  pollJobs,
+} from "../features/dashboard/options";
 import { api, ApiError } from "../lib/api_client";
-import type { JobOut } from "../lib/api_models";
+import type { JobOut, JobPageOut } from "../lib/api_models";
 import { STATUS_LABELS } from "../lib/job_options";
 import { useTheme, type ThemeMode } from "../lib/theme";
 
@@ -106,11 +113,46 @@ export default function Admin() {
       ),
   });
 
-  const { data: jobs = [], isLoading: jobsLoading } = useQuery({
-    queryKey: ["admin-jobs"],
-    queryFn: () => api.get<JobOut[]>("/api/admin/jobs"),
-    refetchInterval: 5000,
+  const [jobsPageNum, setJobsPageNum] = useState(1);
+  const allJobsRef = useRef<HTMLElement>(null);
+
+  const {
+    data: jobsPageRaw,
+    isLoading: jobsLoading,
+    isFetching: jobsFetching,
+    isPlaceholderData: jobsIsPlaceholder,
+  } = useQuery({
+    queryKey: ["admin-jobs", "page", jobsPageNum, JOBS_PAGE_SIZE],
+    queryFn: async () => {
+      const res = await api.get<JobPageOut | JobOut[]>(
+        `/api/jobs/page?page=${jobsPageNum}&page_size=${JOBS_PAGE_SIZE}`,
+      );
+      return normalizeJobPage(res, jobsPageNum, JOBS_PAGE_SIZE);
+    },
+    placeholderData: keepPreviousData,
+    refetchInterval: (q) => pollJobs(q.state.data),
   });
+
+  const jobsPage = useMemo(
+    () => normalizeJobPage(jobsPageRaw, jobsPageNum, JOBS_PAGE_SIZE),
+    [jobsPageRaw, jobsPageNum],
+  );
+  const jobs = jobsPage.items;
+  const totalJobs = jobsPage.total;
+  const totalJobPages = jobsPage.total_pages;
+
+  useEffect(() => {
+    if (!jobsIsPlaceholder && jobsPageRaw && jobsPage.page !== jobsPageNum) {
+      setJobsPageNum(jobsPage.page);
+    }
+  }, [jobsIsPlaceholder, jobsPageRaw, jobsPage.page, jobsPageNum]);
+
+  const goToJobsPage = (nextPage: number) => {
+    const clamped = Math.max(1, Math.min(nextPage, totalJobPages));
+    if (clamped === jobsPageNum) return;
+    setJobsPageNum(clamped);
+    allJobsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
 
   return (
     <div className="min-h-screen bg-cream">
@@ -331,91 +373,92 @@ export default function Admin() {
           )}
         </section>
 
-        {/* All Jobs */}
-        <section className="card">
-          <h2 className="mb-3 text-base font-bold text-ink sm:mb-4 sm:text-lg">
-            Toàn bộ tác vụ ({jobs.length})
-          </h2>
+        {/* All Jobs: 10 latest per page, 2 per row */}
+        <section ref={allJobsRef} className="card scroll-mt-20">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 sm:mb-4">
+            <h2 className="text-base font-bold text-ink sm:text-lg">
+              Toàn bộ tác vụ ({totalJobs})
+            </h2>
+            {totalJobs > 0 && (
+              <span className="text-xs font-medium text-ink-soft">
+                Trang {jobsPage.page}/{totalJobPages} · {JOBS_PAGE_SIZE} tác vụ / trang
+              </span>
+            )}
+          </div>
 
-          {/* Mobile card list (zero horizontal table scroll) */}
-          <div className="space-y-2.5 md:hidden">
-            {jobsLoading && (
-              <div className="flex items-center justify-center gap-2 py-4 text-sm text-ink-soft">
-                <Spinner /> Đang tải...
-              </div>
-            )}
-            {!jobsLoading && jobs.length === 0 && (
-              <p className="py-4 text-center text-sm text-ink-soft">Chưa có tác vụ nào.</p>
-            )}
-            {jobs.map((j) => (
-              <Link
-                key={j.id}
-                to={`/studio/jobs/${j.id}`}
-                className="block rounded-xl border border-line bg-cream-soft/70 p-3 transition hover:border-primary/40"
+          {jobsLoading && (
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              {[0, 1, 2, 3].map((i) => (
+                <div
+                  key={i}
+                  className="h-24 animate-pulse rounded-xl border border-line bg-cream-soft/80"
+                />
+              ))}
+            </div>
+          )}
+
+          {!jobsLoading && jobs.length === 0 && (
+            <p className="py-6 text-center text-sm text-ink-soft">Chưa có tác vụ nào.</p>
+          )}
+
+          {!jobsLoading && jobs.length > 0 && (
+            <>
+              <div
+                className={
+                  "grid grid-cols-1 gap-3 transition-opacity md:grid-cols-2 " +
+                  (jobsFetching ? "opacity-75" : "opacity-100")
+                }
               >
-                <div className="flex items-start justify-between gap-2">
-                  <p className="line-clamp-2 min-w-0 text-sm font-semibold text-ink">
-                    {j.filename}
-                  </p>
-                  <span className="shrink-0 whitespace-nowrap rounded-full bg-surface px-2 py-0.5 text-[11px] font-semibold text-ink ring-1 ring-line">
-                    {STATUS_LABELS[j.status] ?? j.status}
-                  </span>
-                </div>
-                <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-ink-soft">
-                  <span className="truncate">{j.stage_label}</span>
-                  <span className="shrink-0">
-                    {new Date(j.created_at).toLocaleString("vi-VN")}
-                  </span>
-                </div>
-              </Link>
-            ))}
-          </div>
+                {jobs.map((j) => {
+                  const st = STATUS_STYLE[j.status] ?? STATUS_STYLE.queued;
+                  return (
+                    <Link
+                      key={j.id}
+                      to={`/studio/jobs/${j.id}`}
+                      className="flex min-w-0 flex-col justify-between rounded-xl border border-line bg-cream-soft/60 p-3.5 transition hover:border-primary/50 hover:bg-surface hover:shadow-xs"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <p
+                          className="line-clamp-2 min-w-0 flex-1 break-words text-sm font-semibold text-ink"
+                          title={j.filename}
+                        >
+                          {j.filename}
+                        </p>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <span className="rounded-full bg-indigo-50 px-2 py-0.5 font-mono text-[10px] font-bold text-indigo-700 ring-1 ring-indigo-200 dark:bg-indigo-500/15 dark:text-indigo-300 dark:ring-indigo-500/30">
+                            v{j.current_version ?? 1}
+                          </span>
+                          <span
+                            className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ${st.badge}`}
+                          >
+                            <span className={`h-1.5 w-1.5 rounded-full ${st.dot}`} />
+                            {STATUS_LABELS[j.status] ?? j.status}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="mt-2.5 flex items-center justify-between gap-2 text-xs text-ink-soft">
+                        <span className="truncate">{j.stage_label}</span>
+                        <span className="shrink-0">
+                          {new Date(j.created_at).toLocaleString("vi-VN")}
+                        </span>
+                      </div>
+                    </Link>
+                  );
+                })}
+              </div>
 
-          {/* Desktop table */}
-          <div className="hidden overflow-x-auto md:block">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="border-b border-line text-xs uppercase text-ink-soft">
-                  <th className="py-2.5 pr-4">Tệp</th>
-                  <th className="py-2.5 pr-4">Trạng thái</th>
-                  <th className="py-2.5 pr-4">Bước xử lý</th>
-                  <th className="py-2.5">Tạo lúc</th>
-                </tr>
-              </thead>
-              <tbody>
-                {jobs.map((j) => (
-                  <tr key={j.id} className="border-b border-line/60">
-                    <td className="max-w-xs truncate py-2.5 pr-4 font-medium" title={j.filename}>
-                      <Link to={`/studio/jobs/${j.id}`} className="hover:text-primary">
-                        {j.filename}
-                      </Link>
-                    </td>
-                    <td className="py-2.5 pr-4">{STATUS_LABELS[j.status] ?? j.status}</td>
-                    <td className="py-2.5 pr-4 text-ink-soft">{j.stage_label}</td>
-                    <td className="py-2.5 text-ink-soft">
-                      {new Date(j.created_at).toLocaleString("vi-VN")}
-                    </td>
-                  </tr>
-                ))}
-                {jobsLoading && (
-                  <tr>
-                    <td colSpan={4} className="py-4 text-center text-ink-soft">
-                      <span className="inline-flex items-center gap-2">
-                        <Spinner /> Đang tải...
-                      </span>
-                    </td>
-                  </tr>
-                )}
-                {!jobsLoading && jobs.length === 0 && (
-                  <tr>
-                    <td colSpan={4} className="py-4 text-center text-ink-soft">
-                      Chưa có tác vụ nào.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+              <PaginationBar
+                page={jobsPage.page}
+                pageSize={JOBS_PAGE_SIZE}
+                total={totalJobs}
+                totalPages={totalJobPages}
+                itemLabel="tác vụ"
+                navLabel="Phân trang toàn bộ tác vụ"
+                isFetching={jobsFetching}
+                onPageChange={goToJobsPage}
+              />
+            </>
+          )}
         </section>
       </main>
     </div>

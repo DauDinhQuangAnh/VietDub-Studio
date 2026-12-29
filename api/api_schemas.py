@@ -186,6 +186,22 @@ class JobOut(BaseModel):
         )
 
 
+class JobCountsOut(BaseModel):
+    all: int = 0
+    active: int = 0
+    done: int = 0
+    failed: int = 0
+
+
+class JobPageOut(BaseModel):
+    items: list[JobOut]
+    page: int
+    page_size: int
+    total: int
+    total_pages: int
+    counts: JobCountsOut
+
+
 class FileOut(BaseModel):
     name: str
     format: str

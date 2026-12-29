@@ -1,4 +1,11 @@
-import { defaultOptions, type JobOptions, type JobOut } from "../../lib/api_models";
+import {
+  defaultOptions,
+  type JobOptions,
+  type JobOut,
+  type JobPageOut,
+} from "../../lib/api_models";
+
+export const JOBS_PAGE_SIZE = 10;
 
 export const STATUS_STYLE: Record<string, { badge: string; dot: string }> = {
   queued: {
@@ -177,6 +184,71 @@ export function buildBatch(
 
   return options;
 }
-export function pollJobs(jobs?: JobOut[]) {
-  return jobs?.some((j) => j.status === "queued" || j.status === "running") ? 3000 : 30000;
+export function normalizeJobPage(
+  raw: JobPageOut | JobOut[] | undefined,
+  fallbackPage = 1,
+  pageSize = JOBS_PAGE_SIZE,
+): JobPageOut {
+  if (Array.isArray(raw)) {
+    const counts = {
+      all: raw.length,
+      active: raw.filter((j) => j.status === "queued" || j.status === "running").length,
+      done: raw.filter((j) => j.status === "done").length,
+      failed: raw.filter((j) => j.status === "failed").length,
+    };
+    const totalPages = Math.max(1, Math.ceil(raw.length / pageSize));
+    const safePage = Math.max(1, Math.min(fallbackPage, totalPages));
+    const start = (safePage - 1) * pageSize;
+    return {
+      items: raw.slice(start, start + pageSize),
+      page: safePage,
+      page_size: pageSize,
+      total: raw.length,
+      total_pages: totalPages,
+      counts,
+    };
+  }
+  if (raw && Array.isArray(raw.items)) {
+    return raw;
+  }
+  return {
+    items: [],
+    page: Math.max(1, fallbackPage),
+    page_size: pageSize,
+    total: 0,
+    total_pages: 1,
+    counts: { all: 0, active: 0, done: 0, failed: 0 },
+  };
+}
+
+export type PaginationEntry = number | "ellipsis";
+
+export function buildPaginationItems(currentPage: number, totalPages: number): PaginationEntry[] {
+  const total = Math.max(1, Math.floor(totalPages));
+  const current = Math.max(1, Math.min(Math.floor(currentPage), total));
+  if (total <= 7) {
+    return Array.from({ length: total }, (_, idx) => idx + 1);
+  }
+  const items: PaginationEntry[] = [1];
+  const windowStart = Math.max(2, Math.min(current - 1, total - 4));
+  const windowEnd = Math.min(total - 1, Math.max(current + 1, 5));
+
+  if (windowStart > 2) items.push("ellipsis");
+  for (let p = windowStart; p <= windowEnd; p += 1) {
+    items.push(p);
+  }
+  if (windowEnd < total - 1) items.push("ellipsis");
+  items.push(total);
+  return items;
+}
+
+export function pollJobs(data?: JobOut[] | JobPageOut) {
+  if (!data) return 30000;
+  if (Array.isArray(data)) {
+    return data.some((j) => j.status === "queued" || j.status === "running") ? 3000 : 30000;
+  }
+  return (data.counts?.active ?? 0) > 0 ||
+    data.items.some((j) => j.status === "queued" || j.status === "running")
+    ? 3000
+    : 30000;
 }

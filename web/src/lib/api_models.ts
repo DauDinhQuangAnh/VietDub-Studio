@@ -90,6 +90,22 @@ export interface JobOut {
   config_summary?: JobConfigSummaryOut | null;
 }
 
+export interface JobCountsOut {
+  all: number;
+  active: number;
+  done: number;
+  failed: number;
+}
+
+export interface JobPageOut {
+  items: JobOut[];
+  page: number;
+  page_size: number;
+  total: number;
+  total_pages: number;
+  counts: JobCountsOut;
+}
+
 export interface FileOut {
   name: string;
   format: string;

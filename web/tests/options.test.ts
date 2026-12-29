@@ -2,7 +2,12 @@ import { expect, it, vi } from "vitest";
 import { defaultOptions } from "../src/lib/api_models";
 import { api, fileUrl } from "../src/lib/api_client";
 import { hydrateOptions, buildOptions } from "../src/features/creation/options";
-import { buildBatch, pollJobs } from "../src/features/dashboard/options";
+import {
+  buildBatch,
+  buildPaginationItems,
+  normalizeJobPage,
+  pollJobs,
+} from "../src/features/dashboard/options";
 import { scheduleLabel } from "../src/features/workspace/status";
 
 it("coerces legacy cloud/HTX configs safely to GPU Local and default offline voice", () => {
@@ -71,4 +76,22 @@ it("retains the analyzed channel only for a downloaded video", () => {
   const options = buildOptions(defaultOptions(), "download", metadata, metadata.url, "720p");
   expect(options.source.download?.uploader).toBe("Mark Rober");
   expect(buildOptions(options, "upload", null, "", "best").source.download).toBeUndefined();
+});
+
+it("builds compact pagination items with ellipsis and polls active paginated jobs", () => {
+  expect(buildPaginationItems(1, 5)).toEqual([1, 2, 3, 4, 5]);
+  expect(buildPaginationItems(1, 11)).toEqual([1, 2, 3, 4, 5, "ellipsis", 11]);
+  expect(buildPaginationItems(6, 11)).toEqual([1, "ellipsis", 5, 6, 7, "ellipsis", 11]);
+  expect(buildPaginationItems(11, 11)).toEqual([1, "ellipsis", 7, 8, 9, 10, 11]);
+
+  const page = normalizeJobPage({
+    items: [],
+    page: 2,
+    page_size: 10,
+    total: 12,
+    total_pages: 2,
+    counts: { all: 12, active: 1, done: 11, failed: 0 },
+  });
+  expect(pollJobs(page)).toBe(3000);
+  expect(pollJobs({ ...page, counts: { all: 12, active: 0, done: 12, failed: 0 } })).toBe(30000);
 });

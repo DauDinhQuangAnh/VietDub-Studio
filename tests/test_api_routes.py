@@ -848,3 +848,66 @@ def test_stage_cache_stats_and_safe_cleanup(client):
     # Quet lai phai ve 0
     stats_after = client.get("/api/admin/stage-cache").json()
     assert stats_after == {"job_count": 0, "file_count": 0, "reclaimable_bytes": 0}
+
+
+def test_jobs_page_endpoint_paginates_filters_searches_and_clamps(client):
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import update
+
+    from worker.db.database import get_session_factory
+    from worker.db.database_models import Job, JobStatus
+
+    created_ids: list[str] = []
+    t0 = datetime(2026, 12, 20, 10, 0, tzinfo=UTC)
+    for idx in range(13):
+        name = f"special_clip_{idx:02d}.mp4" if idx == 4 else f"video_{idx:02d}.mp4"
+        resp = client.post(
+            "/api/jobs",
+            data={"options": json.dumps({"dubbing": {"enabled": False}})},
+            files={"file": (name, io.BytesIO(b"fake"), "video/mp4")},
+        )
+        assert resp.status_code == 200
+        jid = resp.json()["id"]
+        created_ids.append(jid)
+        # Gan moc thoi gian tang dan de video_12 la moi nhat, video_00 la cu nhat
+        with get_session_factory()() as session, session.begin():
+            session.execute(
+                update(Job)
+                .where(Job.id == jid)
+                .values(created_at=(t0 + timedelta(minutes=idx)).replace(tzinfo=None))
+            )
+
+    # 3 done (0,1,2), 1 failed (3), 9 queued (4..12)
+    for jid in created_ids[:3]:
+        api_db.job_repo().update_status(jid, JobStatus.DONE, stage="done")
+    api_db.job_repo().update_status(created_ids[3], JobStatus.FAILED, error_message="err")
+
+    p1 = client.get("/api/jobs/page?page=1&page_size=10").json()
+    assert p1["page"] == 1
+    assert p1["page_size"] == 10
+    assert p1["total"] == 13
+    assert p1["total_pages"] == 2
+    assert p1["counts"] == {"all": 13, "active": 9, "done": 3, "failed": 1}
+    assert len(p1["items"]) == 10
+    assert [it["id"] for it in p1["items"]] == list(reversed(created_ids[3:]))
+
+    p2 = client.get("/api/jobs/page?page=2&page_size=10").json()
+    assert p2["page"] == 2
+    assert len(p2["items"]) == 3
+    assert [it["id"] for it in p2["items"]] == list(reversed(created_ids[:3]))
+
+    # Vuot tong so trang -> tu kẹp ve trang cuoi
+    clamped = client.get("/api/jobs/page?page=99&page_size=10").json()
+    assert clamped["page"] == 2
+    assert [it["id"] for it in clamped["items"]] == [it["id"] for it in p2["items"]]
+
+    # Loc theo trang thai & tim kiem chua ky tu '_'
+    done_page = client.get("/api/jobs/page?status=done").json()
+    assert done_page["total"] == 3
+    assert done_page["counts"]["all"] == 13
+    assert all(it["status"] == "done" for it in done_page["items"])
+
+    search_page = client.get("/api/jobs/page?search=SPECIAL_CLIP").json()
+    assert search_page["total"] == 1
+    assert search_page["items"][0]["id"] == created_ids[4]
