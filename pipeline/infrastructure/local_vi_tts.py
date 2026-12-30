@@ -1,7 +1,8 @@
 """Production offline Vietnamese TTS adapter (VieNeu v3 Turbo ONNX INT8 & ZeroTTS ONNX).
 
 Key properties:
-- Pure ONNX Runtime CPU inference (no PyTorch dependency, zero VRAM conflict with Whisper/UVR).
+- ZeroTTS ONNX accelerates on GPU CUDA when available (`onnxruntime-gpu`) with safe CPU fallback;
+  VieNeu v3 Turbo INT8 runs on ONNX Runtime CPU (torch-free).
 - No monkey-patching (`unittest.mock.patch`) and no external `voice-studio` dependency.
 - Thread-safe process-wide model cache so weights stay warm across jobs and voice previews.
 - Vietnamese text normalization (percentages, currency, temperatures, ratios, punctuation).
@@ -33,6 +34,11 @@ from pipeline.domain.local_voices import (
     normalize_local_voice_id,
 )
 from pipeline.infrastructure.audio_mixer import FINAL_LIMITER, preset_voice_filter
+from pipeline.infrastructure.onnx_runtime import (
+    build_onnx_providers,
+    onnx_cuda_available,
+    onnx_device_preference,
+)
 
 LOCAL_TTS_PROFILE = "local-onnx-v1"
 MAX_ANOMALY_RETRIES = 2
@@ -66,6 +72,17 @@ def local_tts_threads() -> int:
         return max(1, min(16, int(raw)))
     except ValueError:
         return DEFAULT_LOCAL_THREADS
+
+
+def local_tts_device() -> str:
+    return onnx_device_preference("LOCAL_TTS_DEVICE")
+
+
+def local_tts_uses_cuda(engine_kind: str) -> bool:
+    """Return True when the given local TTS engine will accelerate inference on CUDA."""
+    if engine_kind != "zerotts":
+        return False
+    return onnx_cuda_available(local_tts_device())
 
 
 def _vietnamese_number_str(token: str) -> str:
@@ -264,6 +281,7 @@ class VieNeuOnnxBackend:
             raise FileNotFoundError(f"Thiếu bộ giải mã MOSS codec ONNX tại {codec_dir}")
 
         self._lock = threading.Lock()
+        self.uses_cuda = False
         self.engine = OnnxV3LiteEngine(
             checkpoint_path=str(root),
             onnx_dir=str(onnx_dir),
@@ -353,9 +371,15 @@ class VieNeuOnnxBackend:
 
 
 class ZeroTTSOnnxBackend:
-    """Direct ONNX Runtime CPU backend for ZeroTTS (no voice-studio dependency)."""
+    """Direct ONNX Runtime backend for ZeroTTS (GPU CUDA when available, safe CPU fallback)."""
 
-    def __init__(self, models_dir: Path, threads: int = DEFAULT_LOCAL_THREADS):
+    def __init__(
+        self,
+        models_dir: Path,
+        threads: int = DEFAULT_LOCAL_THREADS,
+        *,
+        use_cuda: bool | None = None,
+    ):
         from zerotts.synthesizer import ZeroTTS
 
         model_dir = models_dir / "ZeroTTS"
@@ -363,12 +387,36 @@ class ZeroTTSOnnxBackend:
             raise FileNotFoundError(f"Thiếu mô hình ZeroTTS ONNX tại {model_dir}")
 
         self._lock = threading.Lock()
-        self._model = ZeroTTS(
-            model_dir=model_dir,
-            providers=["CPUExecutionProvider"],
-            intra_op_num_threads=threads,
-            warmup=True,
-        )
+        want_cuda = local_tts_uses_cuda("zerotts") if use_cuda is None else bool(use_cuda)
+        providers = build_onnx_providers(want_cuda)
+        try:
+            self._model = ZeroTTS(
+                model_dir=model_dir,
+                providers=providers,
+                intra_op_num_threads=threads,
+                warmup=True,
+            )
+        except Exception as exc:
+            if not want_cuda:
+                raise
+            print(f"[tts-local] Không thể khởi tạo ZeroTTS trên GPU CUDA ({exc}) — chuyển về CPU.")
+            want_cuda = False
+            self._model = ZeroTTS(
+                model_dir=model_dir,
+                providers=["CPUExecutionProvider"],
+                intra_op_num_threads=threads,
+                warmup=True,
+            )
+
+        prefix_sess = getattr(self._model, "prefix_step_sess", None)
+        get_providers = getattr(prefix_sess, "get_providers", None)
+        if want_cuda and callable(get_providers):
+            self.uses_cuda = "CUDAExecutionProvider" in set(get_providers())
+        else:
+            self.uses_cuda = want_cuda
+
+        device_label = "GPU CUDA" if self.uses_cuda else f"CPU ({threads} luồng)"
+        print(f"[tts-local] Đã nạp mô hình ZeroTTS trên {device_label}.")
         self.sample_rate = int(getattr(self._model, "sample_rate", 48_000))
         self._available_voices = set(self._model.list_voices())
 
@@ -399,13 +447,14 @@ class ZeroTTSOnnxBackend:
 
 
 _BACKEND_LOCK = threading.Lock()
-_BACKEND_CACHE: dict[tuple[str, str], LocalTTSBackend] = {}
+_BACKEND_CACHE: dict[tuple[str, str, bool], LocalTTSBackend] = {}
 
 
 def get_local_tts_backend(engine_kind: str, models_dir: Path | None = None) -> LocalTTSBackend:
     """Return a cached, thread-safe ONNX backend instance for `vieneu` or `zerotts`."""
     resolved_dir = resolve_models_dir(models_dir).resolve()
-    cache_key = (engine_kind, str(resolved_dir))
+    want_cuda = local_tts_uses_cuda(engine_kind)
+    cache_key = (engine_kind, str(resolved_dir), want_cuda)
     with _BACKEND_LOCK:
         cached = _BACKEND_CACHE.get(cache_key)
         if cached is not None:
@@ -414,7 +463,7 @@ def get_local_tts_backend(engine_kind: str, models_dir: Path | None = None) -> L
         if engine_kind == "vieneu":
             backend: LocalTTSBackend = VieNeuOnnxBackend(resolved_dir, threads=threads)
         elif engine_kind == "zerotts":
-            backend = ZeroTTSOnnxBackend(resolved_dir, threads=threads)
+            backend = ZeroTTSOnnxBackend(resolved_dir, threads=threads, use_cuda=want_cuda)
         else:
             raise ValueError(f"Engine TTS cục bộ không hỗ trợ: {engine_kind}")
         _BACKEND_CACHE[cache_key] = backend

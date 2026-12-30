@@ -16,6 +16,7 @@ trung tam bang FFmpeg (`stereotools`) de tac vu khong bao gio bi loi.
 
 from __future__ import annotations
 
+import gc
 import os
 import threading
 import time
@@ -28,6 +29,7 @@ import requests
 import soundfile as sf
 
 from pipeline.infrastructure.gpu_guard import gpu_slot
+from pipeline.infrastructure.onnx_runtime import build_onnx_providers, onnx_cuda_available
 from pipeline.infrastructure.resource_guard import (
     cpu_heavy_slot,
     run_cancellable_subprocess,
@@ -102,25 +104,37 @@ def clear_mdx_session_cache() -> None:
         _SESSION_CACHE.clear()
 
 
+def _evict_mdx_cuda_sessions() -> None:
+    """Giai phong phien CUDA UVR sau khi tach xong de tra ~2.4 GB VRAM cho TTS/Whisper/NVENC."""
+    with _SESSION_CACHE_LOCK:
+        cuda_keys = [key for key in _SESSION_CACHE if key[2]]
+        for key in cuda_keys:
+            _SESSION_CACHE.pop(key, None)
+    if cuda_keys:
+        gc.collect()
+
+
 def _get_or_create_mdx_session(
     resolved_model: Path,
     *,
     threads: int,
+    use_cuda: bool | None = None,
 ) -> tuple[object, bool, threading.Lock]:
     """Tai va giu cache phien ONNX UVR MDX-Net theo tien trinh worker de tranh
     nap lai file ~64 MB va toi uu hoa do thi o moi tac vu.
     """
     import onnxruntime as ort
 
-    available = set(ort.get_available_providers())
-    use_cuda = "CUDAExecutionProvider" in available
-    cache_key = (str(resolved_model), int(threads), use_cuda)
+    effective_cuda = (
+        onnx_cuda_available(env_var="UVR_DEVICE") if use_cuda is None else bool(use_cuda)
+    )
+    cache_key = (str(resolved_model), int(threads), effective_cuda)
 
     with _SESSION_CACHE_LOCK:
         cached = _SESSION_CACHE.get(cache_key)
         if cached is not None:
             session, run_lock = cached
-            return session, use_cuda, run_lock
+            return session, effective_cuda, run_lock
 
     sess_opts = ort.SessionOptions()
     sess_opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
@@ -128,18 +142,32 @@ def _get_or_create_mdx_session(
     sess_opts.inter_op_num_threads = 1
     sess_opts.add_session_config_entry("session.intra_op.allow_spinning", "0")
 
-    providers = (
-        ["CUDAExecutionProvider", "CPUExecutionProvider"] if use_cuda else ["CPUExecutionProvider"]
-    )
-    session = ort.InferenceSession(str(resolved_model), sess_options=sess_opts, providers=providers)
+    providers = build_onnx_providers(effective_cuda)
+    try:
+        session = ort.InferenceSession(
+            str(resolved_model), sess_options=sess_opts, providers=providers
+        )
+    except Exception as exc:
+        if not effective_cuda:
+            raise
+        print(f"[bgm] Không thể khởi tạo UVR MDX-Net trên GPU CUDA ({exc}) — chuyển về CPU.")
+        effective_cuda = False
+        cache_key = (str(resolved_model), int(threads), False)
+        session = ort.InferenceSession(
+            str(resolved_model), sess_options=sess_opts, providers=["CPUExecutionProvider"]
+        )
+
+    get_providers = getattr(session, "get_providers", None)
+    if effective_cuda and callable(get_providers):
+        effective_cuda = "CUDAExecutionProvider" in set(get_providers())
     run_lock = threading.Lock()
 
     with _SESSION_CACHE_LOCK:
         cached = _SESSION_CACHE.get(cache_key)
         if cached is not None:
-            return cached[0], use_cuda, cached[1]
+            return cached[0], effective_cuda, cached[1]
         _SESSION_CACHE[cache_key] = (session, run_lock)
-        return session, use_cuda, run_lock
+        return session, effective_cuda, run_lock
 
 
 @lru_cache(maxsize=8)
@@ -392,18 +420,26 @@ def extract_original_instrumental(
         )
 
         resolved_model = ensure_mdx_model(model_path)
-        session, use_cuda, run_lock = _get_or_create_mdx_session(
-            resolved_model, threads=uvr_cpu_threads()
-        )
-        slot_ctx = gpu_slot("cuda") if use_cuda else cpu_heavy_slot(cancel_check=cancel_check)
-        with slot_ctx, run_lock:
-            audio_t, sr = sf.read(str(raw_stereo), dtype="float32", always_2d=True)
-            if audio_t.shape[1] == 1:
-                audio_t = np.repeat(audio_t, 2, axis=1)
-            audio = audio_t[:, :2].T  # (2, samples)
+        want_cuda = onnx_cuda_available(env_var="UVR_DEVICE")
+        slot_ctx = gpu_slot("cuda") if want_cuda else cpu_heavy_slot(cancel_check=cancel_check)
+        used_cuda = False
+        with slot_ctx:
+            session, used_cuda, run_lock = _get_or_create_mdx_session(
+                resolved_model, threads=uvr_cpu_threads(), use_cuda=want_cuda
+            )
+            try:
+                with run_lock:
+                    audio_t, sr = sf.read(str(raw_stereo), dtype="float32", always_2d=True)
+                    if audio_t.shape[1] == 1:
+                        audio_t = np.repeat(audio_t, 2, axis=1)
+                    audio = audio_t[:, :2].T  # (2, samples)
 
-            inst = _separate_array_mdx(audio, session, cancel_check=cancel_check)
-            sf.write(str(inst_44k), inst.T, sr, subtype="PCM_16")
+                    inst = _separate_array_mdx(audio, session, cancel_check=cancel_check)
+                    sf.write(str(inst_44k), inst.T, sr, subtype="PCM_16")
+            finally:
+                session = None
+                if used_cuda:
+                    _evict_mdx_cuda_sessions()
 
         # Chuyen ve 48kHz stereo dong bo voi chuoi mastering cua audio_mixer.py
         run_cancellable_subprocess(
@@ -422,8 +458,9 @@ def extract_original_instrumental(
             cancel_message="Tác vụ đã bị hủy khi đang tách nhạc nền gốc.",
         )
         elapsed = time.monotonic() - started
+        device_label = "GPU CUDA" if used_cuda else "CPU"
         print(
-            f"[bgm] Đã tách xong nhạc nền & hiệu ứng gốc bằng AI UVR MDX-Net "
+            f"[bgm] Đã tách xong nhạc nền & hiệu ứng gốc bằng AI UVR MDX-Net ({device_label}) "
             f"trong {elapsed:.1f}s (loại bỏ lời nói gốc)."
         )
         return output_wav

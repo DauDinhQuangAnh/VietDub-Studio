@@ -24,7 +24,11 @@ from pipeline.domain.local_voices import (
 )
 from pipeline.domain.subtitle_types import SubtitleSegment
 from pipeline.infrastructure.gpu_guard import gpu_slot
-from pipeline.infrastructure.local_vi_tts import LOCAL_TTS_PROFILE, LocalViTTSSynthesizer
+from pipeline.infrastructure.local_vi_tts import (
+    LOCAL_TTS_PROFILE,
+    LocalViTTSSynthesizer,
+    local_tts_uses_cuda,
+)
 from pipeline.infrastructure.resource_guard import cpu_heavy_slot
 from pipeline.infrastructure.vieneu_tts import VieNeuCloneSynthesizer
 
@@ -142,7 +146,7 @@ def synthesize_pass(
     raw_clips: list[tuple[int, SubtitleSegment, Path]] = []
 
     with ExitStack() as stack:
-        if use_cloned_voice:
+        if use_cloned_voice or local_tts_uses_cuda(engine):
             stack.enter_context(gpu_slot())
         else:
             stack.enter_context(cpu_heavy_slot(cancel_check=cancel_check))

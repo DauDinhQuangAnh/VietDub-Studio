@@ -58,6 +58,7 @@ services:
       - STORAGE_DIR=/app/storage
       - LOCAL_TTS_MODELS_DIR=/app/storage/local_tts_models
       - LOCAL_TTS_THREADS=${LOCAL_TTS_THREADS:-4}
+      - VIETDUB_ONNX_DEVICE=cpu
       - YTDLP_COOKIES_FILE=/app/storage/cookies.txt
     volumes:
       - ./storage:/app/storage
@@ -107,6 +108,9 @@ services:
       - STORAGE_DIR=/app/storage
       - LOCAL_TTS_MODELS_DIR=/app/storage/local_tts_models
       - LOCAL_TTS_THREADS=${LOCAL_TTS_THREADS:-4}
+      - VIETDUB_ONNX_DEVICE=${VIETDUB_ONNX_DEVICE:-auto}
+      - LOCAL_TTS_DEVICE=${LOCAL_TTS_DEVICE:-auto}
+      - UVR_DEVICE=${UVR_DEVICE:-auto}
       - CELERY_CONCURRENCY=${CELERY_CONCURRENCY:-1}
       - CELERY_MAX_TASKS_PER_CHILD=${CELERY_MAX_TASKS_PER_CHILD:-6}
       - NVIDIA_DRIVER_CAPABILITIES=compute,utility,video

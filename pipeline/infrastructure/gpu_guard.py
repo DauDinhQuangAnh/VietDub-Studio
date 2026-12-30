@@ -1,10 +1,23 @@
-"""OS advisory lock released on process exit, including forced Celery termination."""
+"""Cross-thread and cross-process GPU advisory lock (auto-released on exit/termination)."""
 
 import os
 import tempfile
+import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
+
+_INPROC_REGISTRY_LOCK = threading.Lock()
+_INPROC_GPU_LOCKS: dict[str, threading.Lock] = {}
+
+
+def _inproc_gpu_lock(index: str) -> threading.Lock:
+    with _INPROC_REGISTRY_LOCK:
+        lock = _INPROC_GPU_LOCKS.get(index)
+        if lock is None:
+            lock = threading.Lock()
+            _INPROC_GPU_LOCKS[index] = lock
+        return lock
 
 
 @contextmanager
@@ -15,7 +28,7 @@ def gpu_slot(device="cuda"):
     index = str(device).partition(":")[2] or "0"
     root = Path(os.getenv("STORAGE_DIR") or tempfile.gettempdir())
     root.mkdir(exist_ok=True, parents=True)
-    with (root / f".vietdub-gpu-{index}.lock").open("a+b") as stream:
+    with _inproc_gpu_lock(index), (root / f".vietdub-gpu-{index}.lock").open("a+b") as stream:
         if os.name == "nt":
             import msvcrt
 

@@ -3,7 +3,7 @@ FROM python:3.11-slim
 
 ENV PYTHONUNBUFFERED=1 \
     DEBIAN_FRONTEND=noninteractive \
-    LD_LIBRARY_PATH="/usr/local/lib/python3.11/site-packages/nvidia/cublas/lib:/usr/local/lib/python3.11/site-packages/nvidia/cudnn/lib:${LD_LIBRARY_PATH}"
+    LD_LIBRARY_PATH="/usr/local/lib/python3.11/site-packages/nvidia/cublas/lib:/usr/local/lib/python3.11/site-packages/nvidia/cudnn/lib:/usr/local/lib/python3.11/site-packages/nvidia/cuda_runtime/lib:/usr/local/lib/python3.11/site-packages/nvidia/cuda_nvrtc/lib:/usr/local/lib/python3.11/site-packages/nvidia/cufft/lib:/usr/local/lib/python3.11/site-packages/nvidia/curand/lib:${LD_LIBRARY_PATH}"
 
 WORKDIR /app
 
@@ -70,7 +70,9 @@ RUN curl -fsSL https://github.com/denoland/deno/releases/latest/download/deno-x8
     && pip install --no-cache-dir "yt-dlp-ejs" \
     && deno --version
 
-# Offline Vietnamese male TTS runtimes (VieNeu v3 Turbo ONNX INT8 + ZeroTTS ONNX, torch-free CPU).
+# Offline Vietnamese male TTS & UVR runtimes (ONNX Runtime GPU CUDA 12 + VieNeu v3 Turbo + ZeroTTS).
+# Uninstall CPU-only `onnxruntime` pulled in by `faster-whisper` before installing `onnxruntime-gpu`
+# so `CUDAExecutionProvider` is never shadowed by the CPU wheel.
 RUN pip install --no-cache-dir \
     "sea-g2p==0.13.0" \
     "kaldi-native-fbank==1.24.0" \
@@ -80,7 +82,11 @@ RUN pip install --no-cache-dir \
     && pip install --no-cache-dir --no-deps \
     "vieneu==3.8.5" \
     "zerotts==0.1.5" \
-    && python -c "import onnxruntime, scipy.signal, sea_g2p, soxr, kaldi_native_fbank; from vieneu._v3_turbo_engine.onnx_runtime_lite import OnnxV3LiteEngine; from vieneu_utils.phonemize_text import phonemize_text_with_emotions; from zerotts.synthesizer import ZeroTTS"
+    && pip uninstall -y onnxruntime \
+    && pip install --no-cache-dir \
+    "onnxruntime-gpu[cuda,cudnn]==1.26.0" \
+    "numpy>=2.1.0,<2.2" \
+    && python -c "import numpy, onnxruntime as ort, scipy.signal, sea_g2p, soxr, kaldi_native_fbank; assert 'CUDAExecutionProvider' in ort.get_available_providers(), ort.get_available_providers(); assert tuple(int(p) for p in numpy.__version__.split('.')[:2]) < (2, 2), numpy.__version__; from vieneu._v3_turbo_engine.onnx_runtime_lite import OnnxV3LiteEngine; from vieneu_utils.phonemize_text import phonemize_text_with_emotions; from zerotts.synthesizer import ZeroTTS"
 
 COPY . .
 
