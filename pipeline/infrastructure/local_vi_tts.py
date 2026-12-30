@@ -44,7 +44,7 @@ from pipeline.infrastructure.onnx_runtime import (
 LOCAL_TTS_PROFILE = "local-onnx-v1"
 MAX_ANOMALY_RETRIES = 2
 DEFAULT_LOCAL_THREADS = 4
-DEFAULT_LOCAL_TTS_GPU_MEM_LIMIT_MB = 2048
+DEFAULT_LOCAL_TTS_GPU_MEM_LIMIT_MB = 3584
 
 _CURRENCY_USD_RE = re.compile(r"\$\s*(\d+(?:[.,]\d+)?)")
 _PERCENT_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*%")

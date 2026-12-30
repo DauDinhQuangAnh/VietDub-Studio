@@ -66,6 +66,8 @@ def test_onnx_gpu_mem_limit_mb_respects_env_and_disable_zero(monkeypatch):
 
     monkeypatch.setenv("UVR_GPU_MEM_LIMIT_MB", "0")
     assert onnx_runtime.onnx_gpu_mem_limit_mb("UVR_GPU_MEM_LIMIT_MB", default_mb=1536) is None
+    assert vocal_separator.DEFAULT_UVR_GPU_MEM_LIMIT_MB == 1536
+    assert local_vi_tts.DEFAULT_LOCAL_TTS_GPU_MEM_LIMIT_MB == 3584
 
 
 def test_zerotts_backend_uses_cuda_and_falls_back_cleanly_on_error(monkeypatch, tmp_path):
