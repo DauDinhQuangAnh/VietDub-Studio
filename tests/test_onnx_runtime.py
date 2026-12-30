@@ -48,8 +48,24 @@ def test_build_onnx_providers_sets_vram_safe_cuda_options():
     assert ep_name == "CUDAExecutionProvider"
     assert ep_opts["arena_extend_strategy"] == "kSameAsRequested"
     assert ep_opts["cudnn_conv_algo_search"] == "HEURISTIC"
+    assert ep_opts["cudnn_conv_use_max_workspace"] == "0"
     assert ep_opts["gpu_mem_limit"] == str(2048 * 1024 * 1024)
     assert cuda_provs[1] == "CPUExecutionProvider"
+
+
+def test_onnx_gpu_mem_limit_mb_respects_env_and_disable_zero(monkeypatch):
+    monkeypatch.delenv("UVR_GPU_MEM_LIMIT_MB", raising=False)
+    monkeypatch.delenv("VIETDUB_ONNX_GPU_MEM_LIMIT_MB", raising=False)
+    assert onnx_runtime.onnx_gpu_mem_limit_mb("UVR_GPU_MEM_LIMIT_MB", default_mb=1536) == 1536
+
+    monkeypatch.setenv("VIETDUB_ONNX_GPU_MEM_LIMIT_MB", "1800")
+    assert onnx_runtime.onnx_gpu_mem_limit_mb("UVR_GPU_MEM_LIMIT_MB", default_mb=1536) == 1800
+
+    monkeypatch.setenv("UVR_GPU_MEM_LIMIT_MB", "1200")
+    assert onnx_runtime.onnx_gpu_mem_limit_mb("UVR_GPU_MEM_LIMIT_MB", default_mb=1536) == 1200
+
+    monkeypatch.setenv("UVR_GPU_MEM_LIMIT_MB", "0")
+    assert onnx_runtime.onnx_gpu_mem_limit_mb("UVR_GPU_MEM_LIMIT_MB", default_mb=1536) is None
 
 
 def test_zerotts_backend_uses_cuda_and_falls_back_cleanly_on_error(monkeypatch, tmp_path):

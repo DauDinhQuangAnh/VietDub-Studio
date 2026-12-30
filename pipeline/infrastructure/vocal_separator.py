@@ -29,7 +29,11 @@ import requests
 import soundfile as sf
 
 from pipeline.infrastructure.gpu_guard import gpu_slot
-from pipeline.infrastructure.onnx_runtime import build_onnx_providers, onnx_cuda_available
+from pipeline.infrastructure.onnx_runtime import (
+    build_onnx_providers,
+    onnx_cuda_available,
+    onnx_gpu_mem_limit_mb,
+)
 from pipeline.infrastructure.resource_guard import (
     cpu_heavy_slot,
     run_cancellable_subprocess,
@@ -50,6 +54,7 @@ HOP_LENGTH = 1024
 DIM_F = 3072
 DEFAULT_DIM_T = 256
 COMPENSATE = 1.02
+DEFAULT_UVR_GPU_MEM_LIMIT_MB = 1536
 
 
 def default_model_cache_path() -> Path:
@@ -142,7 +147,12 @@ def _get_or_create_mdx_session(
     sess_opts.inter_op_num_threads = 1
     sess_opts.add_session_config_entry("session.intra_op.allow_spinning", "0")
 
-    providers = build_onnx_providers(effective_cuda)
+    providers = build_onnx_providers(
+        effective_cuda,
+        gpu_mem_limit_mb=onnx_gpu_mem_limit_mb(
+            "UVR_GPU_MEM_LIMIT_MB", default_mb=DEFAULT_UVR_GPU_MEM_LIMIT_MB
+        ),
+    )
     try:
         session = ort.InferenceSession(
             str(resolved_model), sess_options=sess_opts, providers=providers

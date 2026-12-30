@@ -38,11 +38,13 @@ from pipeline.infrastructure.onnx_runtime import (
     build_onnx_providers,
     onnx_cuda_available,
     onnx_device_preference,
+    onnx_gpu_mem_limit_mb,
 )
 
 LOCAL_TTS_PROFILE = "local-onnx-v1"
 MAX_ANOMALY_RETRIES = 2
 DEFAULT_LOCAL_THREADS = 4
+DEFAULT_LOCAL_TTS_GPU_MEM_LIMIT_MB = 2048
 
 _CURRENCY_USD_RE = re.compile(r"\$\s*(\d+(?:[.,]\d+)?)")
 _PERCENT_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*%")
@@ -388,7 +390,12 @@ class ZeroTTSOnnxBackend:
 
         self._lock = threading.Lock()
         want_cuda = local_tts_uses_cuda("zerotts") if use_cuda is None else bool(use_cuda)
-        providers = build_onnx_providers(want_cuda)
+        providers = build_onnx_providers(
+            want_cuda,
+            gpu_mem_limit_mb=onnx_gpu_mem_limit_mb(
+                "LOCAL_TTS_GPU_MEM_LIMIT_MB", default_mb=DEFAULT_LOCAL_TTS_GPU_MEM_LIMIT_MB
+            ),
+        )
         try:
             self._model = ZeroTTS(
                 model_dir=model_dir,

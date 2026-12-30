@@ -85,7 +85,7 @@ services:
     command:
       - sh
       - -c
-      - exec celery -A worker.jobs.celery_app worker --loglevel=info --concurrency="$${CELERY_CONCURRENCY:-1}" --max-tasks-per-child="$${CELERY_MAX_TASKS_PER_CHILD:-6}"
+      - exec celery -A worker.jobs.celery_app worker --loglevel=info --concurrency="$${CELERY_CONCURRENCY:-1}" --max-tasks-per-child="$${CELERY_MAX_TASKS_PER_CHILD:-2}"
     deploy:
       resources:
         reservations:
@@ -110,9 +110,11 @@ services:
       - LOCAL_TTS_THREADS=${LOCAL_TTS_THREADS:-4}
       - VIETDUB_ONNX_DEVICE=${VIETDUB_ONNX_DEVICE:-auto}
       - LOCAL_TTS_DEVICE=${LOCAL_TTS_DEVICE:-auto}
+      - LOCAL_TTS_GPU_MEM_LIMIT_MB=${LOCAL_TTS_GPU_MEM_LIMIT_MB:-2048}
       - UVR_DEVICE=${UVR_DEVICE:-auto}
+      - UVR_GPU_MEM_LIMIT_MB=${UVR_GPU_MEM_LIMIT_MB:-1536}
       - CELERY_CONCURRENCY=${CELERY_CONCURRENCY:-1}
-      - CELERY_MAX_TASKS_PER_CHILD=${CELERY_MAX_TASKS_PER_CHILD:-6}
+      - CELERY_MAX_TASKS_PER_CHILD=${CELERY_MAX_TASKS_PER_CHILD:-2}
       - NVIDIA_DRIVER_CAPABILITIES=compute,utility,video
       - VIETDUB_USE_NVENC=${VIETDUB_USE_NVENC:-1}
       - VIETDUB_PARALLEL_PREP=${VIETDUB_PARALLEL_PREP:-1}

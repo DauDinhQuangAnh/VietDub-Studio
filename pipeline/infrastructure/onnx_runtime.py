@@ -93,6 +93,26 @@ def onnx_cuda_available(
     return cuda_device_available()
 
 
+def onnx_gpu_mem_limit_mb(
+    env_var: str | None = None,
+    *,
+    default_mb: int | None = None,
+) -> int | None:
+    """Resolve optional CUDA arena VRAM cap in MiB (`0` disables the explicit cap)."""
+    for name in (env_var, "VIETDUB_ONNX_GPU_MEM_LIMIT_MB"):
+        if not name:
+            continue
+        raw = os.environ.get(name, "").strip()
+        if not raw:
+            continue
+        try:
+            val = int(raw)
+        except ValueError:
+            continue
+        return val if val > 0 else None
+    return default_mb if (default_mb is not None and default_mb > 0) else None
+
+
 def build_onnx_providers(
     use_cuda: bool,
     *,
@@ -106,6 +126,7 @@ def build_onnx_providers(
         "device_id": "0",
         "arena_extend_strategy": "kSameAsRequested",
         "cudnn_conv_algo_search": "HEURISTIC",
+        "cudnn_conv_use_max_workspace": "0",
         "do_copy_in_default_stream": "1",
     }
     if gpu_mem_limit_mb is not None and int(gpu_mem_limit_mb) > 0:
